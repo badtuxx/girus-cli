@@ -58,7 +58,7 @@ data:
             hint: "Use o comando netstat para ver portas abertas"
 
           - description: "Verifique usuários com privilégios"
-            command: "grep -Po '^sudo.+:\K.*$' /etc/group"
+            command: "grep -Po '^sudo.+:\\K.*$' /etc/group"
             expectedOutput: ""
             hint: "Verifique os usuários no grupo sudo"
 
