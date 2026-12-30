@@ -291,15 +291,22 @@ func TestOnlyWhatCameAfterConsentIsSent(t *testing.T) {
 		{Name: "antes-de-tudo", EndedAt: "2026-12-01T10:00:00Z", Commands: command},
 		{Name: "depois-do-aprendizado", EndedAt: "2026-12-10T10:00:00Z", Commands: command},
 		{Name: "depois-dos-comandos", EndedAt: "2026-12-20T10:00:00Z", Commands: command},
+		// Terminou depois da autorização, mas começou antes: fica de fora inteira
+		{Name: "em-andamento-ao-autorizar", EndedAt: "2026-12-05T00:10:00Z", DurationSeconds: 1800, Commands: command},
+		// Começou depois do aprendizado e antes dos comandos: vai sem os comandos
+		{Name: "em-andamento-ao-ligar-comandos", EndedAt: "2026-12-15T00:10:00Z", DurationSeconds: 1800, Commands: command},
 	}
 	session := &Session{URL: server.URL, Token: "mesa_girus_abc", Sent: map[string]bool{"tentativa|que-sumiu|2026-01-01T00:00:00Z": true, "lab|2026-01-01T00:00:00Z": true}}
 	session.Profile.Sharing = Sharing{Learning: true, Commands: true, LearningSince: "2026-12-05T00:00:00Z", CommandsSince: "2026-12-15T00:00:00Z"}
-	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 2 {
+	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 3 {
 		t.Fatalf("enviou %d: %v", sent, err)
 	}
 	body := strings.Join(bodies, "")
-	if strings.Contains(body, "antes-de-tudo") {
-		t.Error("enviou uma passagem anterior à autorização")
+	if strings.Contains(body, "antes-de-tudo") || strings.Contains(body, "em-andamento-ao-autorizar") {
+		t.Error("enviou uma passagem que começou antes da autorização")
+	}
+	if !strings.Contains(body, "em-andamento-ao-ligar-comandos") {
+		t.Error("deixou de fora uma passagem que começou depois da autorização de aprendizado")
 	}
 	if strings.Count(body, "docker ps") != 1 || !strings.Contains(body, "depois-do-aprendizado") {
 		t.Errorf("os comandos anteriores à autorização de comandos não foram retirados: %s", body)

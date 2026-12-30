@@ -22,8 +22,9 @@ func Redact(command string) string {
 
 const redactMask = "***"
 
-// quoted casa um valor entre aspas
-const quoted = `"[^"]*"|'[^']*'`
+// quoted casa um valor entre aspas, com o que vier colado depois: "a b"$X é um valor só.
+// Sem isso, mascarar duas vezes daria resultados diferentes.
+const quoted = `(?:"[^"]*"|'[^']*')[^\s'"|&;,})]*`
 
 // subst casa uma substituição de comando inteira, como $(cat arquivo)
 const subst = `\$\([^)]*\)`
@@ -86,8 +87,12 @@ func replace(pattern string, with func(groups []string, next string) string) fun
 	}
 }
 
-// maskLast devolve a ocorrência com o último grupo trocado pela máscara
+// maskLast devolve a ocorrência com o último grupo trocado pela máscara. Se o valor
+// é uma referência ($VAR, $(comando)), ele não é o segredo e fica como está.
 func maskLast(groups []string, _ string) string {
+	if indirect(groups[len(groups)-1]) {
+		return groups[0]
+	}
 	return strings.Join(groups[1:len(groups)-1], "") + redactMask
 }
 
@@ -114,17 +119,17 @@ var redactRules = []func(string) string{
 	}),
 
 	// 5. ferramentas em que a senha vai na linha de comando
-	replace(`(\bsshpass\s+-p\s*)(`+quoted+`|\S+)`, maskLast),
-	replace(`(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)(`+quoted+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\bredis-cli\b[^|;&]*?\s(?:-a|--pass)\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(\bsshpass\s+-p\s*)(`+quoted+`|`+subst+`|\S+)`, maskLast),
+	replace(`(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	replace(`(?i)(\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*?\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	replace(`(?i)(\bredis-cli\b[^|;&]*?\s(?:-a|--pass)\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 	replace(`(?i)(\bredis-cli\b[^|;&]*?\s-a)([^\s*-]\S*)`, maskLast),
-	replace(`(\b(?:unzip|zip|7z)\b[^|;&]*?\s-[Pp]\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
-	replace(`(\bssh-keygen\b[^|;&]*?\s-[NP]\s+)(`+quoted+`|\S+)`, maskLast),
-	replace(`(\bopenssl\s+passwd(?:\s+-\S+)*\s+)(`+quoted+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\blogin\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
-	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|\S+)`, maskLast),
-	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(\b(?:unzip|zip|7z)\b[^|;&]*?\s-[Pp]\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	replace(`(\bssh-keygen\b[^|;&]*?\s-[NP]\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
+	replace(`(\bopenssl\s+passwd(?:\s+-\S+)*\s+)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	replace(`(?i)(\blogin\b[^|;&]*?\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
+	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 
 	// 6. texto entregue por pipe a quem consome segredo: echo "senha" | docker login --password-stdin
 	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*(?:\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b|\bsudo\s+-S))`, func(g []string, _ string) string {
@@ -169,7 +174,7 @@ var redactRules = []func(string) string{
 		return redactMask + "@" + redactMask
 	}),
 	replace(`\b\d{3}\.\d{3}\.\d{3}-\d{2}\b`, func([]string, string) string { return redactMask }),
-	replace(`(\bgit\s+config\s+(?:--\S+\s+)*user\.name\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(\bgit\s+config\s+(?:--\S+\s+)*user\.name\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 	replace(`(/(?:home|Users)/)([^/\s'"]+)`, func(g []string, _ string) string {
 		if labUsers[g[2]] {
 			return g[0]

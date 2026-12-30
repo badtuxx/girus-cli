@@ -366,5 +366,29 @@
   {
     "in": "ssh-keygen -t ed25519 -N \"\" -f ~/.ssh/id_loja",
     "out": "ssh-keygen -t ed25519 -N *** -f ~/.ssh/id_loja"
+  },
+  {
+    "in": "echo 'senha secreta'sufixo | base64",
+    "out": "echo *** | base64"
+  },
+  {
+    "in": "export SENHA=\"a b\"$X",
+    "out": "export SENHA=***"
+  },
+  {
+    "in": "docker login -u fulano -p $(cat ~/.senha)",
+    "out": "docker login -u fulano -p $(cat ~/.senha)"
+  },
+  {
+    "in": "docker login -u fulano -p \"$DOCKER_PASSWORD\"",
+    "out": "docker login -u fulano -p ***"
+  },
+  {
+    "in": "sshpass -p \"$SSH_PASS\" ssh aluno@servidor",
+    "out": "sshpass -p *** ssh aluno@servidor"
+  },
+  {
+    "in": "mysql -uroot -p\"$MYSQL_ROOT_PASSWORD\" loja",
+    "out": "mysql -uroot -p*** loja"
   }
 ]
