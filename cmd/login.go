@@ -143,7 +143,7 @@ func syncInsights(ctx context.Context, session *mesa.Session) (int, error) {
 	}
 	out := make([]mesa.Attempt, 0, len(attempts))
 	for _, a := range attempts {
-		item := mesa.Attempt{Name: a.Name, Category: a.Category, EndedAt: a.EndedAt, DurationSeconds: a.DurationSeconds, Finished: a.Finished}
+		item := mesa.Attempt{Name: a.Name, Title: a.Title, Category: a.Category, EndedAt: a.EndedAt, DurationSeconds: a.DurationSeconds, Finished: a.Finished}
 		for _, task := range a.Tasks {
 			item.Tasks = append(item.Tasks, mesa.TaskInsight{Name: task.Name, Seconds: task.Seconds, Hints: task.Hints, Commands: task.Commands, Done: task.Done})
 		}

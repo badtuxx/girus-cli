@@ -72,7 +72,7 @@ Como o lab roda em uma máquina que o aluno controla, a MESA trata esse registro
 ### `POST /girus/insights`
 Com o token. Até 10 passagens por chamada:
 ```json
-{"attempts": [{"name": "docker-fundamentos", "category": "docker", "ended_at": "2026-12-30T13:00:00Z",
+{"attempts": [{"name": "docker-fundamentos", "title": "Seu primeiro container em produção", "category": "docker", "ended_at": "2026-12-30T13:00:00Z",
                "duration_seconds": 840, "finished": false,
                "tasks": [{"name": "Rode o primeiro container", "seconds": 95, "hints": 1, "commands": 4, "done": true}],
                "commands": [{"task": 0, "text": "docker run --name ola alpine:3.22 echo oi"}]}]}
@@ -82,7 +82,7 @@ Quem decide o que entra é a autorização gravada na conta, não o pedido:
 - sem a autorização de comandos, o campo `commands` é descartado;
 - com ela, o servidor mascara os comandos de novo antes de gravar, com as mesmas regras do cliente.
 
-Resposta 200: `{"accepted": 1}`. Repetir a mesma passagem não duplica. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
+Resposta 200: `{"accepted": 1, "rejected": 0}`. Repetir a mesma passagem não duplica nem acrescenta comandos a ela. Vão só as tarefas em que o aluno chegou, até 30 por passagem. Com a conta no teto de passagens guardadas, a resposta é 429 `insights_limit`, e o girus para de enviar sem acusar erro. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
 
 ### `POST /girus/device/revoke`
 Com o token. Resposta 204. O token deixa de valer na hora.

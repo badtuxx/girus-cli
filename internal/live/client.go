@@ -357,6 +357,7 @@ type TaskAttempt struct {
 
 type Attempt struct {
 	Name            string        `json:"name"`
+	Title           string        `json:"title"`
 	Category        string        `json:"category"`
 	EndedAt         string        `json:"endedAt"`
 	DurationSeconds int64         `json:"durationSeconds"`

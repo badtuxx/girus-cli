@@ -34,6 +34,7 @@ type CommandInsight struct {
 // Attempt é uma passagem por um laboratório, concluída ou abandonada
 type Attempt struct {
 	Name            string           `json:"name"`
+	Title           string           `json:"title,omitempty"`
 	Category        string           `json:"category"`
 	EndedAt         string           `json:"ended_at"`
 	DurationSeconds int64            `json:"duration_seconds"`
@@ -107,8 +108,9 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 			return sent, err
 		}
 		// 404: a MESA ainda não recebe esses dados. 403: o aluno desligou o
-		// compartilhamento depois da última leitura do perfil. Nos dois, nada a fazer agora.
-		if status == http.StatusNotFound || status == http.StatusForbidden {
+		// compartilhamento depois da última leitura do perfil. insights_limit: a conta
+		// chegou ao teto de passagens guardadas. Em todos, nada a fazer agora.
+		if status == http.StatusNotFound || status == http.StatusForbidden || code == "insights_limit" {
 			return sent, nil
 		}
 		if status != http.StatusOK {
