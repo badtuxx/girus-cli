@@ -129,8 +129,8 @@ func (m welcome) View() tea.View {
 			if track.Done == track.Total {
 				color = good
 			}
-			b.WriteString(fmt.Sprintf("%-*s  %s  %s\n", name, track.Name, bar(done, track.Total, max(8, wide-name-10), color),
-				muted.Render(fmt.Sprintf("%d/%d", done, track.Total))))
+			fmt.Fprintf(&b, "%-*s  %s  %s\n", name, track.Name, bar(done, track.Total, max(8, wide-name-10), color),
+				muted.Render(fmt.Sprintf("%d/%d", done, track.Total)))
 		}
 	}
 
