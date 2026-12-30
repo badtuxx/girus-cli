@@ -8,263 +8,183 @@ metadata:
 data:
   lab.yaml: |
     name: linux-gerenciamento-usuarios
-    title: "Administração de Usuários e Grupos no Linux"
-    description: "Aprenda os fundamentos de gerenciamento de identidade no Linux, incluindo criação e configuração de contas de usuários, grupos, permissões de acesso e política de senhas. Este laboratório guiado apresenta conceitos essenciais para administradores de sistemas, explorando os arquivos de sistema relacionados e comandos fundamentais para gerenciar usuários e grupos de forma eficiente e segura."
-    duration: 25m
-    image: "linuxtips/girus-devops:0.1"
+    title: "Quem entra, quem sai e quem pode"
+    description: "Segunda-feira na Giropops: uma conta nova, uma que parou de funcionar e uma de quem saiu da empresa. Resolva as três e dê ao time só o acesso de que ele precisa."
+    category: linux
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [contas, grupos, arquivos]
+      shortcuts: ["getent passwd | tail -5", "id bruno", "ls -lR /srv/projetos", "less /etc/group"]
+      setup: |
+        set -e
+        for u in ana bruno carlos loja-api; do userdel -rf $u 2>/dev/null || true; done
+        for g in plataforma suporte ana loja-api; do groupdel $g 2>/dev/null || true; done
+        rm -rf /srv/projetos /etc/sudoers.d/plataforma
+        groupadd suporte
+        useradd -m -s /bin/bash -G suporte bruno
+        useradd -m -s /bin/bash carlos
+        echo "bruno:$(openssl rand -hex 12)" | chpasswd
+        echo "carlos:$(openssl rand -hex 12)" | chpasswd
+        chage -E 2025-01-31 bruno
+        mkdir -p /srv/projetos/frete /srv/projetos/loja
+        echo 'echo frete' > /srv/projetos/frete/calcula.sh
+        echo 'sul=15' > /srv/projetos/frete/regras.txt
+        echo 'Projeto da loja' > /srv/projetos/loja/leiame.txt
+        echo 'Nada de deploy na sexta' > /srv/projetos/loja/notas.txt
+        chown -R carlos:carlos /srv/projetos/frete
+        chown carlos:carlos /srv/projetos/loja/notas.txt
+      watch: |
+        hoje=$(( $(date +%s) / 86400 ))
+        for u in ana loja-api bruno carlos; do
+          linha=$(getent passwd $u) || { echo "contas|$u|wait|ainda não existe"; continue; }
+          IFS=: read -r _ _ uid _ _ _ casca <<< "$linha"
+          IFS=: read -r _ senha _ _ _ _ _ fim _ <<< "$(getent shadow $u)"
+          vencida=; [ -n "$fim" ] && [ "$fim" -le "$hoje" ] && [ "$fim" -ge 0 ] && vencida=1
+          if [ $u = carlos ]; then
+            if [ -n "$vencida" ] && [ "${senha#!}" != "$senha" ]; then echo "contas|$u|ok|sem acesso"; else echo "contas|$u|bad|saiu da empresa e ainda tem acesso"; fi
+          elif [ -n "$vencida" ]; then echo "contas|$u|bad|login recusado"
+          else echo "contas|$u|ok|uid $uid, ${casca##*/}"; fi
+        done
+        for g in suporte plataforma; do
+          linha=$(getent group $g) && echo "grupos|$g|ok|membros: ${linha##*:}" || echo "grupos|$g|wait|ainda não existe"
+        done
+        find /srv/projetos -type f -printf '%f|%u\n' | awk -F'|' '{print "arquivos|" $1 "|" ($2 == "carlos" ? "bad" : "ok") "|dono: " $2}'
+        [ -f /etc/sudoers.d/plataforma ] && echo "arquivos|sudoers.d/plataforma|ok|regra de sudo"
     tasks:
-      - name: "Fundamentos do Sistema de Usuários no Linux"
-        description: "Compreenda como o Linux gerencia usuários, grupos e autenticação através dos arquivos do sistema."
-        steps:
-          - "**Arquitetura de Gerenciamento de Usuários no Linux**"
-          - "O Linux é um sistema multiusuário projetado para permitir que vários usuários compartilhem recursos do sistema de forma segura e isolada. O gerenciamento de identidade no Linux é baseado em três conceitos fundamentais:"
-          - "1. **Usuários**: Entidades que podem acessar o sistema e possuem arquivos"
-          - "2. **Grupos**: Coleções de usuários que compartilham permissões"
-          - "3. **Permissões**: Controles de acesso para arquivos e recursos"
-          - "**Arquivos Principais de Gerenciamento de Usuários:**"
-          - "- **/etc/passwd**: Armazena informações básicas dos usuários"
-          - "- **/etc/shadow**: Armazena senhas criptografadas dos usuários"
-          - "- **/etc/group**: Armazena informações sobre grupos"
-          - "- **/etc/gshadow**: Armazena informações sensíveis sobre grupos"
-          - "- **/etc/login.defs**: Define políticas de senhas e configurações de contas"
-          - "- **/etc/skel/**: Diretório contendo arquivos que são copiados para o diretório home de novos usuários"
-          - "**Estrutura do Arquivo /etc/passwd:**"
-          - "Vamos examinar o arquivo '/etc/passwd' que contém informações de usuários. Cada linha representa um usuário e possui sete campos separados por dois pontos (:):"
-          - "`cat /etc/passwd | head -5`"
-          - "O formato é: `nome_usuário:senha:UID:GID:comentário:diretório_home:shell`"
-          - "- **nome_usuário**: Nome da conta do usuário"
-          - "- **senha**: Historicamente continha a senha criptografada, agora contém 'x' indicando que a senha está em /etc/shadow"
-          - "- **UID**: User ID, identificador numérico único do usuário (0 para root, 1-999 geralmente para usuários de sistema, 1000+ para usuários regulares)"
-          - "- **GID**: Group ID, identificador numérico do grupo principal do usuário"
-          - "- **comentário**: Informações descritivas sobre o usuário (nome completo, departamento, etc.)"
-          - "- **diretório_home**: Diretório inicial do usuário"
-          - "- **shell**: Shell padrão do usuário"
-          - "**Tipos de Usuários**"
-          - "O Linux distingue entre diferentes tipos de usuários:"
-          - "- **Root (UID 0)**: O superusuário com todos os privilégios administrativos"
-          - "- **Usuários de Sistema (UID 1-999)**: Usuários não-humanos usados para executar serviços e daemons"
-          - "- **Usuários Regulares (UID 1000+)**: Contas para usuários humanos"
-          - "Vamos visualizar informações sobre alguns usuários específicos:"
-          - "`grep root /etc/passwd`  # Superusuário"
-          - "`grep ^daemon /etc/passwd`  # Exemplo de usuário de sistema"
-          - "**Informações sobre Usuário Atual**"
-          - "O comando `id` mostra detalhes sobre o usuário atual ou um usuário específico:"
-          - "`id`"
-          - "Você verá o UID (ID do usuário), GID (ID do grupo principal) e a lista de grupos aos quais o usuário pertence."
+      - name: "Receba quem está chegando"
+        description: "Hoje é o primeiro dia de ana na equipe de plataforma. Crie o grupo plataforma e a conta ana, com pasta pessoal, o shell /bin/bash e participação nesse grupo."
         tips:
-          - type: "info"
-            title: "Bancos de Dados Alternativos"
-            content: "Além dos arquivos locais, o Linux pode utilizar outros mecanismos para autenticação e gerenciamento de usuários, como LDAP, Active Directory, NIS, ou Kerberos para ambientes de rede maiores."
-          - type: "warning"
-            title: "Segurança dos Arquivos"
-            content: "Os arquivos /etc/shadow e /etc/gshadow são acessíveis apenas pelo usuário root para proteger as senhas. Nunca modifique diretamente esses arquivos; sempre use as ferramentas apropriadas como passwd, useradd, usermod, etc."
-          - type: "tip"
-            title: "Usuários Especiais"
-            content: "Além do root, existem outros usuários especiais como nobody (usado para executar serviços com privilégios mínimos) e vários usuários de sistema específicos para serviços."
+          - title: "Primeiro o grupo"
+            content: "groupadd NOME cria um grupo. Só dá para colocar alguém em um grupo que já existe."
+          - title: "Depois a conta"
+            content: "No useradd, -m cria a pasta pessoal, -s escolhe o shell e -G diz os grupos extras."
+          - title: "Conferir"
+            content: "id ana mostra os grupos. Se a conta já existe e faltou algo, o usermod corrige."
+        command: |-
+          groupadd plataforma
+          useradd -m -s /bin/bash -G plataforma ana
+          id ana
+        success: "Acesso por grupo, não por pessoa: quando alguém muda de equipe, basta trocar o grupo."
         validation:
-          - command: "grep -q root /etc/passwd && echo 'ok'"
+          - command: "getent group plataforma >/dev/null && echo ok"
             expectedOutput: "ok"
-            errorMessage: "Não foi possível acessar as informações de usuário em /etc/passwd."
-          - command: "id | grep -q uid && echo 'ok'"
+            errorMessage: "Falta o grupo plataforma"
+          - command: "getent passwd ana >/dev/null && echo ok"
             expectedOutput: "ok"
-            errorMessage: "O comando 'id' não está funcionando corretamente."
-
-      - name: "Criando e Gerenciando Usuários"
-        description: "Aprenda a criar, modificar e remover contas de usuários utilizando as ferramentas de linha de comando apropriadas."
-        steps:
-          - "**Criando um Novo Usuário**"
-          - "O comando `useradd` é usado para criar novas contas de usuário. Vamos explorar seu uso e opções:"
-          - "Crie um usuário básico chamado 'testuser':"
-          - "`sudo useradd testuser`"
-          - "Este comando cria um usuário com configurações padrão definidas em /etc/default/useradd e /etc/login.defs."
-          - "**Opções comuns do useradd:**"
-          - "- `-m`: Cria o diretório home (em algumas distribuições, é o comportamento padrão)"
-          - "- `-d /caminho`: Especifica um diretório home personalizado"
-          - "- `-s /caminho/para/shell`: Define o shell padrão"
-          - "- `-c \"comentário\"`: Adiciona um comentário (geralmente o nome completo)"
-          - "- `-g grupo`: Define o grupo principal"
-          - "- `-G grupo1,grupo2`: Adiciona a grupos secundários"
-          - "- `-e YYYY-MM-DD`: Define data de expiração da conta"
-          - "**Definindo uma Senha**"
-          - "Após criar um usuário, é necessário definir uma senha usando o comando `passwd`:"
-          - "`sudo passwd testuser`"
-          - "O sistema solicitará a nova senha duas vezes. Por razões de segurança, os caracteres digitados não serão exibidos."
-          - "**Políticas de Senhas**"
-          - "O Linux possui regras para garantir senhas fortes, definidas em /etc/login.defs e implementadas por módulos PAM (Pluggable Authentication Modules). Estas regras geralmente incluem:"
-          - "- Comprimento mínimo da senha"
-          - "- Complexidade (letras maiúsculas, minúsculas, números, caracteres especiais)"
-          - "- Histórico (impedir reuso de senhas anteriores)"
-          - "- Idade mínima e máxima da senha"
-          - "**Visualizando Informações do Usuário**"
-          - "Para ver detalhes sobre o usuário criado:"
-          - "`id testuser`"
-          - "Para ver entradas específicas no arquivo passwd:"
-          - "`grep testuser /etc/passwd`"
-          - "**Modificando Usuários Existentes**"
-          - "O comando `usermod` permite modificar contas de usuário existentes. Algumas operações comuns:"
-          - "Alterar o shell padrão para bash:"
-          - "`sudo usermod -s /bin/bash testuser`"
-          - "Adicionar um comentário (geralmente o nome completo):"
-          - "`sudo usermod -c \"Usuário de Teste\" testuser`"
-          - "Alterar o diretório home (não move os arquivos):"
-          - "`sudo usermod -d /home/newhome testuser`"
-          - "Expirar a senha forçando a mudança no próximo login:"
-          - "`sudo passwd -e testuser`"
-          - "Bloquear/desbloquear uma conta:"
-          - "`sudo passwd -l testuser`  # bloqueia"
-          - "`sudo passwd -u testuser`  # desbloqueia"
-          - "**Removendo Usuários**"
-          - "O comando `userdel` remove contas de usuário:"
-          - "`sudo userdel testuser`  # Remove a conta, mas mantém o diretório home"
-          - "`sudo userdel -r testuser`  # Remove a conta e o diretório home"
-          - "**Alterando sua Própria Senha**"
-          - "Usuários comuns podem alterar suas próprias senhas com:"
-          - "`passwd`"
-          - "O sistema solicitará a senha atual e depois a nova senha duas vezes."
-        tips:
-          - type: "info"
-            title: "Comandos Alternativos"
-            content: "Algumas distribuições Linux oferecem comandos de mais alto nível como 'adduser' (em vez de useradd) que são interativos e mais amigáveis, solicitando informações como senha e comentários durante a criação."
-          - type: "warning"
-            title: "Segurança e Diretrizes"
-            content: "Mantenha uma política clara sobre criação e remoção de usuários. Para usuários temporários, defina sempre uma data de expiração com 'usermod -e'. Remova contas não utilizadas para reduzir a superfície de ataque."
-          - type: "tip"
-            title: "Desabilitando Login"
-            content: "Para contas de sistema que não precisam fazer login interativo, defina o shell como '/sbin/nologin' ou '/bin/false' para impedir acessos."
-        validation:
-          - command: "id testuser &> /dev/null && echo 'Usuário existe' || echo 'Usuário não existe'"
-            expectedOutput: "Usuário existe"
-            errorMessage: "O usuário testuser não foi criado corretamente."
-          - command: "grep \"Usuário de Teste\" /etc/passwd | wc -l"
+            errorMessage: "Falta a conta ana"
+          - command: "[ \"$(stat -c %U \"$(getent passwd ana | cut -d: -f6)\")\" = ana ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "A conta ana não tem pasta pessoal. Apague com userdel ana e crie de novo com a opção certa"
+          - command: "getent passwd ana | cut -d: -f7 | grep -cE '^(/usr)?/bin/bash$'"
             expectedOutput: "1"
-            errorMessage: "O comentário não foi adicionado corretamente ao usuário."
-      
-      - name: "Gerenciamento de Grupos"
-        description: "Aprenda a criar, modificar e administrar grupos, entendendo como eles funcionam para controle de acesso no Linux."
-        steps:
-          - "**Conceito e Funcionamento de Grupos**"
-          - "Os grupos no Linux são utilizados para organizar usuários e simplificar o gerenciamento de permissões. Ao invés de atribuir permissões a cada usuário individualmente, você pode atribuí-las a um grupo e depois adicionar usuários a esse grupo."
-          - "**Tipos de Grupos:**"
-          - "- **Grupo Primário**: Cada usuário pertence a um grupo primário (definido em /etc/passwd)"
-          - "- **Grupos Secundários**: Usuários podem pertencer a múltiplos grupos secundários (definidos em /etc/group)"
-          - "**Visualizando Informações de Grupos**"
-          - "O arquivo /etc/group contém as definições de grupos no sistema:"
-          - "`cat /etc/group | head -10`"
-          - "Cada linha possui quatro campos separados por dois pontos: `nome_grupo:senha:GID:membros`"
-          - "- **nome_grupo**: Nome do grupo"
-          - "- **senha**: Raramente usada, geralmente contém 'x' indicando que a senha está em /etc/gshadow"
-          - "- **GID**: Group ID, identificador numérico único do grupo"
-          - "- **membros**: Lista separada por vírgulas dos usuários que pertencem ao grupo como secundário"
-          - "Para ver os grupos aos quais um usuário pertence:"
-          - "`groups`  # para o usuário atual"
-          - "`groups testuser`  # para um usuário específico"
-          - "**Criando Novos Grupos**"
-          - "O comando `groupadd` cria novos grupos:"
-          - "`sudo groupadd projeto`"
-          - "Opções comuns do groupadd:"
-          - "- `-g GID`: Especifica um GID particular"
-          - "- `-r`: Cria um grupo de sistema (com GID baixo)"
-          - "**Adicionando Usuários a Grupos**"
-          - "Existem várias maneiras de adicionar usuários a grupos:"
-          - "1. Usando `usermod` (para usuários existentes):"
-          - "`sudo usermod -aG projeto testuser`"
-          - "A opção `-a` (append) é crucial - sem ela, o usuário será removido de todos os grupos não listados!"
-          - "2. Ao criar o usuário com `useradd`:"
-          - "`sudo useradd -G projeto colaborador`"
-          - "3. Usando o comando `gpasswd`:"
-          - "`sudo gpasswd -a testuser projeto`"
-          - "**Definindo uma Senha para o Novo Usuário**"
-          - "`sudo passwd colaborador`"
-          - "**Removendo Usuários de Grupos**"
-          - "Para remover um usuário de um grupo:"
-          - "`sudo gpasswd -d testuser projeto`"
-          - "ou"
-          - "`sudo deluser testuser projeto`  # em algumas distribuições"
-          - "**Alterando o Grupo Primário de um Usuário**"
-          - "Para mudar o grupo primário de um usuário:"
-          - "`sudo usermod -g projeto testuser`"
-          - "**Modificando e Removendo Grupos**"
-          - "Para alterar o nome de um grupo:"
-          - "`sudo groupmod -n novo_nome antigo_nome`"
-          - "Para remover um grupo:"
-          - "`sudo groupdel projeto`"
-          - "Note que você não pode remover o grupo primário de um usuário existente."
-          - "**Listando Membros de um Grupo**"
-          - "Para listar todos os membros de um grupo específico:"
-          - "`getent group projeto`"
-          - "ou"
-          - "`grep projeto /etc/group`"
-        tips:
-          - type: "info"
-            title: "Grupos Especiais"
-            content: "Alguns grupos têm significados especiais no Linux: 'wheel' ou 'sudo' (acesso administrativo via sudo), 'audio' (acesso a dispositivos de áudio), 'video' (acesso a dispositivos gráficos), 'docker' (acesso ao daemon Docker), etc."
-          - type: "tip"
-            title: "Privacidade entre Usuários"
-            content: "Para criar grupos onde os usuários não podem acessar arquivos uns dos outros, considere usar o comando 'chmod g+s' no diretório compartilhado, combinado com umask restritivo."
-          - type: "warning"
-            title: "Efeito de Alterações"
-            content: "Alterações em grupos geralmente não afetam sessões já existentes. Os usuários precisam fazer logout e login novamente, ou usar o comando 'newgrp' para ativar a participação em um novo grupo na sessão atual."
-        validation:
-          - command: "grep projeto /etc/group | wc -l"
+            errorMessage: "O shell de ana ainda não é /bin/bash"
+          - command: "id -nG ana | tr ' ' '\\n' | grep -cx plataforma"
             expectedOutput: "1"
-            errorMessage: "O grupo 'projeto' não foi criado corretamente."
-          - command: "groups testuser | grep -q projeto && echo 'ok'"
-            expectedOutput: "ok"
-            errorMessage: "O usuário 'testuser' não foi adicionado ao grupo 'projeto'."
-
-      - name: "Casos de Uso Práticos e Melhores Práticas"
-        description: "Aplique o conhecimento adquirido em cenários reais e conheça as melhores práticas de administração de usuários e grupos."
-        steps:
-          - "**Cenário 1: Criando um Grupo de Projeto e Configurando Acesso Compartilhado**"
-          - "Um cenário comum é criar um espaço compartilhado para uma equipe trabalhando no mesmo projeto:"
-          - "1. Criar um grupo para o projeto:"
-          - "`sudo groupadd projeto_web`"
-          - "2. Criar um diretório compartilhado:"
-          - "`sudo mkdir -p /projetos/web`"
-          - "3. Definir o grupo proprietário do diretório:"
-          - "`sudo chgrp projeto_web /projetos/web`"
-          - "4. Configurar permissões para colaboração:"
-          - "`sudo chmod 2775 /projetos/web`"
-          - "O bit SGID (2) garante que novos arquivos criados herdem o grupo do diretório."
-          - "5. Adicionar usuários ao grupo:"
-          - "`sudo usermod -aG projeto_web testuser`"
-          - "`sudo usermod -aG projeto_web colaborador`"
-          - "6. Verificar que tudo está correto:"
-          - "`ls -ld /projetos/web`"
-          - "**Cenário 2: Configurando um Usuário de Serviço**"
-          - "Para serviços que precisam de seu próprio usuário com acesso limitado:"
-          - "1. Criar um usuário de sistema sem home e sem login:"
-          - "`sudo useradd -r -s /sbin/nologin -c \"Usuário do servidor web\" webserver`"
-          - "2. Configurar permissões apropriadas para diretórios de serviço:"
-          - "`sudo mkdir -p /var/www/html`"
-          - "`sudo chown webserver:webserver /var/www/html`"
-          - "**Melhores Práticas de Segurança**"
-          - "1. **Política de Privilégio Mínimo**: Conceda apenas os privilégios necessários para cada usuário ou grupo."
-          - "2. **Use sudo em vez de root direto**: Configure sudo para permitir ações administrativas controladas."
-          - "3. **Revise Regularmente**: Audite as contas de usuários e grupos para remover contas inativas ou desnecessárias."
-          - "4. **Implemente Expiração**: Configure expiração de senhas para forçar atualizações regulares."
-          - "5. **Monitoramento**: Mantenha logs de autenticação e configure alertas para falhas de login."
-          - "6. **Desativar ao invés de Remover**: Para funcionários que saem, bloqueie as contas em vez de excluí-las imediatamente."
-          - "**Automatizando Gerenciamento de Usuários**"
-          - "Para ambientes maiores, considere ferramentas como:"
-          - "- **Scripts Shell**: Para criação em massa de usuários"
-          - "- **Ansible, Puppet, Chef**: Para gerenciamento de configuração"
-          - "- **LDAP ou Active Directory**: Para autenticação centralizada"
-          - "- **SSSD, Kerberos, FreeIPA**: Para implementações mais complexas"
+            errorMessage: "ana ainda não participa do grupo plataforma"
+      - name: "Crie uma conta para um programa"
+        description: "A API da loja não deve rodar como root. Crie a conta de sistema loja-api, com número (UID) abaixo de 1000 e um shell que não permite login."
         tips:
-          - type: "info"
-            title: "Gerenciando Acesso Temporário"
-            content: "Para acessos temporários, use 'sudo usermod -e YYYY-MM-DD username' para definir uma data de expiração da conta. A conta será automaticamente desabilitada após essa data."
-          - type: "warning"
-            title: "Evite Edição Manual de Arquivos"
-            content: "Nunca edite manualmente /etc/passwd, /etc/shadow ou /etc/group. Use sempre as ferramentas apropriadas (useradd, usermod, groupadd, etc.) para evitar inconsistências ou problemas de segurança."
-          - type: "tip"
-            title: "Documentação"
-            content: "Mantenha documentação atualizada sobre políticas de usuários, grupos e suas finalidades. Em ambientes empresariais, integre com sistemas de gerenciamento de identidade e provisionamento automático."
+          - title: "Conta de sistema"
+            content: "A opção -r do useradd cria uma conta de sistema, com UID baixo e sem pasta pessoal."
+          - title: "Sem login"
+            content: "/usr/sbin/nologin é um shell que só avisa que a conta não está disponível e sai."
+        command: |-
+          useradd -r -s /usr/sbin/nologin loja-api
+          getent passwd loja-api
+        success: "Se alguém invadir a API, cai em uma conta que não abre terminal e não é dona de nada."
         validation:
-          - command: "grep -q projeto_web /etc/group && echo 'ok'"
+          - command: "id -u loja-api 2>/dev/null | awk '{print ($1 > 0 && $1 < 1000) ? \"ok\" : \"o UID é \" $1}' | grep . || echo 'a conta não existe'"
             expectedOutput: "ok"
-            errorMessage: "O grupo projeto_web não foi criado corretamente."
-          - command: "id webserver &> /dev/null && echo 'ok' || echo 'usuário não existe'"
+            errorMessage: "Esperando a conta loja-api com UID entre 1 e 999. Agora {output}"
+          - command: "getent passwd loja-api | cut -d: -f7 | grep -cE '/(nologin|false)$'"
+            expectedOutput: "1"
+            errorMessage: "A conta loja-api ainda tem um shell que permite login"
+      - name: "Devolva o acesso de bruno"
+        description: "A senha de bruno está certa e a conta existe, mas o login é recusado. Descubra o motivo e corrija. Aproveite para incluir bruno no grupo plataforma, sem tirar do grupo suporte."
+        tips:
+          - title: "O que recusa um login"
+            content: "Senha bloqueada, shell sem login, senha vencida ou conta vencida. passwd -S bruno mostra a primeira, e chage -l bruno mostra as datas."
+          - title: "Data de validade"
+            content: "A conta tem um dia para expirar, diferente do da senha. No chage, a opção -E muda essa data, e -1 remove o limite."
+          - title: "Cuidado com o -G"
+            content: "usermod -G troca a lista inteira de grupos extras. Com -a junto (usermod -aG), ele só acrescenta."
+        command: |-
+          chage -l bruno
+          chage -E -1 bruno
+          usermod -aG plataforma bruno
+          id bruno
+        success: "A conta tinha data para acabar, comum em contratos temporários. E o -a do usermod evitou o acidente clássico de apagar os outros grupos."
+        validation:
+          - command: "getent shadow bruno | awk -F: -v h=$(( $(date +%s) / 86400 )) '{print ($8 == \"\" || $8 < 0 || $8 > h) ? \"ok\" : \"vencida\"}'"
             expectedOutput: "ok"
-            errorMessage: "O usuário de serviço webserver não foi criado corretamente."
+            errorMessage: "O login de bruno continua recusado"
+          - command: "echo $(getent passwd bruno | grep -c 'bash$') $(passwd -S bruno | awk '{print $2}')"
+            expectedOutput: "1 P"
+            errorMessage: "O shell ou a senha de bruno mudou, e eles estavam certos"
+          - command: "id -nG bruno | tr ' ' '\\n' | grep -cx plataforma"
+            expectedOutput: "1"
+            errorMessage: "bruno ainda não está no grupo plataforma"
+          - command: "id -nG bruno | tr ' ' '\\n' | grep -cx suporte"
+            expectedOutput: "1"
+            errorMessage: "bruno saiu do grupo suporte. Inclua de novo"
+      - name: "Encerre o acesso de quem saiu"
+        description: "carlos saiu da empresa. Bloqueie a senha e deixe a conta vencida, sem apagar a conta. Depois encontre tudo o que pertence a carlos em /srv/projetos e passe para ana."
+        tips:
+          - title: "Bloquear a senha não basta"
+            content: "Com a senha bloqueada (usermod -L), uma chave SSH ainda entra. A conta vencida barra tudo: chage -E 0 usa uma data no passado."
+          - title: "Procurar pelo dono"
+            content: "find DIRETÓRIO -user NOME lista o que é de alguém, em qualquer subdiretório."
+          - title: "Trocar o dono"
+            content: "find ... -exec chown ana {} + roda o chown em tudo o que foi encontrado. Um chown -R no diretório inteiro mudaria também o que não era de carlos."
+        command: |-
+          usermod -L carlos
+          chage -E 0 carlos
+          find /srv/projetos -user carlos
+          find /srv/projetos -user carlos -exec chown ana:ana {} +
+        success: "Acesso encerrado e nenhum arquivo órfão. Manter a conta preserva o histórico: se você apagasse, os arquivos esquecidos ficariam com um número sem nome."
+        validation:
+          - command: "passwd -S carlos 2>/dev/null | awk '{print $2}'"
+            expectedOutput: "L"
+            errorMessage: "A senha de carlos ainda não está bloqueada, ou a conta foi apagada"
+          - command: "getent shadow carlos | awk -F: -v h=$(( $(date +%s) / 86400 )) '{print ($8 != \"\" && $8 >= 0 && $8 <= h) ? \"ok\" : \"ativa\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A conta de carlos ainda não está vencida"
+          - command: "find /srv/projetos -user carlos | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Arquivos e diretórios que ainda são de carlos: {output}"
+          - command: "stat -c %U /srv/projetos/frete/calcula.sh /srv/projetos/frete/regras.txt /srv/projetos/loja/notas.txt | grep -cx ana"
+            expectedOutput: "3"
+            errorMessage: "Arquivos de carlos que passaram para ana: {output} de 3"
+          - command: "stat -c %U /srv/projetos/loja/leiame.txt"
+            expectedOutput: "root"
+            errorMessage: "leiame.txt não era de carlos e mudou de dono. Devolva para root"
+      - name: "Dê só o poder necessário"
+        description: "O grupo plataforma precisa rodar como root, sem senha, só dois comandos: /usr/sbin/nginx -t e /usr/sbin/nginx -s reload. Escreva a regra em /etc/sudoers.d/plataforma. Nada além disso pode ser liberado."
+        challenge: true
+        tips:
+          - title: "Edite com rede de proteção"
+            content: "Um erro de sintaxe no sudoers pode tirar o sudo de todos. visudo -f ARQUIVO confere antes de gravar, e visudo -c confere o que já está gravado, inclusive a permissão do arquivo, que deve ser 440."
+          - title: "A forma da regra"
+            content: "%grupo ALL=(root) NOPASSWD: /caminho/do/comando argumentos. A vírgula separa comandos. O sinal de porcentagem indica um grupo."
+          - title: "Teste como a pessoa"
+            content: "sudo -l -U ana lista o que ana pode fazer. Sem os argumentos na regra, qualquer opção do nginx seria aceita."
+        command: |-
+          echo '%plataforma ALL=(root) NOPASSWD: /usr/sbin/nginx -t, /usr/sbin/nginx -s reload' > /etc/sudoers.d/plataforma
+          chmod 440 /etc/sudoers.d/plataforma
+          visudo -c
+          sudo -l -U ana
+        success: "Isso é privilégio mínimo: o time recarrega o servidor web sem ter a chave da máquina inteira."
+        validation:
+          - command: "[ -s /etc/sudoers.d/plataforma ] && visudo -cf /etc/sudoers.d/plataforma >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta /etc/sudoers.d/plataforma, ou o arquivo tem um erro de sintaxe. Confira com visudo -cf /etc/sudoers.d/plataforma"
+          - command: |-
+              n=0; for u in ana bruno; do for c in '-t' '-s reload'; do runuser -u $u -- sudo -n -l /usr/sbin/nginx $c >/dev/null 2>&1 </dev/null && n=$((n+1)); done; done; echo $n
+            expectedOutput: "4"
+            errorMessage: "ana e bruno ainda não podem rodar os dois comandos sem senha ({output} de 4 testes)"
+          - command: |-
+              n=0; for c in '/usr/sbin/nginx -s stop' '/usr/sbin/nginx' '/usr/bin/cat /etc/shadow' '/bin/bash'; do runuser -u ana -- sudo -n -l $c >/dev/null 2>&1 </dev/null && n=$((n+1)); done; echo $n
+            expectedOutput: "0"
+            errorMessage: "A regra libera mais do que devia. Comandos proibidos que foram aceitos: {output}"

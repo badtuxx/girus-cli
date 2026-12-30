@@ -8,102 +8,268 @@ metadata:
 data:
   lab.yaml: |
     name: kubernetes-exploracao-recursos
-    title: "Desafio: Explorando Recursos do Kubernetes com kubectl"
-    description: "Neste desafio, você demonstrará suas habilidades na utilização do kubectl para gerenciar e inspecionar recursos em um cluster Kubernetes."
-    duration: 15m
-    timerEnabled: true
-    maxDuration: 20m
-    image: "linuxtips/girus-kind-single-node:0.1" # Imagem com Kind/kubectl
+    title: "Memória, CPU e sinais de vida"
+    description: "Quatro aplicações da Giropops sofrem com recursos e checagens de saúde mal configurados: uma não encontra node, outra morre por falta de memória, outra reinicia sem parar e a última recebe tráfego antes da hora. Investigue e ajuste requests, limits e probes."
+    category: kubernetes
+    level: intermediario
+    duration: 35m
+    image: "linuxtips/girus-k8s-lab:1.0"
+    live:
+      namespace: lab-recursos
+      groups: [deployments, pods]
+      shortcuts: ["kubectl get pods", "kubectl get events --sort-by=.lastTimestamp", "kubectl describe nodes", "kubectl get deploy"]
+      setup: |
+        set -e
+        kubectl delete namespace lab-recursos --ignore-not-found --wait --timeout=120s
+        kubectl create namespace lab-recursos
+        kubectl -n lab-recursos apply -f - <<'EOF'
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: relatorio
+          labels: {app: relatorio}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: relatorio}
+          template:
+            metadata:
+              labels: {app: relatorio}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: relatorio
+                  image: busybox:1.37
+                  command: ["sh", "-c", "echo 'relatorio pronto para gerar planilhas'; exec sleep infinity"]
+                  resources:
+                    requests: {cpu: 10m, memory: 64Gi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: catalogo
+          labels: {app: catalogo}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: catalogo}
+          template:
+            metadata:
+              labels: {app: catalogo}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: catalogo
+                  image: busybox:1.37
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      echo "iniciando o catalogo"
+                      echo "carregando 40 MiB de produtos em memoria"
+                      produtos=$(head -c 41943040 /dev/zero | tail -c 41943040 | wc -c)
+                      echo "catalogo pronto: $((produtos / 1048576)) MiB carregados"
+                      exec sleep infinity
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+                    limits: {memory: 24Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: vitrine
+          labels: {app: vitrine}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: vitrine}
+          template:
+            metadata:
+              labels: {app: vitrine}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpine
+                  ports: [{containerPort: 80}]
+                  livenessProbe:
+                    httpGet: {path: /saude, port: 80}
+                    periodSeconds: 3
+                    failureThreshold: 2
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: checkout
+          labels: {app: checkout}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: checkout}
+          template:
+            metadata:
+              labels: {app: checkout}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpine
+                  command: ["sh", "-c", "echo 'aquecendo o cache: 20 segundos'; sleep 20; echo 'checkout aceitando conexoes na porta 80'; exec nginx -g 'daemon off;'"]
+                  ports: [{containerPort: 80}]
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        EOF
+        kubectl -n lab-recursos rollout status deploy/checkout --timeout=240s
+        until kubectl -n lab-recursos get pods -l app=catalogo -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null | grep -q '[1-9]'; do sleep 1; done
+      watch: |
+        kubectl -n lab-recursos get deploy,pods -o json | jq -r '
+          def estado:
+            ([.status.containerStatuses[]?]) as $c
+            | ([$c[] | .state.waiting.reason // .state.terminated.reason // empty] | first // "") as $r
+            | if .metadata.deletionTimestamp then "wait|encerrando"
+              elif ($r | test("BackOff|Err|OOM|Invalid|CannotRun")) then "bad|" + $r
+              elif ([.status.conditions[]? | select(.type == "PodScheduled" and .status == "False")] | length) > 0 then "bad|Pending, nenhum node comporta"
+              elif .status.phase == "Running" and ($c | length > 0) and ($c | all(.ready)) then "ok|pronto"
+              elif .status.phase == "Running" then "wait|rodando, ainda não pronto"
+              else "wait|" + (if $r == "" then .status.phase else $r end) end;
+          .items[]
+          | if .kind == "Deployment" then
+              (.status.readyReplicas // 0) as $p
+              | (.spec.template.spec.containers[0].resources) as $res
+              | "deployments|\(.metadata.name)|\(if $p == .spec.replicas and (.status.updatedReplicas // 0) == .spec.replicas then "ok" else "wait" end)|\($p) de \(.spec.replicas) prontos, pede \($res.requests.memory // "nada") de memória, limite \($res.limits.memory // "nenhum")"
+            else
+              ([.status.containerStatuses[]?]) as $c
+              | "pods|\(.metadata.name)|\(estado), \([$c[].restartCount] | add // 0) reinícios\(($c[0].lastState.terminated.reason // "") | if . == "" then "" else ", último fim: " + . end)"
+            end'
     tasks:
-      - name: "Desafio 1: Configurar um Ambiente de Trabalho"
-        description: "Configure um namespace isolado e crie os recursos iniciais necessários."
-        steps:
-          - "Crie um namespace chamado 'desafio-ns' e verifique que está ativo."
-          - "Crie um pod chamado 'nginx-pod' usando a imagem 'nginx:1.21-alpine' no namespace 'desafio-ns'."
-          - "Crie um ConfigMap chamado 'nginx-config' no namespace 'desafio-ns' com o par chave-valor: 'SERVER_TYPE=nginx'."
+      - name: "O pod que não encontra lugar"
+        description: "O Deployment relatorio está há horas com o pod em Pending. Descubra o que impede o agendamento e corrija: o relatório usa perto de 20Mi de memória, então um request de 32Mi é suficiente."
         tips:
-          - type: "warning"
-            title: "Nomes dos Recursos"
-            content: "Utilize exatamente os nomes especificados para cada recurso. A validação verificará esses nomes específicos."
+          - title: "Quem decide"
+            content: "Pending significa que o scheduler ainda não achou um node para o pod. O motivo aparece nos eventos, em kubectl describe pod."
+          - title: "Request"
+            content: "O request é a reserva: o scheduler só coloca o pod em um node que tenha esse tanto livre. Compare o pedido do pod com o tamanho do node, em kubectl describe nodes."
+          - title: "Ajustar"
+            content: "kubectl set resources deploy NOME --requests=memory=VALOR muda o request sem abrir o editor."
+        command: |-
+          kubectl describe pod -l app=relatorio | tail -4
+          kubectl set resources deploy relatorio --requests=memory=32Mi
+          kubectl rollout status deploy/relatorio --timeout=120s
+        success: "Alguém pediu 64Gi em um node que tem bem menos que isso. O request não é o consumo: é uma reserva, e reserva que não cabe em nenhum node deixa o pod em Pending para sempre."
         validation:
-          - command: "kubectl get namespace desafio-ns -o jsonpath='{.metadata.name}' 2>/dev/null || echo ''"
-            expectedOutput: "desafio-ns"
-            errorMessage: "O namespace 'desafio-ns' não foi criado corretamente."
-          - command: "kubectl get pod -n desafio-ns -o jsonpath='{.items[?(@.metadata.name==\"nginx-pod\")].spec.containers[0].image}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx:1.21-alpine"
-            errorMessage: "Não foi encontrado o pod 'nginx-pod' com a imagem 'nginx:1.21-alpine' no namespace 'desafio-ns'."
-          - command: "kubectl get configmap -n desafio-ns nginx-config -o jsonpath='{.data.SERVER_TYPE}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx"
-            errorMessage: "O ConfigMap 'nginx-config' não foi criado corretamente com a chave 'SERVER_TYPE'."
-
-      - name: "Desafio 2: Deployments e Serviços"
-        description: "Crie e inspecione deployments e serviços, demonstrando entendimento de como os recursos do Kubernetes se relacionam."
-        steps:
-          - "Crie um deployment chamado 'web-app' no namespace 'desafio-ns' com as seguintes características:"
-          - "- Imagem: httpd:2.4-alpine"
-          - "- Réplicas: 3"
-          - "- Label: app=web"
-          - "Crie um serviço do tipo ClusterIP chamado 'web-service' no namespace 'desafio-ns' que aponte para o deployment 'web-app' na porta 80."
-          - "Escale o deployment 'web-app' para 5 réplicas."
-          - "Obtenha o ClusterIP do serviço 'web-service' e verifique se todos os pods estão funcionando corretamente."
+          - command: "kubectl -n lab-recursos get deploy relatorio -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null | grep -c ."
+            expectedOutput: "1"
+            errorMessage: "O Deployment relatorio ficou sem request de memória: ajuste o valor em vez de remover"
+          - command: "kubectl -n lab-recursos get deploy relatorio -o jsonpath='{.status.readyReplicas}' 2>/dev/null"
+            expectedOutput: "1"
+            errorMessage: "O pod do relatorio ainda não está rodando"
+      - name: "O pod que morre ao iniciar"
+        description: "O catalogo reinicia sem parar e nunca chega a ficar de pé. Descubra quem está matando o container e ajuste o Deployment catalogo para ele sobreviver, mantendo um limite de memória."
         tips:
-          - type: "info"
-            title: "Verificando Seletores"
-            content: "Certifique-se de que o serviço utiliza o seletor correto para encontrar os pods do deployment. A correspondência é feita usando labels."
+          - title: "Como ele morreu"
+            content: "Em kubectl describe pod, o bloco Last State mostra o motivo e o código de saída da última execução."
+          - title: "Limit"
+            content: "O limit é o teto. Quando o container passa do limite de memória, o kernel encerra o processo, e o motivo fica registrado como OOMKilled."
+          - title: "Quanto precisa"
+            content: "O log do catalogo diz quanto ele carrega em memória ao iniciar. O limite precisa cobrir esse pico com folga: 64Mi resolve."
+        command: |-
+          kubectl describe pod -l app=catalogo | grep -A4 'Last State'
+          kubectl logs deploy/catalogo
+          kubectl set resources deploy catalogo --limits=memory=64Mi
+          kubectl rollout status deploy/catalogo --timeout=120s
+        success: "O limite era de 24Mi para uma aplicação que carrega 40 MiB ao iniciar. Limite de memória precisa cobrir o pico, não a média."
         validation:
-          - command: "kubectl get deployment -n desafio-ns web-app -o jsonpath='{.spec.replicas}' 2>/dev/null || echo ''"
-            expectedOutput: "5"
-            errorMessage: "O deployment 'web-app' não foi criado corretamente ou não possui 5 réplicas."
-          - command: "kubectl get deployment -n desafio-ns web-app -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo ''"
-            expectedOutput: "httpd:2.4-alpine"
-            errorMessage: "O deployment 'web-app' não está usando a imagem 'httpd:2.4-alpine'."
-          - command: "kubectl get service -n desafio-ns web-service -o jsonpath='{.spec.type}' 2>/dev/null || echo ''"
-            expectedOutput: "ClusterIP"
-            errorMessage: "O serviço 'web-service' não foi criado ou não é do tipo ClusterIP."
-          - command: "kubectl get service -n desafio-ns web-service -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo ''"
+          - command: "kubectl -n lab-recursos get deploy catalogo -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}' 2>/dev/null | grep -c ."
+            expectedOutput: "1"
+            errorMessage: "O Deployment catalogo ficou sem limite de memória: aumente o limite em vez de remover"
+          - command: "kubectl -n lab-recursos logs deploy/catalogo 2>/dev/null | grep -c 'catalogo pronto'"
+            expectedOutput: "1"
+            errorMessage: "O catalogo ainda não conseguiu terminar a carga dos produtos"
+      - name: "O pod que o cluster não deixa viver"
+        description: "A vitrine funciona, mas o contador de reinícios não para de subir. Descubra quem está reiniciando o container e corrija o Deployment vitrine, mantendo a checagem HTTP."
+        tips:
+          - title: "Não foi a aplicação"
+            content: "O log do nginx não mostra erro nenhum, só pedidos que ele respondeu com 404. Veja nos eventos do pod quem pediu o reinício."
+          - title: "Liveness"
+            content: "A livenessProbe é a pergunta que o cluster faz para saber se o container travou. Se a resposta falha seguidas vezes, ele reinicia o container, mesmo que a aplicação esteja bem."
+          - title: "O caminho"
+            content: "A checagem chama um caminho que o nginx não tem. O caminho / existe."
+        command: |-
+          kubectl describe pod -l app=vitrine | tail -6
+          kubectl patch deploy vitrine --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/"}]'
+          kubectl rollout status deploy/vitrine --timeout=120s
+        success: "A aplicação estava saudável, e a checagem estava errada. Uma liveness mal configurada derruba mais aplicações do que salva: ela precisa apontar para algo que só falha quando o processo travou de verdade."
+        validation:
+          - command: "p=$(kubectl -n lab-recursos get deploy vitrine -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.httpGet.path}' 2>/dev/null); test -n \"$p\" && kubectl -n lab-recursos exec deploy/vitrine -- wget -q -O /dev/null -T 2 \"http://localhost$p\" 2>/dev/null && echo ok || echo falta"
+            expectedOutput: "ok"
+            errorMessage: "A livenessProbe da vitrine precisa continuar sendo HTTP e apontar para um caminho que exista"
+          - command: "kubectl -n lab-recursos rollout status deploy/vitrine --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod novo da vitrine ainda não está pronto"
+      - name: "O pod que atende antes da hora"
+        description: "O checkout leva 20 segundos aquecendo o cache antes de aceitar conexões, mas o cluster já marca o pod como pronto no primeiro segundo e manda clientes para ele. Faça o Deployment checkout só ficar pronto quando responder HTTP na porta 80."
+        tips:
+          - title: "Readiness"
+            content: "A readinessProbe decide se o pod entra na lista de endpoints dos Services. Enquanto ela falha, o pod continua vivo, só não recebe tráfego."
+          - title: "Formato"
+            content: "Ela tem o mesmo formato da livenessProbe: readinessProbe com httpGet, path e port, dentro do container. Use a da vitrine como modelo."
+        command: |-
+          kubectl patch deploy checkout -p '{"spec":{"template":{"spec":{"containers":[{"name":"web","readinessProbe":{"httpGet":{"path":"/","port":80},"periodSeconds":2}}]}}}}'
+          kubectl get pods -l app=checkout
+          kubectl rollout status deploy/checkout --timeout=120s
+        success: "Agora o pod novo passa 20 segundos em 0/1 e só depois entra em serviço. Liveness reinicia, readiness tira do tráfego: são perguntas diferentes."
+        validation:
+          - command: "kubectl -n lab-recursos get deploy checkout -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.port}' 2>/dev/null"
             expectedOutput: "80"
-            errorMessage: "O serviço 'web-service' não está configurado para a porta 80."
-
-      - name: "Desafio 3: Diagnóstico e Solução de Problemas"
-        description: "Diagnostique e resolva problemas em um pod com falha, demonstrando habilidades de troubleshooting."
-        steps:
-          - "Crie um pod chamado 'problem-pod' no namespace 'desafio-ns' usando a imagem inexistente 'nginx:invalid-version'."
-          - "Aguarde alguns segundos e use 'kubectl describe' para identificar o problema com o pod."
-          - "Corrija o problema atualizando o pod para usar a imagem 'nginx:stable-alpine'."
-          - "Aguarde até que o pod esteja em estado 'Running'."
+            errorMessage: "O Deployment checkout ainda não tem uma readinessProbe HTTP na porta 80"
+          - command: "kubectl -n lab-recursos rollout status deploy/checkout --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod novo do checkout ainda está aquecendo"
+      - name: "Um Deployment feito do jeito certo"
+        description: "Crie o Deployment painel, com 2 réplicas da imagem nginx:1.28-alpine. Cada container reserva 10m de CPU e 16Mi de memória, pode usar no máximo 32Mi de memória e tem readinessProbe e livenessProbe HTTP na porta 80."
+        challenge: true
         tips:
-          - type: "warning"
-            title: "Como Corrigir um Pod"
-            content: "Pods não podem ser atualizados diretamente. Você precisará excluir o pod com problema e criar um novo com a configuração correta."
+          - title: "Ponto de partida"
+            content: "kubectl create deployment painel --image=nginx:1.28-alpine --replicas=2 --dry-run=client -o yaml gera o manifesto básico para você completar."
+        command: |-
+          kubectl apply -f - <<'EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: painel
+          spec:
+            replicas: 2
+            selector:
+              matchLabels: {app: painel}
+            template:
+              metadata:
+                labels: {app: painel}
+              spec:
+                containers:
+                  - name: web
+                    image: nginx:1.28-alpine
+                    resources:
+                      requests: {cpu: 10m, memory: 16Mi}
+                      limits: {memory: 32Mi}
+                    readinessProbe:
+                      httpGet: {path: /, port: 80}
+                    livenessProbe:
+                      httpGet: {path: /, port: 80}
+          EOF
+          kubectl rollout status deploy/painel --timeout=120s
+        success: "Reserva para o scheduler, teto para proteger os vizinhos e duas checagens com papéis diferentes. Esse é o mínimo de um Deployment que vai para produção."
         validation:
-          - command: "kubectl get pod -n desafio-ns problem-pod -o jsonpath='{.status.phase}' 2>/dev/null || echo ''"
-            expectedOutput: "Running"
-            errorMessage: "O pod 'problem-pod' não está no estado 'Running'."
-          - command: "kubectl get pod -n desafio-ns problem-pod -o jsonpath='{.spec.containers[0].image}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx:stable-alpine"
-            errorMessage: "O pod 'problem-pod' não está usando a imagem corrigida 'nginx:stable-alpine'."
-
-      - name: "Desafio 4: Limpeza Seletiva"
-        description: "Demonstre sua capacidade de remover recursos específicos sem afetar todo o ambiente."
-        steps:
-          - "Remova apenas o pod 'nginx-pod' do namespace 'desafio-ns'."
-          - "Remova o deployment 'web-app' e verifique que todos os seus pods foram removidos automaticamente."
-          - "Mantenha o pod 'problem-pod' e o serviço 'web-service' ativos."
-          - "Verifique e liste todos os recursos que ainda existem no namespace 'desafio-ns'."
-        tips:
-          - type: "info"
-            title: "Verificação Pós-Remoção"
-            content: "Use 'kubectl get all -n desafio-ns' para verificar quais recursos ainda existem no namespace."
-        validation:
-          - command: "kubectl get pod -n desafio-ns nginx-pod 2>&1 | grep -i 'not found' || echo 'Pod ainda existe'"
-            expectedOutput: "not found"
-            errorMessage: "O pod 'nginx-pod' não foi removido corretamente."
-          - command: "kubectl get deployment -n desafio-ns web-app 2>&1 | grep -i 'not found' || echo 'Deployment ainda existe'"
-            expectedOutput: "not found"
-            errorMessage: "O deployment 'web-app' não foi removido corretamente."
-          - command: "kubectl get pod -n desafio-ns problem-pod -o jsonpath='{.metadata.name}' 2>/dev/null || echo ''"
-            expectedOutput: "problem-pod"
-            errorMessage: "O pod 'problem-pod' foi removido, mas deveria continuar existindo."
-          - command: "kubectl get service -n desafio-ns web-service -o jsonpath='{.metadata.name}' 2>/dev/null || echo ''"
-            expectedOutput: "web-service"
-            errorMessage: "O serviço 'web-service' foi removido, mas deveria continuar existindo."
+          - command: "kubectl -n lab-recursos get deploy painel -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas}' 2>/dev/null"
+            expectedOutput: "nginx:1.28-alpine 2"
+            errorMessage: "Esperando o Deployment painel com 2 réplicas da imagem nginx:1.28-alpine"
+          - command: "kubectl -n lab-recursos get deploy painel -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.memory}' 2>/dev/null"
+            expectedOutput: "10m 16Mi 32Mi"
+            errorMessage: "Os recursos do painel estão diferentes do pedido: requests de 10m e 16Mi, limite de 32Mi de memória"
+          - command: "kubectl -n lab-recursos get deploy painel -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.port} {.spec.template.spec.containers[0].livenessProbe.httpGet.port}' 2>/dev/null"
+            expectedOutput: "80 80"
+            errorMessage: "Faltam a readinessProbe e a livenessProbe HTTP na porta 80"
+          - command: "kubectl -n lab-recursos get deploy painel -o jsonpath='{.status.readyReplicas}' 2>/dev/null"
+            expectedOutput: "2"
+            errorMessage: "Os pods do painel ainda não estão prontos"

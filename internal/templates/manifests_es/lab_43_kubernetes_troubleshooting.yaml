@@ -1,0 +1,292 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubernetes-troubleshooting-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: kubernetes-troubleshooting
+    title: "Sexta-feira, 18 horas"
+    description: "Alguém aplicou um pacote de mudanças na Giropops e saiu de férias. Cinco aplicações pararam, cada uma por um motivo diferente, e ninguém deixou anotação. Investigue uma por uma e devolva tudo ao ar."
+    category: kubernetes
+    level: avancado
+    duration: 40m
+    image: "linuxtips/girus-k8s-lab:1.0"
+    live:
+      namespace: lab-socorro
+      groups: [deployments, services, pods]
+      shortcuts: ["kubectl get deploy,svc,pods", "kubectl get events --sort-by=.lastTimestamp", "kubectl get pods --show-labels", "kubectl get endpointslices"]
+      setup: |
+        set -e
+        kubectl delete namespace lab-socorro --ignore-not-found --wait --timeout=120s
+        kubectl create namespace lab-socorro
+        until kubectl -n lab-socorro get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+        kubectl -n lab-socorro apply -f - <<'EOF'
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: cliente
+          labels: {app: cliente}
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: cliente
+              image: busybox:1.37
+              command: ["sleep", "infinity"]
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: vitrine
+          labels: {app: vitrine}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: vitrine}
+          template:
+            metadata:
+              labels: {app: vitrine}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpina
+                  ports: [{containerPort: 80}]
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: relatorio
+          labels: {app: relatorio}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: relatorio}
+          template:
+            metadata:
+              labels: {app: relatorio}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: relatorio
+                  image: busybox:1.37
+                  command: ["sh", "-c", "echo 'relatorio pronto para gerar planilhas'; exec sleep infinity"]
+                  resources:
+                    requests: {cpu: "32", memory: 16Mi}
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: carrinho-config
+        data:
+          PORTA: "oitenta-oitenta"
+          MOEDA: "BRL"
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: carrinho
+          labels: {app: carrinho}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: carrinho}
+          template:
+            metadata:
+              labels: {app: carrinho}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: api
+                  image: busybox:1.37
+                  envFrom:
+                    - configMapRef: {name: carrinho-config}
+                  command:
+                    - sh
+                    - -c
+                    - |
+                      echo "iniciando o carrinho, moeda $MOEDA"
+                      case "$PORTA" in
+                        ''|*[!0-9]*) echo "ERRO fatal: PORTA precisa ser um numero, recebi '$PORTA'"; exit 1 ;;
+                      esac
+                      mkdir -p /www && echo "carrinho ok" > /www/index.html
+                      echo "carrinho escutando na porta $PORTA"
+                      exec httpd -f -p "$PORTA" -h /www
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: checkout
+          labels: {app: checkout}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: checkout}
+          template:
+            metadata:
+              labels: {app: checkout}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpine
+                  ports: [{containerPort: 80}]
+                  readinessProbe:
+                    httpGet: {path: /, port: 8080}
+                    periodSeconds: 2
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: pagamentos
+          labels: {app: pagamentos}
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: {app: pagamentos}
+          template:
+            metadata:
+              labels: {app: pagamentos}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpine
+                  ports: [{containerPort: 80}]
+                  readinessProbe:
+                    httpGet: {path: /, port: 80}
+                    periodSeconds: 2
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: pagamentos
+        spec:
+          selector: {app: pagamentos-api}
+          ports: [{port: 80, targetPort: 80}]
+        EOF
+        kubectl -n lab-socorro rollout status deploy/pagamentos --timeout=240s
+        kubectl -n lab-socorro wait --for=condition=Ready pod/cliente --timeout=240s
+      watch: |
+        kubectl -n lab-socorro get deploy,svc,endpointslices,pods -o json | jq -r '
+          def estado:
+            ([.status.containerStatuses[]?]) as $c
+            | ([$c[] | .state.waiting.reason // .state.terminated.reason // empty] | first // "") as $r
+            | if .metadata.deletionTimestamp then "wait|encerrando"
+              elif ($r | test("BackOff|Err|OOM|Invalid|CannotRun")) then "bad|" + $r
+              elif ([.status.conditions[]? | select(.type == "PodScheduled" and .status == "False")] | length) > 0 then "bad|Pending"
+              elif .status.phase == "Running" and ($c | length > 0) and ($c | all(.ready)) then "ok|pronto"
+              elif .status.phase == "Running" then "wait|rodando, não pronto"
+              else "wait|" + (if $r == "" then .status.phase else $r end) end;
+          ([.items[] | select(.kind == "EndpointSlice") | {s: .metadata.labels["kubernetes.io/service-name"], n: ([.endpoints[]? | select(.conditions.ready != false)] | length)}]
+            | group_by(.s) | map({key: (.[0].s // ""), value: (map(.n) | add)}) | from_entries) as $ep
+          | .items[]
+          | if .kind == "Deployment" then
+              (.status.readyReplicas // 0) as $p
+              | "deployments|\(.metadata.name)|\(if $p == .spec.replicas and (.status.updatedReplicas // 0) == .spec.replicas then "ok" elif $p == 0 then "bad" else "wait" end)|\($p) de \(.spec.replicas) prontos"
+            elif .kind == "Service" then
+              ($ep[.metadata.name] // 0) as $n
+              | "services|\(.metadata.name)|\(if $n > 0 then "ok" else "bad" end)|porta \(.spec.ports[0].port), \($n) endpoints"
+            elif .kind == "Pod" then
+              "pods|\(.metadata.name)|\(estado), \([.status.containerStatuses[]?.restartCount] | add // 0) reinícios"
+            else empty end'
+    tasks:
+      - name: "A vitrine não sobe"
+        description: "O pod do Deployment vitrine nunca chegou a iniciar. Descubra o motivo e deixe o Deployment vitrine com o pod pronto."
+        tips:
+          - title: "Por onde começar"
+            content: "Quando o container nem inicia, não há log para ler. O STATUS do pod e os eventos dele são a primeira fonte."
+        command: |-
+          kubectl describe pod -l app=vitrine | tail -6
+          kubectl set image deploy/vitrine web=nginx:1.28-alpine
+          kubectl rollout status deploy/vitrine --timeout=120s
+        success: "Uma letra trocada no nome da imagem. O cluster avisou desde o primeiro minuto, nos eventos do pod."
+        validation:
+          - command: "kubectl -n lab-socorro rollout status deploy/vitrine --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod da vitrine ainda não está pronto"
+      - name: "O relatorio não sai do Pending"
+        description: "O pod do Deployment relatorio foi aceito pelo cluster e nunca começou a rodar. Encontre o que impede e corrija, mantendo um request de CPU no container."
+        tips:
+          - title: "Quem coloca o pod no node"
+            content: "Um pod em Pending ainda não tem node. O scheduler explica o motivo nos eventos do pod, e kubectl describe nodes mostra o que o node tem para oferecer."
+        command: |-
+          kubectl describe pod -l app=relatorio | tail -3
+          kubectl set resources deploy relatorio --requests=cpu=10m
+          kubectl rollout status deploy/relatorio --timeout=120s
+        success: "O container pedia 32 CPUs inteiras, mais do que o node tem. Request que não cabe em nenhum node é Pending para sempre."
+        validation:
+          - command: "kubectl -n lab-socorro get deploy relatorio -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}' 2>/dev/null | grep -c ."
+            expectedOutput: "1"
+            errorMessage: "O Deployment relatorio ficou sem request de CPU: ajuste o valor em vez de remover"
+          - command: "kubectl -n lab-socorro rollout status deploy/relatorio --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod do relatorio ainda não está rodando"
+      - name: "O carrinho cai toda vez que sobe"
+        description: "O pod do Deployment carrinho inicia, morre e recomeça. Descubra o que a aplicação reclama e conserte na origem: o carrinho deve escutar na porta 8080."
+        tips:
+          - title: "Desta vez tem log"
+            content: "Um container que inicia e morre deixa log. Se o container atual ainda não escreveu nada, kubectl logs aceita --previous para ler o anterior."
+          - title: "De onde vem o valor"
+            content: "Veja no Deployment de onde o container recebe as variáveis de ambiente. E lembre quando um container lê essas variáveis."
+        command: |-
+          kubectl logs deploy/carrinho
+          kubectl get configmap carrinho-config -o yaml | grep -A3 '^data'
+          kubectl patch configmap carrinho-config -p '{"data":{"PORTA":"8080"}}'
+          kubectl rollout restart deploy/carrinho
+          kubectl rollout status deploy/carrinho --timeout=120s
+          kubectl logs deploy/carrinho
+        success: "O valor errado estava no ConfigMap, e corrigir o ConfigMap não bastou: variável de ambiente só é lida quando o pod nasce. Configuração também é mudança e também derruba produção."
+        validation:
+          - command: "kubectl -n lab-socorro rollout status deploy/carrinho --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod do carrinho ainda não ficou de pé"
+          - command: "kubectl -n lab-socorro logs deploy/carrinho 2>/dev/null | grep -c 'escutando na porta 8080'"
+            expectedOutput: "1"
+            errorMessage: "O carrinho ainda não iniciou escutando na porta 8080"
+      - name: "O checkout roda e não fica pronto"
+        description: "O pod do Deployment checkout está Running há um bom tempo e a coluna READY continua em 0/1. Descubra por que o cluster não considera o pod pronto e corrija, sem remover a checagem."
+        tips:
+          - title: "Running não é Ready"
+            content: "Quem decide se o pod está pronto é a readinessProbe. Os eventos do pod dizem o que ela tentou e o que recebeu de volta."
+        command: |-
+          kubectl describe pod -l app=checkout | tail -4
+          kubectl patch deploy checkout --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":80}]'
+          kubectl rollout status deploy/checkout --timeout=120s
+        success: "A checagem batia na porta 8080, e o nginx escuta na 80. A aplicação estava perfeita: o cluster é que fazia a pergunta no lugar errado."
+        validation:
+          - command: "kubectl -n lab-socorro get deploy checkout -o json 2>/dev/null | jq -r '.spec.template.spec.containers[0].readinessProbe != null'"
+            expectedOutput: "true"
+            errorMessage: "O Deployment checkout ficou sem readinessProbe: corrija a checagem em vez de remover"
+          - command: "kubectl -n lab-socorro rollout status deploy/checkout --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "O pod do checkout ainda não está pronto"
+      - name: "Pagamentos: tudo verde e nada funciona"
+        description: "Os dois pods de pagamentos estão prontos, sem reinício e sem erro no log. Mesmo assim, quem chama http://pagamentos de dentro do cluster não recebe resposta. Faça o pod cliente conseguir abrir http://pagamentos."
+        challenge: true
+        tips:
+          - title: "Reproduza"
+            content: "O pod cliente existe para isso: kubectl exec cliente -- wget -qO- -T 2 http://pagamentos. Depois siga o caminho do pedido, do nome até o pod."
+        command: |-
+          kubectl describe svc pagamentos | grep -E 'Selector|Endpoints'
+          kubectl get pods -l app=pagamentos --show-labels
+          kubectl patch svc pagamentos -p '{"spec":{"selector":{"app":"pagamentos"}}}'
+          sleep 2
+          kubectl exec cliente -- wget -qO- -T 2 http://pagamentos | head -4
+        success: "O selector do Service procurava um label que nenhum pod tem, e o Service ficou sem endpoints. Pod saudável não garante tráfego: entre o cliente e o pod sempre existe mais alguém para conferir."
+        validation:
+          - command: "kubectl -n lab-socorro exec cliente -- wget -q -O- -T 2 http://pagamentos 2>/dev/null | grep -c 'Welcome to nginx' | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O pod cliente ainda não consegue abrir http://pagamentos"

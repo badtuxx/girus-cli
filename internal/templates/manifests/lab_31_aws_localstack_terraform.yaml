@@ -8,137 +8,226 @@ metadata:
 data:
   lab.yaml: |
     name: aws-localstack-terraform
-    title: "Desafio: AWS com Terraform"
-    description: "Neste desafio com tempo limitado, você deve demonstrar sua habilidade de usar o Terraform para criar e gerenciar recursos AWS localmente. O ambiente está configurado para simular a AWS real, e você precisa completar todas as tarefas dentro do prazo."
-    duration: 30m
-    timerEnabled: true
-    maxDuration: 45m
-    image: "linuxtips/girus-localstack:0.1"
-    privileged: true
-    type: "aws"
-    entrypoint: "/entrypoint.sh"
+    title: "Desafio: a promoção vai ao ar"
+    description: "Sexta tem promoção relâmpago na Giropops, e o time de produto pediu a infraestrutura dos pedidos: um bucket para os comprovantes, uma tabela e uma fila. Você recebe só a especificação e constrói tudo com Terraform, do diretório vazio até a entrega dos endereços."
+    category: aws
+    level: avancado
+    duration: 40m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [arquivos, state, nuvem]
+      shortcuts: ["ls -la ~/promo", "terraform -chdir=$HOME/promo state list", "terraform -chdir=$HOME/promo validate", "aws s3 ls; aws dynamodb list-tables; aws sqs list-queues"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        # A AWS CLI v1 ignora AWS_ENDPOINT_URL no SQS: o apelido leva o comando para a nuvem local
+        mkdir -p ~/.aws/cli
+        printf '[toplevel]\nsqs = sqs --endpoint-url %s\n' "$AWS_ENDPOINT_URL" > ~/.aws/cli/alias
+        rm -rf ~/promo
+      watch: |
+        python3 - <<'EOF'
+        import boto3, glob, json, os
+        raiz = os.path.expanduser("~/promo")
+        for caminho in sorted(glob.glob(raiz + "/*.tf") + glob.glob(raiz + "/*.tfvars")):
+            print("arquivos|%s|ok|%d linhas" % (os.path.basename(caminho), len(open(caminho).readlines())))
+        if os.path.isdir(raiz + "/.terraform/providers"):
+            print("arquivos|.terraform|ok|provider instalado")
+        try:
+            state = json.load(open(raiz + "/terraform.tfstate"))
+        except Exception:
+            state = {}
+        donos = set()
+        for r in state.get("resources", []):
+            if r["mode"] != "managed":
+                continue
+            for i in r["instances"]:
+                a = i["attributes"]
+                alvo = a.get("name") or a.get("bucket") or a.get("id")
+                donos.add((r["type"], alvo))
+                print("state|%s.%s|ok|%s" % (r["type"], r["name"], alvo))
+        for nome, o in sorted(state.get("outputs", {}).items()):
+            print("state|output %s|ok|%s" % (nome, o["value"]))
+
+        def linha(tipo, rotulo, nome, detalhe):
+            print("nuvem|%s %s|%s|%s" % (rotulo, nome, "ok" if (tipo, nome) in donos else "wait", detalhe if (tipo, nome) in donos else detalhe + ", fora do Terraform"))
+
+        s3, db, sqs = boto3.client("s3"), boto3.client("dynamodb"), boto3.client("sqs")
+        for b in s3.list_buckets()["Buckets"]:
+            ligado = s3.get_bucket_versioning(Bucket=b["Name"]).get("Status") == "Enabled"
+            linha("aws_s3_bucket", "bucket", b["Name"], "versionamento " + ("ligado" if ligado else "desligado"))
+        for t in db.list_tables()["TableNames"]:
+            d = db.describe_table(TableName=t)["Table"]
+            linha("aws_dynamodb_table", "tabela", t, "chave " + " + ".join(k["AttributeName"] for k in d["KeySchema"]))
+        for url in sqs.list_queues().get("QueueUrls", []):
+            a = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["All"])["Attributes"]
+            linha("aws_sqs_queue", "fila", url.rsplit("/", 1)[1], "visibilidade %ss, retenção %ss" % (a["VisibilityTimeout"], a["MessageRetentionPeriod"]))
+        EOF
     tasks:
-      - name: "Desafio 1: Preparar o Ambiente"
-        description: "Prepare o ambiente para o desafio configurando as ferramentas necessárias"
-        steps:
-          - "Instale o editor Vim:"
-          - "Verifique a configuração da AWS CLI para o LocalStack:"
-          - "Crie um bucket S3 chamado 'terraform-state-bucket'"
-          - "Liste os buckets S3 para verificar a criação"
+      - name: "Comece o projeto"
+        description: "Crie o projeto em ~/promo, com o provider hashicorp/aws na região us-east-1 e a opção s3_use_path_style = true, que a nuvem deste lab exige. Deixe o projeto inicializado."
+        challenge: true
         tips:
-          - type: "info"
-            title: "Requisitos"
-            content: "Você precisará do Vim e jq para completar este desafio."
-          - type: "tip"
-            title: "Comandos AWS"
-            content: "Para criar um bucket S3, use o comando: aws s3 mb s3://nome-do-bucket"
-        validation:
-          - command: "which vim > /dev/null && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O Vim não foi instalado corretamente. Instale-o usando 'apt install -y vim'."
-          - command: "aws s3 ls | grep -q 'terraform-state-bucket' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O bucket 'terraform-state-bucket' não foi criado. Utilize 'aws s3 mb s3://terraform-state-bucket'"
+          - title: "Estrutura"
+            content: "São dois blocos: terraform, com required_providers apontando para hashicorp/aws, e provider \"aws\", com a região e a opção do S3. O terraform init leva uns 15 segundos."
+        command: |-
+          mkdir -p ~/promo && cd ~/promo
+          cat > providers.tf <<'EOF'
+          terraform {
+            required_providers {
+              aws = {
+                source  = "hashicorp/aws"
+                version = "~> 5.100"
+              }
+            }
+          }
 
-      - name: "Desafio 2: Configurar o Terraform"
-        description: "Configure e inicialize um projeto Terraform no diretório de trabalho"
-        steps:
-          - "Mude para o diretório /terraform"
-          - "Crie um arquivo main.tf com configuração para um bucket S3 e uma instância EC2:"
-          - "- O bucket S3 deve ser chamado 'challenge-bucket'"
-          - "- A instância EC2 deve ser do tipo t2.micro com a tag Name='challenge-instance'"
-          - "Inicialize o Terraform"
-          - "Aplique a configuração"
-          - "Verifique que os recursos foram criados corretamente"
-        tips:
-          - type: "info"
-            title: "Configuração do Provider"
-            content: "O ambiente já possui a configuração necessária para o provider AWS. Você só precisa definir os recursos."
-          - type: "warning"
-            title: "Sintaxe correta"
-            content: "Certifique-se de usar a sintaxe correta do Terraform. Pequenos erros podem causar falha na validação."
+          provider "aws" {
+            region            = "us-east-1"
+            s3_use_path_style = true
+          }
+          EOF
+          terraform init
+        success: "Projeto de pé. Daqui em diante, cada pedido do time de produto vira um bloco de código."
         validation:
-          - command: "aws s3 ls | grep -q 'challenge-bucket' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O bucket 'challenge-bucket' não foi criado pelo Terraform. Verifique sua configuração."
-          - command: "aws ec2 describe-instances --filters \"Name=tag:Name,Values=challenge-instance\" --query 'Reservations[].Instances[].InstanceId' | grep -q . && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A instância EC2 com tag Name='challenge-instance' não foi criada. Verifique sua configuração Terraform."
+          - command: "test -d ~/promo/.terraform/providers/registry.terraform.io/hashicorp/aws && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O projeto em ~/promo ainda não foi inicializado com o provider hashicorp/aws"
+          - command: "cat ~/promo/*.tf 2>/dev/null | grep -Ec 's3_use_path_style += +true'"
+            expectedOutput: "1"
+            errorMessage: "O provider aws precisa de s3_use_path_style = true"
+      - name: "O bucket dos comprovantes"
+        description: "Crie o bucket giropops-promo-comprovantes, com versionamento ligado e a tag projeto igual a promo."
+        challenge: true
+        tips:
+          - title: "Dois recursos"
+            content: "Versionamento não é argumento do bucket. É um recurso à parte, o aws_s3_bucket_versioning, que aponta para o bucket."
+        command: |-
+          cd ~/promo
+          cat > main.tf <<'EOF'
+          resource "aws_s3_bucket" "comprovantes" {
+            bucket = "giropops-promo-comprovantes"
 
-      - name: "Desafio 3: Criar uma Tabela DynamoDB"
-        description: "Configure e crie uma tabela DynamoDB com Terraform"
-        steps:
-          - "Adicione ao seu arquivo main.tf a configuração para uma tabela DynamoDB:"
-          - "- Nome: 'challenge-table'"
-          - "- Chave primária: 'id' (tipo string)"
-          - "- Capacidade provisionada: 5 para leitura e escrita"
-          - "Aplique a configuração"
-          - "Insira pelo menos 2 itens na tabela usando a AWS CLI"
-          - "Verifique os itens inseridos"
-        tips:
-          - type: "info"
-            title: "Recurso DynamoDB"
-            content: "Use o recurso aws_dynamodb_table para configurar a tabela."
-          - type: "tip"
-            title: "Inserção de itens"
-            content: "Para inserir itens via CLI, use o comando: aws dynamodb put-item --table-name nome-tabela --item ..."
-        validation:
-          - command: "aws dynamodb describe-table --table-name challenge-table --query 'Table.TableName' 2>/dev/null | grep -q 'challenge-table' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A tabela DynamoDB 'challenge-table' não foi criada. Verifique sua configuração Terraform."
-          - command: "aws dynamodb scan --table-name challenge-table --query 'Count' 2>/dev/null || echo '0'"
-            expectedOutput: "2"
-            errorMessage: "A tabela DynamoDB não contém pelo menos 2 itens. Insira-os usando o comando put-item."
+            tags = {
+              projeto = "promo"
+            }
+          }
 
-      - name: "Desafio 4: Criar uma Fila SQS e uma Função Lambda"
-        description: "Configure recursos adicionais de AWS: SQS Queue e função Lambda"
-        steps:
-          - "Crie um arquivo sqs-lambda.tf com as seguintes configurações:"
-          - "- Uma fila SQS chamada 'challenge-queue'"
-          - "- Uma função Lambda chamada 'challenge-function' usando Python 3.9"
-          - "- O código Lambda deve retornar uma mensagem com o texto 'Desafio concluído com sucesso!'"
-          - "- Configure a fila SQS como fonte de eventos para a função Lambda"
-          - "Aplique a configuração"
-          - "Verifique a criação dos recursos"
-        tips:
-          - type: "warning"
-            title: "Funções Lambda no LocalStack"
-            content: "O LocalStack pode apresentar limitações ao executar funções Lambda. Concentre-se na configuração correta, mesmo se a execução falhar."
-          - type: "info"
-            title: "Código da função"
-            content: "Para o código Lambda em Python, você pode usar um arquivo ZIP ou inline no Terraform usando a função filebase64 ou heredoc."
-        validation:
-          - command: "aws sqs list-queues --queue-name-prefix challenge-queue --query 'QueueUrls[0]' 2>/dev/null | grep -q 'challenge-queue' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A fila SQS 'challenge-queue' não foi criada. Verifique sua configuração Terraform."
-          - command: "aws lambda list-functions --query 'Functions[?FunctionName==`challenge-function`].FunctionName' 2>/dev/null | grep -q 'challenge-function' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A função Lambda 'challenge-function' não foi criada. Verifique sua configuração Terraform."
+          resource "aws_s3_bucket_versioning" "comprovantes" {
+            bucket = aws_s3_bucket.comprovantes.id
 
-      - name: "Desafio 5: Utilizar Módulos e Outputs"
-        description: "Demonstre conhecimento avançado de Terraform usando módulos e outputs"
-        steps:
-          - "Crie uma estrutura de módulo para recursos de rede:"
-          - "- Crie um diretório 'modules/vpc'"
-          - "- Defina variáveis, outputs e recursos para uma VPC simples"
-          - "- O módulo deve criar: VPC, subnet, internet gateway e route table"
-          - "Crie um arquivo network.tf que use o módulo criado para provisionar a infraestrutura de rede"
-          - "Adicione outputs para exibir o ID da VPC e subnet criadas"
-          - "Aplique a configuração e verifique os outputs"
-        tips:
-          - type: "info"
-            title: "Estrutura de módulos"
-            content: "Um módulo Terraform deve conter pelo menos: main.tf (recursos), variables.tf (inputs) e outputs.tf (outputs)"
-          - type: "tip"
-            title: "Reutilização"
-            content: "Módulos permitem reutilizar código e organizar configurações complexas em componentes menores."
+            versioning_configuration {
+              status = "Enabled"
+            }
+          }
+          EOF
+          terraform apply -auto-approve
+        success: "Comprovante de pagamento não pode sumir, e por isso o versionamento. A tag vai dizer ao financeiro de quem é a conta."
         validation:
-          - command: "find /terraform/modules/vpc -name \"*.tf\" | wc -l | awk '$1 >= 3 {print \"success\"} $1 < 3 {print \"error\"}'"
-            expectedOutput: "success"
-            errorMessage: "A estrutura do módulo VPC não está configurada corretamente. Verifique se você criou os arquivos necessários."
-          - command: "aws ec2 describe-vpcs --filters \"Name=tag:Name,Values=challenge-vpc\" --query 'Vpcs[0].VpcId' 2>/dev/null | grep -q 'vpc-' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A VPC 'challenge-vpc' não foi criada pelo módulo. Verifique sua configuração."
-          - command: "terraform output -state=/terraform/terraform.tfstate vpc_id 2>/dev/null | grep -q 'vpc-' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O output 'vpc_id' não está definido ou configurado corretamente."
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .instances[].attributes.bucket] | join(\",\")' ~/promo/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-promo-comprovantes"
+            errorMessage: "O bucket giropops-promo-comprovantes precisa ser criado pelo Terraform de ~/promo"
+          - command: "aws s3api get-bucket-versioning --bucket giropops-promo-comprovantes --query Status --output text 2>/dev/null"
+            expectedOutput: "Enabled"
+            errorMessage: "O bucket ainda está sem versionamento"
+          - command: "aws s3api get-bucket-tagging --bucket giropops-promo-comprovantes --query \"TagSet[?Key=='projeto'].Value | [0]\" --output text 2>/dev/null"
+            expectedOutput: "promo"
+            errorMessage: "O bucket precisa da tag projeto com o valor promo"
+      - name: "A tabela de pedidos"
+        description: "Crie a tabela promo-pedidos no DynamoDB, com chave de partição cliente e chave de ordenação pedido, as duas do tipo texto, e cobrança sob demanda."
+        challenge: true
+        tips:
+          - title: "Chaves"
+            content: "hash_key e range_key recebem os nomes, e cada um precisa de um bloco attribute com name e type. A cobrança sob demanda é billing_mode igual a PAY_PER_REQUEST."
+        command: |-
+          cd ~/promo
+          cat >> main.tf <<'EOF'
+
+          resource "aws_dynamodb_table" "pedidos" {
+            name         = "promo-pedidos"
+            billing_mode = "PAY_PER_REQUEST"
+            hash_key     = "cliente"
+            range_key    = "pedido"
+
+            attribute {
+              name = "cliente"
+              type = "S"
+            }
+
+            attribute {
+              name = "pedido"
+              type = "S"
+            }
+          }
+          EOF
+          terraform apply -auto-approve
+        success: "Sob demanda combina com promoção: ninguém sabe o tamanho do pico, e a tabela cobra só pelo que for usado."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_dynamodb_table\") | .instances[].attributes.name] | join(\",\")' ~/promo/terraform.tfstate 2>/dev/null"
+            expectedOutput: "promo-pedidos"
+            errorMessage: "A tabela promo-pedidos precisa ser criada pelo Terraform de ~/promo"
+          - command: "aws dynamodb describe-table --table-name promo-pedidos --query \"join(' ', Table.KeySchema[].join(':', [AttributeName, KeyType]))\" --output text 2>/dev/null"
+            expectedOutput: "cliente:HASH pedido:RANGE"
+            errorMessage: "A tabela precisa de cliente como partição e pedido como ordenação"
+          - command: "aws dynamodb describe-table --table-name promo-pedidos --query \"join(' ', [Table.BillingModeSummary.BillingMode, join(',', sort(Table.AttributeDefinitions[].AttributeType))])\" --output text 2>/dev/null"
+            expectedOutput: "PAY_PER_REQUEST S,S"
+            errorMessage: "A tabela precisa de cobrança sob demanda e chaves do tipo texto"
+      - name: "A fila de processamento"
+        description: "Crie a fila promo-pedidos no SQS. Cada pedido leva até um minuto para ser processado, então o tempo de visibilidade é de 60 segundos, e mensagem com mais de um dia (86400 segundos) pode ser descartada."
+        challenge: true
+        tips:
+          - title: "Argumentos"
+            content: "visibility_timeout_seconds e message_retention_seconds. O provider espera a fila confirmar os atributos, e por isso a criação leva uns 25 segundos."
+        command: |-
+          cd ~/promo
+          cat >> main.tf <<'EOF'
+
+          resource "aws_sqs_queue" "pedidos" {
+            name                       = "promo-pedidos"
+            visibility_timeout_seconds = 60
+            message_retention_seconds  = 86400
+          }
+          EOF
+          terraform apply -auto-approve
+        success: "Com 60 segundos de visibilidade, um pedido em processamento não é entregue a outro consumidor no meio do caminho."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_sqs_queue\") | .instances[].attributes.name] | join(\",\")' ~/promo/terraform.tfstate 2>/dev/null"
+            expectedOutput: "promo-pedidos"
+            errorMessage: "A fila promo-pedidos precisa ser criada pelo Terraform de ~/promo"
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/promo-pedidos --attribute-names All --query \"join(' ', [Attributes.VisibilityTimeout, Attributes.MessageRetentionPeriod])\" --output text 2>/dev/null"
+            expectedOutput: "60 86400"
+            errorMessage: "A fila precisa de visibilidade de 60 segundos e retenção de 86400. Hoje: {output}"
+      - name: "Entregue os endereços"
+        description: "O time de produto vai configurar a aplicação com o que você criou. Publique três saídas: bucket, com o nome do bucket, tabela, com o nome da tabela, e fila_url, com a URL da fila. Os valores têm que vir dos recursos, e não escritos à mão."
+        challenge: true
+        tips:
+          - title: "Atributos"
+            content: "Cada saída é um bloco output com value. O nome do bucket é o atributo bucket, o da tabela é name, e a URL da fila é url."
+        command: |-
+          cd ~/promo
+          cat > outputs.tf <<'EOF'
+          output "bucket" {
+            value = aws_s3_bucket.comprovantes.bucket
+          }
+
+          output "tabela" {
+            value = aws_dynamodb_table.pedidos.name
+          }
+
+          output "fila_url" {
+            value = aws_sqs_queue.pedidos.url
+          }
+          EOF
+          terraform apply -auto-approve
+          terraform output
+        success: "Entrega feita: bucket, tabela e fila descritos em três arquivos que qualquer pessoa do time lê, revisa e recria. Na sexta, a promoção sobe em cima disso."
+        validation:
+          - command: "jq -r '[.outputs.bucket.value, .outputs.tabela.value] | join(\" \")' ~/promo/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-promo-comprovantes promo-pedidos"
+            errorMessage: "As saídas bucket e tabela precisam trazer giropops-promo-comprovantes e promo-pedidos. Hoje: {output}"
+          - command: "jq -r '.outputs.fila_url.value // \"\"' ~/promo/terraform.tfstate 2>/dev/null | grep -c '^http.*/promo-pedidos$'"
+            expectedOutput: "1"
+            errorMessage: "A saída fila_url precisa trazer a URL da fila promo-pedidos"
+          - command: "cat ~/promo/*.tf 2>/dev/null | grep -A3 -E 'output +\"(bucket|tabela|fila_url)\"' | grep -cE 'value += +(aws_|module\\.|local\\.)'"
+            expectedOutput: "3"
+            errorMessage: "O valor das três saídas precisa vir de uma referência ao recurso, como aws_s3_bucket.NOME.bucket"

@@ -37,13 +37,19 @@ func runHome(cmd *cobra.Command, _ []string) error {
 	if version == "" {
 		version = "dev"
 	}
-	choice, err := tui.Home(ctx, version)
+	account := refreshAccount(ctx)
+	choice, err := tui.Home(ctx, version, account)
 	if err != nil {
 		return err
 	}
 	switch choice {
 	case tui.ChoiceOnCall:
 		return runOnCall(ctx)
+	case tui.ChoiceNext:
+		if err := ensureBackend(ctx); err != nil {
+			return err
+		}
+		return helpers.OpenBrowser("http://localhost:8000/lab/" + account.NextLab)
 	case tui.ChoiceBrowser:
 		if err := ensureBackend(ctx); err != nil {
 			return err

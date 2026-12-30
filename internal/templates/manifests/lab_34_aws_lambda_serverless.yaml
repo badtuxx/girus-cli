@@ -8,413 +8,165 @@ metadata:
 data:
   lab.yaml: |
     name: aws-lambda-serverless
-    title: "AWS Lambda: Computação Serverless"
-    description: "Explore a AWS Lambda, o serviço de computação serverless da AWS. Aprenda a criar funções, configurar eventos e construir aplicações sem gerenciar servidores."
-    duration: 20m
-    timerEnabled: true
-    maxDuration: 30m
-    image: "linuxtips/girus-localstack:0.1"
-    youtubeVideo: ""
-    privileged: true
-    type: "aws"
-    entrypoint: "/entrypoint.sh"
+    title: "A função que calcula o frete"
+    description: "O cálculo de frete da Giropops vai virar uma função Lambda. Publique a função, teste aqui mesmo com o emulador oficial, conserte o que quebrar e entregue uma versão estável para o site."
+    category: aws
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [funções, emulador, arquivos]
+      shortcuts: ["cat ~/frete/handler.py", "aws lambda list-functions --query 'Functions[].[FunctionName,Runtime,Handler]' --output table", "tail -20 ~/frete/emulador.log", "aws lambda get-function-configuration --function-name frete"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        pkill -x aws-lambda-rie || true
+        rm -rf ~/frete && mkdir -p ~/frete
+        cat > ~/frete/handler.py <<'EOF'
+        import os
+
+
+        def handler(event, context):
+            taxa = float(os.environ["TAXA_KM"])
+            frete = event["km"] * taxa
+            return {"pedido": event.get("pedido"), "frete": round(frete, 2)}
+        EOF
+        echo '{"pedido": 1041, "km": 10}' > ~/frete/evento.json
+        echo '{"pedido": 1042, "km": "12.5"}' > ~/frete/evento-site.json
+        aws iam create-role --role-name lambda-frete --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
+      watch: |
+        python3 - <<'EOF'
+        import boto3, glob, os
+        lam = boto3.client("lambda")
+        for f in lam.list_functions()["Functions"]:
+            nome = f["FunctionName"]
+            variaveis = f.get("Environment", {}).get("Variables", {})
+            detalhe = f["Runtime"] + ", " + (", ".join("%s=%s" % v for v in sorted(variaveis.items())) or "sem variáveis")
+            print("funções|%s|ok|%s" % (nome, detalhe))
+            for v in lam.list_versions_by_function(FunctionName=nome)["Versions"]:
+                if v["Version"] != "$LATEST":
+                    print("funções|%s versão %s|ok|publicada" % (nome, v["Version"]))
+            for a in lam.list_aliases(FunctionName=nome)["Aliases"]:
+                print("funções|%s:%s|ok|apelido da versão %s" % (nome, a["Name"], a["FunctionVersion"]))
+        for caminho in sorted(filter(os.path.isfile, glob.glob(os.path.expanduser("~/frete/*")))):
+            print("arquivos|%s|ok|%d bytes" % (os.path.basename(caminho), os.path.getsize(caminho)))
+        EOF
+        for p in $(pgrep -x aws-lambda-rie); do
+          taxa=$(tr '\0' '\n' < /proc/$p/environ | grep '^TAXA_KM=') || true
+          [ -d /proc/$p/cwd/ ] && echo "emulador|porta 8080|ok|${taxa:-sem TAXA_KM}"
+        done
     tasks:
-      - name: "Instalando o Vim"
-        description: "Atualize os repositórios do sistema e instale o editor Vim"
-        steps:
-          - "Atualize os repositórios do sistema:"
-          - "`apt update`"
-          - "Instale o editor Vim:"
-          - "`apt install -y vim`"
-          - "Verifique se o Vim foi instalado corretamente:"
-          - "`vim --version | head -n 1`"
+      - name: "Publique a função"
+        description: "O código está em ~/frete/handler.py. Empacote em ~/frete/frete.zip e publique como a função frete, com runtime python3.13, handler handler.handler e a role lambda-frete, que já existe."
         tips:
-          - type: "info"
-            title: "Comandos básicos do Vim"
-            content: "Para abrir um arquivo use 'vim arquivo.py'. Para inserir texto, pressione 'i'. Para salvar e sair, pressione 'ESC' e digite ':wq'. Para sair sem salvar, pressione 'ESC' e digite ':q!'."
+          - title: "O pacote"
+            content: "A Lambda recebe o código em um zip, com o arquivo na raiz. Entre em ~/frete antes de compactar, para o caminho não ir junto."
+          - title: "A role"
+            content: "Toda função roda com uma role do IAM, informada pelo ARN completo. aws iam get-role --role-name lambda-frete --query Role.Arn mostra o ARN."
+          - title: "As opções"
+            content: "aws lambda create-function pede --function-name, --runtime, --handler, --role e --zip-file fileb://ARQUIVO. O handler é ARQUIVO.FUNÇÃO, sem a extensão."
+        command: |-
+          cd ~/frete && zip frete.zip handler.py
+          aws lambda create-function --function-name frete --runtime python3.13 --handler handler.handler \
+            --role "$(aws iam get-role --role-name lambda-frete --query Role.Arn --output text)" \
+            --zip-file fileb://frete.zip --query '[FunctionName,State]' --output text
+        success: "A função está publicada. Você não escolheu servidor, sistema nem porta: só entregou o código e disse por onde ele começa."
         validation:
-          - command: "which vim > /dev/null && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O Vim não foi instalado corretamente. Tente executar 'apt install -y vim' novamente."
-
-      - name: "Criando Funções Lambda Básicas"
-        description: "Crie sua primeira função Lambda usando Python"
-        steps:
-          - "Crie um diretório para o código da função:"
-          - "`mkdir -p lambda-hello`"
-          - "Crie um arquivo Python com o código da função usando vim:"
-          - "`vim lambda-hello/hello.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-
-            def lambda_handler(event, context):
-                print('Evento recebido:', event)
-                return {
-                    'statusCode': 200,
-                    'body': json.dumps('Olá do Lambda!')
-                }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o arquivo para criar um pacote de implantação:"
-          - "`cd lambda-hello && zip hello.zip hello.py && cd ..`"
-          - "Crie uma função Lambda usando o pacote zip:"
-          - "`aws lambda create-function \\\n    --function-name hello-world \\\n    --runtime python3.9 \\\n    --handler hello.lambda_handler \\\n    --zip-file fileb://lambda-hello/hello.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role`"
-          - "Liste as funções Lambda criadas:"
-          - "`aws lambda list-functions`"
-          - "Invoque a função para ver a resposta:"
-          - "`aws lambda invoke \\\n    --function-name hello-world \\\n    --payload '{}' \\\n    output.json`"
-          - "Verifique a saída da função:"
-          - "`cat output.json`"
+          - command: "aws lambda get-function-configuration --function-name frete --query \"join(' ', [Runtime, Handler])\" --output text 2>/dev/null"
+            expectedOutput: "python3.13 handler.handler"
+            errorMessage: "Esperando a função frete com runtime python3.13 e handler handler.handler"
+          - command: "aws lambda get-function-configuration --function-name frete --query Role --output text 2>/dev/null | grep -c 'role/lambda-frete$'"
+            expectedOutput: "1"
+            errorMessage: "A função precisa usar a role lambda-frete"
+      - name: "Teste aqui antes de ligar no site"
+        description: "Suba o emulador da Lambda em segundo plano, a partir de ~/frete, com a saída em ~/frete/emulador.log. Depois invoque a função com ~/frete/evento.json. Ela vai responder com um erro: leia o que ele diz."
         tips:
-          - type: "info"
-            title: "Modelo de Programação Lambda"
-            content: "Todas as funções Lambda têm uma função de manipulador que é invocada quando a função é executada. Ela recebe dois argumentos: event (dados do evento que acionou a função) e context (informações sobre a invocação)."
-          - type: "tip"
-            title: "Runtimes Suportados"
-            content: "A AWS Lambda suporta várias linguagens como Node.js, Python, Java, Go, Ruby, .NET Core e mais. No nosso laboratório usamos Python, mas você pode usar qualquer linguagem suportada."
+          - title: "O emulador"
+            content: "aws-lambda-rie é o emulador oficial do ambiente da Lambda. Ele roda o mesmo runtime da nuvem: aws-lambda-rie python -m awslambdaric handler.handler."
+          - title: "Segundo plano"
+            content: "Termine a linha com > ~/frete/emulador.log 2>&1 & para soltar o terminal e guardar o log."
+          - title: "Invocar"
+            content: "O emulador escuta na porta 8080 e recebe o evento por POST: curl -d @evento.json localhost:8080/2015-03-31/functions/function/invocations"
+        command: |-
+          cd ~/frete
+          aws-lambda-rie python -m awslambdaric handler.handler > ~/frete/emulador.log 2>&1 &
+          sleep 1
+          curl -s -d @evento.json localhost:8080/2015-03-31/functions/function/invocations; echo
+          grep -a -B2 -A6 Traceback ~/frete/emulador.log
+        success: "KeyError: 'TAXA_KM'. O código lê a taxa por quilômetro de uma variável de ambiente que ninguém definiu. Na nuvem a resposta seria a mesma."
         validation:
-          - command: "aws lambda list-functions --query 'Functions[?FunctionName==`hello-world`]' | grep -q hello-world && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A função Lambda 'hello-world' não foi criada corretamente."
-      
-      - name: "Criando Funções com Variáveis de Ambiente e Tempos de Execução"
-        description: "Configure variáveis de ambiente e timeouts para suas funções Lambda"
-        steps:
-          - "Crie uma nova função que usa variáveis de ambiente:"
-          - "`mkdir -p lambda-env`"
-          - "Crie o arquivo de função usando vim:"
-          - "`vim lambda-env/env_function.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-            import os
-
-            def lambda_handler(event, context):
-                # Obter valores das variáveis de ambiente
-                ambiente = os.environ.get('AMBIENTE')
-                nome_app = os.environ.get('NOME_APP')
-                
-                # Criar resposta
-                resposta = {
-                    'mensagem': f'Função executada no ambiente {ambiente} para a aplicação {nome_app}',
-                    'event': event
-                }
-                
-                return {
-                    'statusCode': 200,
-                    'body': json.dumps(resposta)
-                }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o código da função:"
-          - "`cd lambda-env && zip env_function.zip env_function.py && cd ..`"
-          - "Crie a função com variáveis de ambiente e timeout personalizado:"
-          - "`aws lambda create-function \\\n    --function-name ambiente-function \\\n    --runtime python3.9 \\\n    --handler env_function.lambda_handler \\\n    --zip-file fileb://lambda-env/env_function.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role \\\n    --environment \"Variables={AMBIENTE=producao,NOME_APP=meu-servico}\" \\\n    --timeout 10 \\\n    --memory-size 256`"
-          - "Invoque a função para ver o resultado:"
-          - "`aws lambda invoke \\\n    --function-name ambiente-function \\\n    --payload '{\"usuario\": \"teste\"}' \\\n    env-output.json`"
-          - "Veja a resposta que inclui as variáveis de ambiente:"
-          - "`cat env-output.json`"
-          - "Atualize as variáveis de ambiente da função:"
-          - "`aws lambda update-function-configuration \\\n    --function-name ambiente-function \\\n    --environment \"Variables={AMBIENTE=desenvolvimento,NOME_APP=teste-app}\"`"
-          - "Invoque a função novamente para ver as mudanças:"
-          - "`aws lambda invoke \\\n    --function-name ambiente-function \\\n    --payload '{\"usuario\": \"teste\"}' \\\n    env-output-2.json`"
-          - "Veja a resposta atualizada:"
-          - "`cat env-output-2.json`"
+          - command: "curl -s -m 2 -o /dev/null -w '%{http_code}' localhost:8080/"
+            expectedOutput: "404"
+            errorMessage: "O emulador ainda não está respondendo na porta 8080"
+          - command: "grep -ac 'START RequestId' ~/frete/emulador.log 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O emulador está no ar. Falta invocar a função, com o log em ~/frete/emulador.log"
+      - name: "Configure a taxa por quilômetro"
+        description: "A função precisa da variável de ambiente TAXA_KM, que vale 3. Defina a variável na função publicada e reinicie o emulador com ela, para a invocação local responder com o frete."
         tips:
-          - type: "info"
-            title: "Variáveis de ambiente"
-            content: "Variáveis de ambiente no Lambda são uma forma de passar configurações para sua função sem precisar alterar o código. Elas são úteis para separar configurações por ambiente (dev, teste, produção)."
-          - type: "warning"
-            title: "Limites do Lambda"
-            content: "Fique atento aos limites do Lambda: timeout máximo de 15 minutos, tamanho máximo de pacote de 50MB descompactado, e limites de memória de 128MB a 10GB."
+          - title: "Na nuvem"
+            content: "Variável de ambiente é configuração da função, não do código: aws lambda update-function-configuration com --environment 'Variables={NOME=VALOR}'."
+          - title: "No emulador"
+            content: "O emulador repassa as variáveis do terminal onde ele sobe. Pare o que está rodando com pkill aws-lambda-rie e suba outro com TAXA_KM=3 na frente do comando."
+        command: |-
+          aws lambda update-function-configuration --function-name frete --environment 'Variables={TAXA_KM=3}' --query Environment.Variables
+          pkill aws-lambda-rie; sleep 1
+          cd ~/frete
+          TAXA_KM=3 aws-lambda-rie python -m awslambdaric handler.handler > ~/frete/emulador.log 2>&1 &
+          sleep 1
+          curl -s -d @evento.json localhost:8080/2015-03-31/functions/function/invocations; echo
+        success: "Dez quilômetros a R$ 3 dão R$ 30 de frete. A mesma função serve a outra tabela de preço só trocando a variável, sem novo pacote."
         validation:
-          - command: "aws lambda get-function-configuration --function-name ambiente-function --query 'Environment.Variables.AMBIENTE' | grep -q desenvolvimento && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A variável de ambiente 'AMBIENTE' não foi atualizada corretamente para 'desenvolvimento'."
-      
-      - name: "Configurando gatilhos e integrações"
-        description: "Configure gatilhos para invocar funções Lambda automaticamente"
-        steps:
-          - "Primeiro, vamos criar um bucket S3 para usar como gatilho:"
-          - "`aws s3 mb s3://meu-bucket-lambda`"
-          - "Crie uma função que processará os eventos do S3:"
-          - "`mkdir -p lambda-s3`"
-          - "Crie o arquivo da função S3 usando vim:"
-          - "`vim lambda-s3/s3_processor.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-
-            def lambda_handler(event, context):
-                # Extrair informações dos eventos do S3
-                records = event.get('Records', [])
-                bucket_notifications = []
-                
-                for record in records:
-                    if record.get('eventSource') == 'aws:s3':
-                        bucket = record.get('s3', {}).get('bucket', {}).get('name')
-                        objeto = record.get('s3', {}).get('object', {}).get('key')
-                        evento = record.get('eventName')
-                        
-                        bucket_notifications.append({
-                            'bucket': bucket,
-                            'objeto': objeto,
-                            'evento': evento
-                        })
-                
-                return {
-                    'statusCode': 200,
-                    'body': json.dumps({
-                        'mensagem': f'Processados {len(bucket_notifications)} eventos do S3',
-                        'detalhes': bucket_notifications
-                    })
-                }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o código da função:"
-          - "`cd lambda-s3 && zip s3_processor.zip s3_processor.py && cd ..`"
-          - "Crie a função Lambda:"
-          - "`aws lambda create-function \\\n    --function-name s3-processor \\\n    --runtime python3.9 \\\n    --handler s3_processor.lambda_handler \\\n    --zip-file fileb://lambda-s3/s3_processor.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role`"
-          - "Adicione permissão para o S3 invocar a função Lambda:"
-          - "`aws lambda add-permission \\\n    --function-name s3-processor \\\n    --statement-id s3-trigger \\\n    --action lambda:InvokeFunction \\\n    --principal s3.amazonaws.com \\\n    --source-arn arn:aws:s3:::meu-bucket-lambda`"
-          - "Configure a notificação no bucket S3 para invocar a função Lambda:"
-          - "`aws s3api put-bucket-notification-configuration \\\n    --bucket meu-bucket-lambda \\\n    --notification-configuration '{\n      \"LambdaFunctionConfigurations\": [\n        {\n          \"LambdaFunctionArn\": \"arn:aws:lambda:us-east-1:000000000000:function:s3-processor\",\n          \"Events\": [\"s3:ObjectCreated:*\"]\n        }\n      ]\n    }'`"
-          - "Crie um arquivo de teste:"
-          - "`vim test-file.txt`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```
-            Conteúdo de teste para gatilho Lambda
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Faça upload do arquivo no bucket:"
-          - "`aws s3 cp test-file.txt s3://meu-bucket-lambda/`"
-          - "O Lambda deveria ser invocado automaticamente. Você pode verificar nos logs."
+          - command: "aws lambda get-function-configuration --function-name frete --query Environment.Variables.TAXA_KM --output text 2>/dev/null"
+            expectedOutput: "3"
+            errorMessage: "A função publicada ainda não tem TAXA_KM igual a 3"
+          - command: "for p in $(pgrep -x aws-lambda-rie); do tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null; done | grep -c '^TAXA_KM=3$' | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O emulador que está rodando não recebeu TAXA_KM=3. Pare e suba de novo com a variável"
+      - name: "Conserte o que o site envia"
+        description: "O site foi ligado na função e os pedidos reais falham. O arquivo ~/frete/evento-site.json é um deles. Descubra o erro, corrija ~/frete/handler.py para aceitar esse evento, refaça ~/frete/frete.zip e atualize o código da função publicada."
         tips:
-          - type: "info"
-            title: "Fontes de eventos Lambda"
-            content: "Além do S3, o Lambda pode ser invocado por muitos outros serviços como API Gateway, DynamoDB, SQS, SNS, EventBridge, CloudWatch Events e mais."
-          - type: "warning"
-            title: "Permissões de execução"
-            content: "Certifique-se de que a função Lambda tenha as permissões necessárias (IAM role) para acessar outros recursos da AWS que ela precisa."
+          - title: "Reproduza"
+            content: "Invoque o emulador com evento-site.json e compare com evento.json. A resposta traz errorType e errorMessage, e o log traz a linha do código."
+          - title: "A causa"
+            content: "O site manda km como texto, entre aspas. Converta com float() antes da conta."
+          - title: "Publicar a correção"
+            content: "Refaça o zip e envie com aws lambda update-function-code --zip-file. O emulador carrega o código quando sobe: reinicie para testar a correção."
+        command: |-
+          cd ~/frete
+          curl -s -d @evento-site.json localhost:8080/2015-03-31/functions/function/invocations; echo
+          sed -i 's/event\["km"\] \* taxa/float(event["km"]) * taxa/' handler.py
+          zip frete.zip handler.py
+          aws lambda update-function-code --function-name frete --zip-file fileb://frete.zip --query CodeSha256
+          pkill aws-lambda-rie; sleep 1
+          TAXA_KM=3 aws-lambda-rie python -m awslambdaric handler.handler > ~/frete/emulador.log 2>&1 &
+          sleep 1
+          curl -s -d @evento-site.json localhost:8080/2015-03-31/functions/function/invocations; echo
+        success: "Texto vezes número era o TypeError. Você reproduziu a falha com o evento real, corrigiu e provou antes de publicar, que é a ordem certa."
         validation:
-          - command: "aws s3 ls s3://meu-bucket-lambda/ | grep -q test-file.txt && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O arquivo test-file.txt não foi carregado corretamente no bucket S3."
-          - command: "aws lambda get-policy --function-name s3-processor | grep -q s3-trigger && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A permissão do S3 para invocar a função Lambda não foi configurada corretamente."
-      
-      - name: "Criando uma API serverless"
-        description: "Integre Lambda com API Gateway para criar uma API serverless"
-        steps:
-          - "Crie uma função Lambda para a API:"
-          - "`mkdir -p lambda-api`"
-          - "Crie o arquivo da função API usando vim:"
-          - "`vim lambda-api/api_function.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-
-            def lambda_handler(event, context):
-                # Extrair parametros e corpo da requisição
-                http_method = event.get('httpMethod', 'GET')
-                path = event.get('path', '/')
-                query_params = event.get('queryStringParameters', {})
-                body = event.get('body')
-                
-                # Processamento baseado no método HTTP
-                if http_method == 'GET':
-                    response_body = {
-                        'message': 'Este é um endpoint GET',
-                        'path': path,
-                        'query_params': query_params
-                    }
-                elif http_method == 'POST':
-                    try:
-                        if body:
-                            body_json = json.loads(body)
-                        else:
-                            body_json = {}
-                        response_body = {
-                            'message': 'Dados recebidos com sucesso',
-                            'data': body_json
-                        }
-                    except Exception as e:
-                        response_body = {
-                            'message': 'Erro ao processar dados',
-                            'error': str(e)
-                        }
-                else:
-                    response_body = {
-                        'message': f'Método {http_method} não suportado'
-                    }
-                
-                return {
-                    'statusCode': 200,
-                    'headers': {
-                        'Content-Type': 'application/json'
-                    },
-                    'body': json.dumps(response_body)
-                }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o código:"
-          - "`cd lambda-api && zip api_function.zip api_function.py && cd ..`"
-          - "Crie a função Lambda:"
-          - "`aws lambda create-function \\\n    --function-name api-handler \\\n    --runtime python3.9 \\\n    --handler api_function.lambda_handler \\\n    --zip-file fileb://lambda-api/api_function.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role`"
-          - "Crie um API Gateway REST API:"
-          - "`aws apigateway create-rest-api \\\n    --name 'Lambda API' \\\n    --description 'API Gateway + Lambda' \\\n    --endpoint-configuration '{\"types\":[\"REGIONAL\"]}'`"
-          - "Capture o ID da API criada:"
-          - "`API_ID=$(aws apigateway get-rest-apis --query 'items[?name==`Lambda API`].id' --output text)`"
-          - "Obtenha o ID do recurso raiz da API:"
-          - "`ROOT_ID=$(aws apigateway get-resources --rest-api-id $API_ID --query 'items[?path==`/`].id' --output text)`"
-          - "Crie um recurso para a API:"
-          - "`aws apigateway create-resource \\\n    --rest-api-id $API_ID \\\n    --parent-id $ROOT_ID \\\n    --path-part 'teste'`"
-          - "Obtenha o ID do novo recurso:"
-          - "`RESOURCE_ID=$(aws apigateway get-resources --rest-api-id $API_ID --query 'items[?path==`/teste`].id' --output text)`"
-          - "Configure o método GET no recurso:"
-          - "`aws apigateway put-method \\\n    --rest-api-id $API_ID \\\n    --resource-id $RESOURCE_ID \\\n    --http-method GET \\\n    --authorization-type NONE`"
-          - "Agora, devemos configurar a integração com a função Lambda. Na AWS real, faríamos isso assim!"
+          - command: "cd ~/frete && TAXA_KM=3 python3 -B -c 'import json, handler; print(handler.handler(json.load(open(\"evento-site.json\")), None)[\"frete\"], handler.handler({\"km\": 10}, None)[\"frete\"])' 2>/dev/null"
+            expectedOutput: "37.5 30.0"
+            errorMessage: "O handler.py ainda não calcula o frete de evento-site.json (esperado 37.5) e de evento.json (esperado 30.0)"
+          - command: "d=$(mktemp -d) && unzip -qo ~/frete/frete.zip -d $d 2>/dev/null && cmp -s $d/handler.py ~/frete/handler.py && echo ok; rm -rf $d"
+            expectedOutput: "ok"
+            errorMessage: "O ~/frete/frete.zip ainda tem o handler.py antigo"
+          - command: "[ \"$(aws lambda get-function-configuration --function-name frete --query CodeSha256 --output text 2>/dev/null)\" = \"$(openssl dgst -sha256 -binary ~/frete/frete.zip | base64)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "A função publicada ainda roda o código antigo. Envie o zip novo"
+      - name: "Entregue uma versão estável"
+        description: "O site não pode apontar para um código que muda a cada correção. Publique uma versão da função e crie o apelido producao apontando para ela."
+        challenge: true
         tips:
-          - type: "info"
-            title: "Arquitetura Serverless"
-            content: "Uma arquitetura serverless permite construir aplicações sem gerenciar a infraestrutura, focando apenas no código. Lambda + API Gateway é uma combinação poderosa para APIs serverless."
-          - type: "tip"
-            title: "Formatos de eventos"
-            content: "Cada serviço da AWS que invoca Lambda envia eventos em formatos específicos. Familiarize-se com o formato do serviço que você está usando."
+          - title: "Versão"
+            content: "$LATEST é o código que você acabou de enviar e muda a cada envio. publish-version tira uma cópia numerada que não muda mais."
+          - title: "Apelido"
+            content: "Um alias é um nome que aponta para uma versão. O site chama frete:producao, e você troca a versão por trás sem mexer no site. Veja aws lambda create-alias help."
+        command: |-
+          aws lambda publish-version --function-name frete --query Version --output text
+          aws lambda create-alias --function-name frete --name producao --function-version 1 --query AliasArn
+        success: "O site chama frete:producao. Promover uma correção é apontar o apelido para a versão nova, e voltar atrás é apontar para a anterior."
         validation:
-          - command: "aws lambda list-functions --query 'Functions[?FunctionName==`api-handler`]' | grep -q api-handler && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A função Lambda 'api-handler' não foi criada corretamente."
-      
-      - name: "Diagnosticando problemas no Lambda"
-        description: "Aprenda a identificar e resolver problemas comuns em funções Lambda"
-        steps:
-          - "Crie uma função Lambda que vai falhar propositalmente:"
-          - "`mkdir -p lambda-debug`"
-          - "Crie o arquivo da função com um erro usando vim:"
-          - "`vim lambda-debug/error_function.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-            import os
-
-            def lambda_handler(event, context):
-                # Este código tem um erro proposital
-                try:
-                    # Tentando acessar uma variável de ambiente que não existe
-                    config = os.environ['CONFIG_NAO_EXISTE']
-                    
-                    # Este código nunca será executado
-                    return {
-                        'statusCode': 200,
-                        'body': json.dumps('Sucesso!')
-                    }
-                except Exception as e:
-                    # Capturando e retornando o erro
-                    return {
-                        'statusCode': 500,
-                        'body': json.dumps({
-                            'error': str(e),
-                            'message': 'Ocorreu um erro na função Lambda'
-                        })
-                    }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o código da função:"
-          - "`cd lambda-debug && zip error_function.zip error_function.py && cd ..`"
-          - "Crie a função Lambda com erro:"
-          - "`aws lambda create-function \\\n    --function-name error-function \\\n    --runtime python3.9 \\\n    --handler error_function.lambda_handler \\\n    --zip-file fileb://lambda-debug/error_function.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role`"
-          - "Invoque a função e veja o erro sendo tratado:"
-          - "`aws lambda invoke \\\n    --function-name error-function \\\n    --payload '{}' \\\n    error-output.json`"
-          - "Examine a resposta com o erro:"
-          - "`cat error-output.json`"
-          - "Agora corrija a função adicionando a variável de ambiente:"
-          - "`aws lambda update-function-configuration \\\n    --function-name error-function \\\n    --environment \"Variables={CONFIG_NAO_EXISTE=valor_teste}\"`"
-          - "Modifique o código para lidar melhor com a variável:"
-          - "`vim lambda-debug/error_fixed.py`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```python
-            import json
-            import os
-
-            def lambda_handler(event, context):
-                # Versão corrigida do código
-                try:
-                    # Usando get() para obter a variável ou valor padrão
-                    config = os.environ.get('CONFIG_NAO_EXISTE', 'valor_padrao')
-                    
-                    return {
-                        'statusCode': 200,
-                        'body': json.dumps({
-                            'message': 'Sucesso!',
-                            'config': config
-                        })
-                    }
-                except Exception as e:
-                    # Ainda mantendo o tratamento de erro
-                    return {
-                        'statusCode': 500,
-                        'body': json.dumps({
-                            'error': str(e),
-                            'message': 'Ocorreu um erro na função Lambda'
-                        })
-                    }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Comprima o código corrigido:"
-          - "`cd lambda-debug && zip error_fixed.zip error_fixed.py && cd ..`"
-          - "Atualize a função Lambda com o código corrigido:"
-          - "`aws lambda update-function-code \\\n    --function-name error-function \\\n    --zip-file fileb://lambda-debug/error_fixed.zip`"
-          - "Atualize o handler para apontar para o novo arquivo:"
-          - "`aws lambda update-function-configuration \\\n    --function-name error-function \\\n    --handler error_fixed.lambda_handler`"
-          - "Invoque a função novamente para ver o sucesso:"
-          - "`aws lambda invoke \\\n    --function-name error-function \\\n    --payload '{}' \\\n    fixed-output.json`"
-          - "Examine a resposta corrigida:"
-          - "`cat fixed-output.json`"
-        tips:
-          - type: "warning"
-            title: "Tratamento de erros"
-            content: "É fundamental tratar erros adequadamente em funções Lambda. Use blocos try-except e registre informações úteis para depuração."
-          - type: "info"
-            title: "Logs e Monitoramento"
-            content: "Na AWS real, os logs das funções Lambda vão para o CloudWatch Logs, onde você pode investigar erros. Use ferramentas como X-Ray para rastrear a execução."
-          - type: "tip"
-            title: "Testes locais"
-            content: "Antes de implantar, teste suas funções localmente sempre que possível para identificar problemas mais cedo."
-        validation:
-          - command: "aws lambda invoke --function-name error-function --payload '{}' test-output.json && cat test-output.json | grep -q 'Sucesso' && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A função Lambda não foi corrigida corretamente. A resposta não contém a mensagem 'Sucesso'."
-
-      - name: "Nota sobre Execução do Lambda no LocalStack"
-        description: "Entendendo limitações de execução do Lambda no ambiente de laboratório"
-        steps:
-          - "O LocalStack pode apresentar o erro 'Docker not available' ao tentar criar funções Lambda:"
-          - "Execute o comando de criação de função e observe o erro:"
-          - "`aws lambda create-function \\\n    --function-name test-function \\\n    --runtime python3.9 \\\n    --handler test.handler \\\n    --zip-file fileb://lambda-hello/hello.zip \\\n    --role arn:aws:iam::000000000000:role/lambda-role`"
-          - "Verifique o status da função e observe o erro de criação:"
-          - "`aws lambda get-function --function-name test-function`"
-          - "Você verá um erro como: 'Error while creating lambda: Docker not available'"
-          - "Isso ocorre porque o LocalStack tenta usar Docker para executar as funções Lambda, mas o contêiner do LocalStack não tem acesso ao Docker do host."
-          - "Em ambientes reais ou mais complexos, pode-se resolver isso de várias formas:"
-          - "1. Configurando o LocalStack para usar o executor local (LAMBDA_EXECUTOR=local)"
-          - "2. Montando o socket do Docker dentro do contêiner (dind - Docker in Docker)"
-          - "3. Utilizando AWS SAM com o LocalStack para desenvolvimento local"
-          - "4. No ambiente real da AWS, isso não é um problema, pois a AWS gerencia toda a infraestrutura de execução"
-          - "Para os propósitos deste laboratório, foque na compreensão dos conceitos e comandos do Lambda, mesmo se a execução falhar."
-        tips:
-          - type: "warning"
-            title: "Limitações do Ambiente de Laboratório"
-            content: "O ambiente de laboratório usa o LocalStack, que pode ter limitações em relação aos serviços reais da AWS. Em um ambiente AWS real, você não enfrentaria esse tipo específico de problema."
-          - type: "info"
-            title: "Testando Lambda Localmente"
-            content: "Para testes mais robustos localmente, considere usar o AWS SAM (Serverless Application Model) ou AWS Toolkit em seu ambiente de desenvolvimento local."
-          - type: "tip" 
-            title: "Alternativa para Testes"
-            content: "Uma alternativa para testes locais é usar o simulador de Lambda do SAM, que não depende do Docker: 'sam local invoke' ou 'sam local start-api'"
-        validation:
-          - command: "echo 'Este passo é apenas informativo' && echo 'success'"
-            expectedOutput: "success"
-            errorMessage: "Este passo é informativo sobre as limitações do ambiente."
+          - command: "aws lambda get-alias --function-name frete --name producao --query FunctionVersion --output text 2>/dev/null | grep -c '^[0-9][0-9]*$'"
+            expectedOutput: "1"
+            errorMessage: "Ainda não existe o apelido producao apontando para uma versão numerada da função frete"

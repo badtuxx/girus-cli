@@ -1,0 +1,263 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: terraform-state-e-drift-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: terraform-state-e-drift
+    title: "Alguém mexeu na produção"
+    description: "Depois de um incidente de madrugada, a produção da Giropops não bate mais com o Terraform: mudaram coisas pelo console e criaram recursos por fora. Descubra o que mudou, decida o que fica e ajuste o state sem destruir nada que está em uso."
+    category: terraform
+    level: avancado
+    duration: 40m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [state, nuvem]
+      shortcuts: ["terraform -chdir=$HOME/producao plan", "terraform -chdir=$HOME/producao state list", "cat ~/producao/main.tf", "cat ~/producao/PLANTAO.txt"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        # A AWS CLI v1 ignora AWS_ENDPOINT_URL no SQS: o apelido leva o comando para a nuvem local
+        mkdir -p ~/.aws/cli
+        printf '[toplevel]\nsqs = sqs --endpoint-url %s\n' "$AWS_ENDPOINT_URL" > ~/.aws/cli/alias
+        rm -rf ~/producao && mkdir -p ~/producao && cd ~/producao
+        cat > providers.tf <<'EOF'
+        terraform {
+          required_providers {
+            aws = {
+              source  = "hashicorp/aws"
+              version = "~> 5.100"
+            }
+          }
+        }
+
+        # A nuvem deste lab roda aqui dentro. O endereço dela vem da variável de ambiente AWS_ENDPOINT_URL.
+        provider "aws" {
+          region            = "us-east-1"
+          s3_use_path_style = true
+        }
+        EOF
+        cat > main.tf <<'EOF'
+        # Dados dos pedidos
+        resource "aws_s3_bucket" "bucket1" {
+          bucket = "giropops-prod-dados"
+        }
+
+        resource "aws_s3_bucket_versioning" "dados" {
+          bucket = aws_s3_bucket.bucket1.id
+
+          versioning_configuration {
+            status = "Enabled"
+          }
+        }
+
+        resource "aws_dynamodb_table" "pedidos" {
+          name           = "pedidos"
+          billing_mode   = "PROVISIONED"
+          read_capacity  = 5
+          write_capacity = 5
+          hash_key       = "pedido"
+
+          attribute {
+            name = "pedido"
+            type = "S"
+          }
+        }
+
+        # Trilha de auditoria
+        resource "aws_dynamodb_table" "auditoria" {
+          name         = "auditoria"
+          billing_mode = "PAY_PER_REQUEST"
+          hash_key     = "evento"
+
+          attribute {
+            name = "evento"
+            type = "S"
+          }
+        }
+        EOF
+        terraform init -input=false >/dev/null
+        terraform apply -auto-approve -input=false >/dev/null
+
+        # O incidente da madrugada: tudo abaixo foi feito por fora do Terraform
+        printf 'pedido,valor\n1001,120\n1002,75\n' | aws s3 cp - s3://giropops-prod-dados/pedidos-2026-11.csv >/dev/null
+        aws s3api put-bucket-versioning --bucket giropops-prod-dados --versioning-configuration Status=Suspended
+        aws dynamodb update-table --table-name pedidos --provisioned-throughput ReadCapacityUnits=20,WriteCapacityUnits=5 >/dev/null
+        aws dynamodb put-item --table-name auditoria --item '{"evento":{"S":"2026-11-20T03:12 acesso de emergência liberado"}}'
+        aws sqs create-queue --queue-name pedidos-urgentes --attributes VisibilityTimeout=120,MaximumMessageSize=262144 >/dev/null
+        aws sqs send-message --queue-url http://localhost:4566/123456789012/pedidos-urgentes --message-body '{"pedido": 1003, "motivo": "reprocessar"}' >/dev/null
+        cat > PLANTAO.txt <<'EOF'
+        Plantão de 20/11, 03h
+
+        - A tabela pedidos estava recusando leitura. Subi a capacidade de leitura de 5 para 20
+          pelo console e resolveu. PRECISA FICAR EM 20, o volume novo veio para ficar.
+        - Desliguei o versionamento do bucket giropops-prod-dados para testar uma hipótese.
+          Não era isso. Esqueci de religar, alguém religa por favor.
+        - Criei a fila pedidos-urgentes na mão para reprocessar pedidos, com 120 segundos de
+          visibilidade porque o reprocessamento é lento. Ela está em uso e tem mensagem
+          dentro: não pode ser apagada nem alterada.
+        EOF
+      watch: |
+        python3 - <<'EOF'
+        import boto3, json, os
+        try:
+            state = json.load(open(os.path.expanduser("~/producao/terraform.tfstate")))
+        except Exception:
+            state = {}
+        donos = set()
+        for r in state.get("resources", []):
+            if r["mode"] != "managed":
+                continue
+            for i in r["instances"]:
+                a = i["attributes"]
+                alvo = a.get("name") or a.get("bucket") or a.get("id")
+                if r["type"] != "aws_s3_bucket_versioning":
+                    donos.add(alvo)
+                print("state|%s.%s|ok|%s" % (r["type"], r["name"], alvo))
+
+        def linha(nome, tipo, detalhe, alerta=False):
+            if nome not in donos:
+                print("nuvem|%s|wait|%s fora do Terraform, %s" % (nome, tipo, detalhe))
+            else:
+                print("nuvem|%s|%s|%s, %s" % (nome, "bad" if alerta else "ok", tipo, detalhe))
+
+        s3, db, sqs = boto3.client("s3"), boto3.client("dynamodb"), boto3.client("sqs")
+        for b in s3.list_buckets()["Buckets"]:
+            ligado = s3.get_bucket_versioning(Bucket=b["Name"]).get("Status") == "Enabled"
+            n = s3.list_objects_v2(Bucket=b["Name"]).get("KeyCount", 0)
+            linha(b["Name"], "bucket", "versionamento %s, objetos: %d" % ("ligado" if ligado else "desligado", n), not ligado)
+        for t in db.list_tables()["TableNames"]:
+            d = db.describe_table(TableName=t)["Table"]
+            leitura = d.get("ProvisionedThroughput", {}).get("ReadCapacityUnits", 0)
+            linha(t, "tabela", "leitura %s" % (leitura or "sob demanda"))
+        for url in sqs.list_queues().get("QueueUrls", []):
+            a = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["All"])["Attributes"]
+            n = int(a["ApproximateNumberOfMessages"]) + int(a["ApproximateNumberOfMessagesNotVisible"])
+            linha(url.rsplit("/", 1)[1], "fila", "mensagens: %d" % n)
+        EOF
+    tasks:
+      - name: "Veja o tamanho do estrago"
+        description: "A produção está descrita em ~/producao e foi aplicada pela última vez antes do incidente. Leia ~/producao/PLANTAO.txt, que o plantonista deixou, e rode um plano para ver o que o Terraform enxerga de diferente."
+        tips:
+          - title: "Drift"
+            content: "É a distância entre o que o código descreve e o que existe de verdade. Aparece quando alguém muda um recurso por fora do Terraform."
+          - title: "Como enxergar"
+            content: "terraform plan consulta a nuvem antes de comparar com o código. Tudo o que ele propõe mudar sem você ter editado nada é drift."
+        command: |-
+          cd ~/producao
+          cat PLANTAO.txt
+          terraform plan
+        success: "O plano quer religar o versionamento e também baixar a leitura da tabela para 5. A fila criada à mão nem aparece: o Terraform só enxerga o que está no state dele."
+        validation:
+          - command: "grep -cE 'terraform( +-chdir=[^ ]+)? +plan' /tmp/.girus-comandos 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Esperando você rodar um plano em ~/producao"
+      - name: "Decida o que fica"
+        description: "Nem todo drift é erro. O versionamento do bucket giropops-prod-dados tem que voltar a ficar ligado, e a capacidade de leitura da tabela pedidos tem que continuar em 20. No fim, um plano não pode propor nenhuma mudança."
+        tips:
+          - title: "Dois casos"
+            content: "Quando o código está certo, basta aplicar: o Terraform desfaz a mudança manual. Quando a realidade está certa, é o código que precisa ser atualizado."
+          - title: "Cuidado com o apply"
+            content: "Se você aplicar sem editar nada, a leitura da tabela volta para 5 e o incidente da madrugada se repete. Atualize read_capacity no main.tf antes."
+        command: |-
+          cd ~/producao
+          sed -i 's/read_capacity  = 5/read_capacity  = 20/' main.tf
+          terraform plan
+          terraform apply -auto-approve
+        success: "Você resolveu o mesmo problema de dois jeitos: a nuvem voltou ao código no versionamento, e o código alcançou a nuvem na capacidade. Aplicar às cegas teria derrubado a tabela de novo."
+        validation:
+          - command: "aws s3api get-bucket-versioning --bucket giropops-prod-dados --query Status --output text 2>/dev/null"
+            expectedOutput: "Enabled"
+            errorMessage: "O versionamento do bucket giropops-prod-dados continua desligado"
+          - command: "aws dynamodb describe-table --table-name pedidos --query Table.ProvisionedThroughput.ReadCapacityUnits --output text 2>/dev/null"
+            expectedOutput: "20"
+            errorMessage: "A leitura da tabela pedidos está em {output}, e o plantão pediu 20. Ajuste o código e aplique de novo"
+          - command: "terraform -chdir=$HOME/producao plan -detailed-exitcode -lock=false -input=false >/dev/null 2>&1; echo $?"
+            expectedOutput: "0"
+            errorMessage: "O plano ainda propõe mudanças: o código e a nuvem não estão iguais"
+      - name: "Adote a fila criada à mão"
+        description: "A fila pedidos-urgentes está em uso e fora do Terraform. Declare a fila no código, com o nome de recurso urgentes, e traga a fila que já existe para o state. Ela não pode ser recriada nem alterada: a mensagem que está nela e os 120 segundos de visibilidade têm que continuar."
+        tips:
+          - title: "Importar"
+            content: "Importar liga um recurso que já existe a um bloco do código. Primeiro escreva o bloco resource, depois diga ao Terraform qual recurso real corresponde a ele."
+          - title: "Como"
+            content: "terraform import ENDEREÇO ID grava direto no state. A outra forma é um bloco import { to = ENDEREÇO  id = \"ID\" } no código, aplicado com terraform apply. Para o SQS, o ID é a URL da fila, que aws sqs get-queue-url --queue-name pedidos-urgentes mostra."
+          - title: "Depois de importar"
+            content: "Rode o plano. Se ele propuser alterar a fila, é porque o seu bloco diz algo diferente da fila real. Copie o valor real para o código, até o plano sair limpo."
+        command: |-
+          cd ~/producao
+          cat >> main.tf <<'EOF'
+
+          resource "aws_sqs_queue" "urgentes" {
+            name                       = "pedidos-urgentes"
+            visibility_timeout_seconds = 120
+          }
+          EOF
+          terraform import aws_sqs_queue.urgentes "$(aws sqs get-queue-url --queue-name pedidos-urgentes --query QueueUrl --output text)"
+          terraform plan
+        success: "A fila mudou de dono sem ninguém perceber: mesma URL, mesma mensagem. Os 120 segundos precisaram ir para o código porque a fila real não usava o padrão do provider, e foi o plano que mostrou isso."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_sqs_queue\" and .name==\"urgentes\") | .instances[].attributes.name] | join(\",\")' ~/producao/terraform.tfstate 2>/dev/null"
+            expectedOutput: "pedidos-urgentes"
+            errorMessage: "O state ainda não tem aws_sqs_queue.urgentes ligado à fila pedidos-urgentes"
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/pedidos-urgentes --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | awk '{print ($1+$2>=1)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A mensagem que estava na fila se perdeu: a fila foi recriada. Envie de novo uma mensagem para a pedidos-urgentes"
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/pedidos-urgentes --attribute-names VisibilityTimeout --query Attributes.VisibilityTimeout --output text 2>/dev/null"
+            expectedOutput: "120"
+            errorMessage: "A visibilidade da fila mudou para {output} segundos. Ela precisa continuar em 120: declare o valor no código e aplique"
+          - command: "terraform -chdir=$HOME/producao plan -detailed-exitcode -lock=false -input=false >/dev/null 2>&1; echo $?"
+            expectedOutput: "0"
+            errorMessage: "O plano ainda propõe mudanças: o bloco da fila no código não bate com a fila que existe"
+      - name: "Dê um nome decente ao bucket"
+        description: "No código, o bucket de dados se chama bucket1, e ninguém sabe o que é. Renomeie o recurso para aws_s3_bucket.dados sem destruir o bucket, que guarda os pedidos de novembro."
+        tips:
+          - title: "O risco"
+            content: "Trocar só o nome no código faz o Terraform planejar destruir bucket1 e criar dados. Rode o plano antes de qualquer apply e confira."
+          - title: "Mover no state"
+            content: "terraform state mv ORIGEM DESTINO troca o endereço de um recurso no state. O bloco moved faz o mesmo pelo código. Nos dois casos, atualize também quem referencia o nome antigo."
+        command: |-
+          cd ~/producao
+          sed -i 's/aws_s3_bucket" "bucket1"/aws_s3_bucket" "dados"/; s/aws_s3_bucket\.bucket1/aws_s3_bucket.dados/' main.tf
+          terraform state mv aws_s3_bucket.bucket1 aws_s3_bucket.dados
+          terraform plan
+        success: "O plano saiu limpo: para a nuvem nada mudou, só o nome pelo qual o Terraform conhece o bucket."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .name] | join(\",\")' ~/producao/terraform.tfstate 2>/dev/null"
+            expectedOutput: "dados"
+            errorMessage: "No state, o bucket precisa se chamar aws_s3_bucket.dados (hoje: {output})"
+          - command: "aws s3api head-object --bucket giropops-prod-dados --key pedidos-2026-11.csv >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O arquivo pedidos-2026-11.csv sumiu do bucket giropops-prod-dados"
+          - command: "terraform -chdir=$HOME/producao plan -detailed-exitcode -lock=false -input=false >/dev/null 2>&1; echo $?"
+            expectedOutput: "0"
+            errorMessage: "O plano ainda propõe mudanças: confira se o código inteiro usa o nome novo"
+      - name: "Entregue a auditoria ao time de segurança"
+        description: "A tabela auditoria passa a ser gerenciada pelo time de segurança, em outro projeto. Tire a tabela deste Terraform, do state e do código, sem apagá-la da nuvem."
+        challenge: true
+        tips:
+          - title: "O risco"
+            content: "Apagar o bloco do código e aplicar destrói a tabela, com a trilha de auditoria dentro."
+          - title: "Esquecer sem destruir"
+            content: "terraform state rm ENDEREÇO faz o Terraform esquecer o recurso, que continua existindo. Depois disso, remova o bloco do código."
+        command: |-
+          cd ~/producao
+          terraform state rm aws_dynamodb_table.auditoria
+          sed -i '/^# Trilha de auditoria/,/^}/d' main.tf
+          terraform plan
+          aws dynamodb list-tables
+        success: "A tabela continua na nuvem, com os dados, e este projeto não toca mais nela. Importar, mover e remover: o state é só um mapa, e você aprendeu a corrigir o mapa sem mexer no território."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_dynamodb_table\") | .name] | sort | join(\",\")' ~/producao/terraform.tfstate 2>/dev/null"
+            expectedOutput: "pedidos"
+            errorMessage: "O state ainda guarda a tabela auditoria (tabelas no state: {output})"
+          - command: "aws dynamodb scan --table-name auditoria --select COUNT --query Count --output text 2>/dev/null"
+            expectedOutput: "1"
+            errorMessage: "A tabela auditoria, com o registro que estava nela, precisa continuar existindo na nuvem"
+          - command: "terraform -chdir=$HOME/producao plan -detailed-exitcode -lock=false -input=false >/dev/null 2>&1; echo $?"
+            expectedOutput: "0"
+            errorMessage: "O plano ainda propõe mudanças: o bloco da tabela auditoria continua no código?"

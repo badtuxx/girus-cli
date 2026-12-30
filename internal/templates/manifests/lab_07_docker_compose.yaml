@@ -8,163 +8,296 @@ metadata:
 data:
   lab.yaml: |
     name: docker-compose
-    title: "Introdução ao Docker Compose"
-    description: "Aprenda a definir e executar aplicações multi-container Docker de forma declarativa com Docker Compose. Este laboratório guiado explora os princípios fundamentais de orquestração de containers para aplicações compostas por múltiplos serviços."
-    duration: 25m
-    image: "linuxtips/girus-devops:0.1"
-    privileged: true # Acesso ao Docker daemon
+    title: "Do script ao Compose"
+    description: "A loja da Giropops sobe com um script que só uma pessoa entende. Transforme o script em um arquivo do Compose, com dados que duram, ordem de subida, configuração por ambiente e três cópias da API."
+    category: docker
+    level: intermediario
+    duration: 40m
+    image: "linuxtips/girus-docker-lab:1.0"
+    live:
+      groups: [containers, volumes, redes]
+      shortcuts: ["cat ~/loja/subir.sh", "docker compose -f ~/loja/compose.yaml ps", "docker compose ls", "docker ps -a"]
+      setup: |
+        set -e
+        girus-docker
+        docker ps -aq | xargs -r docker rm -f -v >/dev/null
+        docker volume ls -q | xargs -r docker volume rm >/dev/null
+        docker network prune -f >/dev/null
+        rm -rf ~/loja && mkdir -p ~/loja
+        cat > ~/loja/api.py <<'EOF'
+        import os, signal, socket, sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        CACHE = os.environ["CACHE_HOST"]
+
+        def visitas():
+            with socket.create_connection((CACHE, 6379), timeout=2) as s:
+                s.sendall(b"INCR visitas\r\n")
+                return s.recv(64).decode().strip().lstrip(":")
+
+        class Loja(BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    codigo, texto = 200, f"Loja Giropops, visita {visitas()}, atendida por {socket.gethostname()}\n"
+                except OSError as erro:
+                    print(f"ERRO ao falar com {CACHE}:6379: {erro}", flush=True)
+                    codigo, texto = 503, "Loja fora do ar\n"
+                self.send_response(codigo)
+                self.end_headers()
+                self.wfile.write(texto.encode())
+
+            def log_message(self, *args):
+                pass
+
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        print("API da loja ouvindo na porta 8080", flush=True)
+        ThreadingHTTPServer(("", 8080), Loja).serve_forever()
+        EOF
+        cat > ~/loja/subir.sh <<'EOF'
+        #!/bin/bash
+        # Sobe a loja. NÃO MEXER, só o Beto sabe como isto funciona.
+        docker network create loja
+        docker run -d --name cache --network loja redis:7-alpine
+        docker run -d --name api --network loja \
+          -p 8080:8080 \
+          -e CACHE_HOST=cache \
+          -v ~/loja/api.py:/app/api.py:ro \
+          python:3.13-alpine python /app/api.py
+        EOF
+        cat > ~/loja/site.conf <<'EOF'
+        # O nginx consulta o DNS do Docker e divide os pedidos entre as cópias da api
+        resolver 127.0.0.11 valid=2s;
+        upstream api {
+          zone api 64k;
+          server api:8080 resolve;
+        }
+        server {
+          listen 80;
+          location / {
+            proxy_pass http://api;
+          }
+        }
+        EOF
+      watch: |
+        docker ps -aq | xargs -r docker inspect --format '{{.Name}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.Config.Image}}{{range $p, $h := .HostConfig.PortBindings}}{{range $h}}, porta {{.HostPort}}{{end}}{{end}}' | awk -F'|' '{e=$2=="running"?"ok":($2=="exited"||$2=="dead")?"bad":"wait"; if(e=="ok"&&$3=="starting")e="wait"; if($3=="unhealthy")e="bad"; print "containers|"substr($1,2)"|"e"|"$4($3==""?"":", saúde: "$3)}'
+        docker volume ls -q -f dangling=false | awk '{print "volumes|"substr($1,1,16)"|ok|em uso"}'
+        docker volume ls -q -f dangling=true | awk '{print "volumes|"substr($1,1,16)"|wait|sem uso"}'
+        docker network ls -f type=custom --format 'redes|{{.Name}}|ok|{{.Driver}}'
     tasks:
-      - name: "Criando um Arquivo docker-compose.yaml"
-        description: "Defina os serviços, redes e volumes da sua aplicação em um arquivo YAML e entenda como o Docker Compose interpreta esta configuração para criar um ambiente multi-container."
-        steps:
-          - "**O Docker Compose** é uma ferramenta para definir e executar aplicações Docker multi-container. Ele utiliza um arquivo YAML para configurar os serviços da aplicação e permite criar e iniciar todos os serviços com um único comando."
-          - "Quando trabalhamos com aplicações reais, geralmente precisamos de vários containers que trabalham juntos (por exemplo, um container para o frontend, outro para o backend e um terceiro para o banco de dados). O Docker Compose facilita essa orquestração."
-          - "Vamos começar criando um arquivo chamado 'docker-compose.yaml' que define nossa aplicação multi-container:"
-          - |
-            ```
-            version: '3.8' # Especifica a versão da sintaxe do Compose
-
-            services:
-              webapp:
-                image: nginx:alpine
-                ports:
-                  - "8080:80" # Mapeia porta 8080 do host para 80 do container
-                volumes:
-                  - ./html:/usr/share/nginx/html:ro # Monta diretório local como read-only
-                networks:
-                  - app-net
-
-              redis:
-                image: redis:alpine
-                networks:
-                  - app-net
-
-            networks:
-              app-net: # Define uma rede customizada
-                driver: bridge
-
-            volumes: {} # Seção de volumes (vazia neste exemplo)
-            ```
-          - "Vamos entender os principais componentes deste arquivo:"
-          - "- **version**: Especifica a versão da sintaxe do Docker Compose que estamos usando. A versão '3.8' suporta recursos mais recentes."
-          - "- **services**: Define os containers que farão parte da aplicação. Cada serviço se tornará um container Docker."
-          - "  - **webapp**: Um serviço usando a imagem Nginx (servidor web) com a porta 8080 do host mapeada para a porta 80 do container."
-          - "  - **redis**: Um serviço usando a imagem Redis (banco de dados em memória)."
-          - "- **networks**: Define as redes que os containers usarão para se comunicar."
-          - "- **volumes**: Define os volumes que serão usados pelos containers para persistência de dados."
-          - "Agora, precisamos criar o conteúdo que será servido pelo Nginx. Vamos criar um diretório 'html' e um arquivo 'index.html' dentro dele:"
-          - "`mkdir html`"
-          - "Este comando cria um diretório 'html' no diretório atual. Este diretório será montado dentro do container Nginx."
-          - "`echo '<h1>Bem-vindo ao Docker Compose!</h1>' > html/index.html`"
-          - "Este comando cria um arquivo 'index.html' com um conteúdo HTML básico. O Nginx servirá este arquivo quando acessarmos a aplicação."
-          - "Antes de executarmos a aplicação, é uma boa prática verificar se o arquivo docker-compose.yaml está sintaticamente correto:"
-          - "`docker compose config`"
-          - "Este comando valida o arquivo docker-compose.yaml e exibe a configuração resultante. Se houver erros de sintaxe, eles serão exibidos aqui."
+      - name: "Traduza o script"
+        description: "Leia ~/loja/subir.sh e escreva ~/loja/compose.yaml com os mesmos dois serviços, api e cache. Suba tudo com o Compose: a loja deve responder em localhost:8080."
         tips:
-          - type: "info"
-            title: "Estrutura do Compose"
-            content: "O arquivo docker-compose.yaml define 'services' (containers), 'networks' (redes) e 'volumes'. Cada serviço tem opções como 'image', 'ports', 'volumes', 'environment', etc. A indentação no YAML é crítica - use espaços, não tabs."
-          - type: "tip"
-            title: "Versões do Compose"
-            content: "Diferentes versões do Docker Compose suportam diferentes recursos. A versão '3' e suas subversões são as mais recentes e recomendadas. Versões mais antigas (1.x, 2.x) têm sintaxe ligeiramente diferente. Atualmemte, a propriedade `version` não é mais necessária e tem função informativa. Ao usá-la você receberá uma mensagem (warning) informando que o seu uso é obsoleto"
-          - type: "warning"
-            title: "Nomes de Serviços"
-            content: "Os nomes dos serviços definidos no docker-compose.yaml se tornam nomes DNS na rede do Docker. No nosso exemplo, o serviço 'webapp' pode se comunicar com o Redis usando simplesmente o hostname 'redis'."
+          - title: "Uma opção, uma chave"
+            content: "Cada docker run vira um item em services. A imagem vira image, -p vira ports, -e vira environment, -v vira volumes, e o que vem depois da imagem vira command."
+          - title: "E a rede?"
+            content: "O Compose cria uma rede para o projeto, e cada serviço é encontrado pelo nome. Não precisa declarar."
+          - title: "Subir e conferir"
+            content: "Dentro de ~/loja, docker compose config aponta erros no arquivo e docker compose up -d sobe tudo. Se você rodou o script antes, remova os containers api e cache dele, porque a porta 8080 está ocupada."
+        command: |-
+          cd ~/loja
+          cat > compose.yaml <<'EOF'
+          services:
+            api:
+              image: python:3.13-alpine
+              command: python /app/api.py
+              environment:
+                CACHE_HOST: cache
+              volumes:
+                - ./api.py:/app/api.py:ro
+              ports:
+                - "8080:8080"
+            cache:
+              image: redis:7-alpine
+          EOF
+          docker compose up -d
+          sleep 1
+          curl -s localhost:8080
+        success: "O que era um roteiro virou uma descrição do que deve existir. Qualquer pessoa sobe a loja com um comando."
         validation:
-          - command: "test -f docker-compose.yaml && test -f html/index.html && echo 'ok'"
-            expectedOutput: "ok"
-            errorMessage: "O arquivo docker-compose.yaml ou html/index.html não foi criado corretamente. Verifique se você seguiu os passos para criar ambos os arquivos."
-
-      - name: "Executando a Aplicação com Compose"
-        description: "Use comandos do Docker Compose para iniciar, parar e gerenciar sua aplicação multi-container, entendendo o ciclo de vida dos containers e como eles se comunicam entre si."
-        steps:
-          - "Agora que temos nossa configuração pronta, vamos iniciar nossa aplicação multi-container usando o Docker Compose."
-          - "O comando principal do Docker Compose é o <code>docker compose up</code>, que cria e inicia todos os containers definidos no arquivo docker-compose.yaml."
-          - "Vamos iniciar nossa aplicação em modo background (detached) para que possamos continuar usando o terminal:"
-          - "`docker compose up -d`"
-          - "A flag <code>-d</code> (detached) faz com que os containers rodem em background, liberando o terminal. Sem esta flag, veríamos os logs dos containers no terminal."
-          - "O que acontece quando executamos este comando:"
-          - "1. O Docker Compose lê o arquivo docker-compose.yaml"
-          - "2. Cria a rede 'app-net' definida no arquivo (se não existir)"
-          - "3. Puxa as imagens necessárias (nginx:alpine e redis:alpine) se não estiverem disponíveis localmente"
-          - "4. Cria e inicia os containers para os serviços 'webapp' e 'redis'"
-          - "5. Configura as portas, volumes e redes conforme especificado"
-          - "Vamos verificar os containers criados pelo Docker Compose:"
-          - "`docker compose ps`"
-          - "Este comando lista todos os containers que fazem parte da aplicação definida no docker-compose.yaml do diretório atual. Você deve ver dois containers em execução ('webapp' e 'redis')."
-          - "Para ver os logs gerados pelo serviço 'webapp' (Nginx):"
-          - "`docker compose logs webapp`"
-          - "O comando <code>logs</code> exibe os logs de um serviço específico. Você pode omitir o nome do serviço para ver logs de todos os serviços, ou adicionar <code>-f</code> para seguir os logs em tempo real (<code>docker compose logs -f</code>)."
-          - "Agora, vamos acessar a aplicação web para confirmar que está funcionando:"
-          - "`curl localhost:8080`"
-          - "Este comando envia uma requisição HTTP para o servidor Nginx rodando na porta 8080. Você deve ver o conteúdo do arquivo 'index.html' que criamos."
-          - "Poderíamos também acessar a aplicação através de um navegador, abrindo http://localhost:8080."
-          - "Observe que o Compose configurou automaticamente a comunicação entre os containers. O serviço 'webapp' pode se comunicar com o 'redis' usando simplesmente o nome 'redis' como hostname, já que ambos estão na mesma rede 'app-net'."
+          - command: "cd ~/loja && docker compose config -q 2>&1 | head -1"
+            expectedOutput: ""
+            errorMessage: "O Compose não aceitou o arquivo: {output}"
+          - command: "cd ~/loja && docker compose ps --services --status running 2>/dev/null | sort | xargs"
+            expectedOutput: "api cache"
+            errorMessage: "Serviços do Compose rodando: {output}. Esperando api e cache"
+          - command: "curl -s -m 5 localhost:8080 | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "A loja ainda não responde em localhost:8080"
+      - name: "Faça o contador durar"
+        description: "Acesse a loja algumas vezes, rode docker compose down e suba de novo: o contador volta ao começo. Dê ao serviço cache um volume nomeado, declarado no arquivo como dados e montado em /data."
         tips:
-          - type: "tip"
-            title: "Comandos 'up' e 'down'"
-            content: "`docker-compose up` cria e inicia os containers (e redes/volumes se não existirem). `docker-compose down` para e remove os containers e a rede padrão criada pelo compose. Adicionar `-d` ao comando 'up' faz com que os containers rodem em background."
-          - type: "info"
-            title: "Comunicação entre Serviços"
-            content: "Os serviços em um mesmo docker-compose podem se comunicar entre si usando o nome do serviço como hostname. Por exemplo, em nosso 'webapp' poderíamos conectar ao Redis usando o hostname 'redis' e a porta padrão 6379."
-          - type: "tip"
-            title: "Visualizando os Logs"
-            content: "Além de `docker-compose logs [serviço]`, você pode acompanhar os logs em tempo real com `docker-compose logs -f [serviço]`. Pressione Ctrl+C para sair do modo de acompanhamento."
+          - title: "Dois lugares"
+            content: "O serviço diz onde montar o volume, e a seção volumes, no fim do arquivo e fora de services, declara que ele existe."
+          - title: "Aplicar"
+            content: "Rode docker compose up -d de novo. O Compose compara o arquivo com o que está no ar e recria só o que mudou."
+        command: |-
+          cd ~/loja
+          cat > compose.yaml <<'EOF'
+          services:
+            api:
+              image: python:3.13-alpine
+              command: python /app/api.py
+              environment:
+                CACHE_HOST: cache
+              volumes:
+                - ./api.py:/app/api.py:ro
+              ports:
+                - "8080:8080"
+            cache:
+              image: redis:7-alpine
+              volumes:
+                - dados:/data
+          volumes:
+            dados:
+          EOF
+          docker compose up -d
+          sleep 1
+          curl -s localhost:8080
+          docker compose down
+          docker compose up -d
+          sleep 1
+          curl -s localhost:8080
+        success: "O down remove containers e rede, mas poupa o volume. Só docker compose down -v apaga os dados, então cuidado com essa opção."
         validation:
-          - command: "curl -s localhost:8080 | grep 'Docker Compose'"
-            expectedOutput: "<h1>Bem-vindo ao Docker Compose!</h1>"
-            errorMessage: "Não foi possível acessar a aplicação Nginx via curl ou o conteúdo está incorreto. Verifique se os containers estão em execução com 'docker-compose ps'."
-
-      - name: "Parando e Removendo a Aplicação"
-        description: "Aprenda os diferentes comandos para gerenciar o ciclo de vida dos serviços no Docker Compose, entendendo a diferença entre parar containers, removê-los e limpar recursos."
-        steps:
-          - "Agora que entendemos como nossa aplicação multi-container funciona, vamos aprender a gerenciar seu ciclo de vida de forma eficiente."
-          - "Existem diferentes comandos no Docker Compose para parar e iniciar serviços, dependendo do que você precisa:"
-          - "Vamos começar parando os serviços sem remover os containers:"
-          - "`docker compose stop`"
-          - "O comando <code>stop</code> envia um sinal SIGTERM para os containers, dando a eles tempo para se encerrar graciosamente. Os containers permanecem existindo, apenas são parados."
-          - "Vamos verificar o status dos containers após o comando stop:"
-          - "`docker compose ps`"
-          - "Você deve ver que os status dos containers agora é 'Exited' ou similar, indicando que eles não estão mais em execução, mas ainda existem."
-          - "Agora, vamos iniciar os serviços novamente sem precisar recriá-los:"
-          - "`docker compose start`"
-          - "O comando <code>start</code> inicia containers existentes que foram parados anteriormente. É mais rápido que <code>up</code> porque não precisa recriar os containers."
-          - "Vamos verificar o status após o start:"
-          - "`docker compose ps`"
-          - "Os containers devem estar novamente no estado 'Up' ou 'Running'."
-          - "Quando não precisamos mais da aplicação, podemos parar e remover completamente todos os recursos:"
-          - "`docker compose down`"
-          - "O comando <code>down</code> é mais completo que <code>stop</code>:"
-          - "1. Para todos os containers (como o <code>stop</code>)"
-          - "2. Remove os containers parados"
-          - "3. Remove a rede criada pelo Compose"
-          - "No entanto, ele não remove volumes nomeados por padrão."
-          - "Vamos verificar se os containers foram realmente removidos:"
-          - "`docker compose ps`"
-          - "Você não deve ver nenhum container listado, indicando que foram removidos com sucesso."
-          - "Se nossa aplicação tivesse volumes nomeados e quiséssemos removê-los também, usaríamos:"
-          - "`docker compose down --volumes`"
-          - "Este comando remove tudo que o <code>down</code> normal remove, mas também remove os volumes nomeados definidos no arquivo docker-compose.yaml e os volumes anônimos associados aos containers."
-          - "Finalmente, vamos remover os arquivos que criamos para este laboratório:"
-          - "`rm -f docker-compose.yaml && rm -rf html`"
-          - "Estes comandos removerão o arquivo docker-compose.yaml e o diretório html com seu conteúdo."
+          - command: "cd ~/loja && docker compose config --volumes 2>/dev/null | grep -cx dados"
+            expectedOutput: "1"
+            errorMessage: "O arquivo ainda não declara o volume dados"
+          - command: "cd ~/loja && docker inspect $(docker compose ps -q cache) --format '{{range .Mounts}}{{if eq .Destination \"/data\"}}{{.Name}}{{end}}{{end}}' 2>/dev/null | grep -cE '(^|_)dados$'"
+            expectedOutput: "1"
+            errorMessage: "O container do cache no ar ainda não usa o volume dados em /data"
+      - name: "Suba na ordem certa"
+        description: "Ontem a API abriu antes do cache e os primeiros clientes viram erro 503. Crie um healthcheck no cache e faça a api esperar até ele estar saudável."
         tips:
-          - type: "warning"
-            title: "`docker-compose down --volumes`"
-            content: "O comando `down --volumes` remove containers, redes E volumes definidos na seção `volumes` do compose ou volumes anônimos criados pelos containers. Use com cuidado se precisar manter os dados persistentes."
-          - type: "info"
-            title: "Ciclo de Vida dos Containers"
-            content: "O Docker Compose segue o mesmo ciclo de vida do Docker: 'create' (criar) -> 'start' (iniciar) -> 'stop' (parar) -> 'rm' (remover). O comando 'up' combina 'create' e 'start', enquanto 'down' combina 'stop' e 'rm'."
-          - type: "tip"
-            title: "Diferença entre Parar e Remover"
-            content: "Ao parar um container com `stop`, seus dados e configurações são preservados, e ele pode ser reiniciado rapidamente com `start`. Remover um container com `down` elimina completamente o container, e recriá-lo exigirá mais recursos."
-          - type: "info"
-            title: "Comandos Adicionais"
-            content: "Outros comandos úteis incluem: `docker-compose restart` (reinicia containers sem recriação), `docker-compose pause`/`unpause` (pausa/despausa sem parar), `docker-compose exec` (executa comandos em containers em execução)."
+          - title: "Como saber se está pronto"
+            content: "healthcheck roda um comando dentro do container de tempos em tempos. No Redis, redis-cli ping responde quando ele aceita conexões. Use um interval curto, como 3s."
+          - title: "Esperar de verdade"
+            content: "depends_on sozinho espera o container iniciar. Com condition: service_healthy, espera o healthcheck passar."
+        command: |-
+          cd ~/loja
+          cat > compose.yaml <<'EOF'
+          services:
+            api:
+              image: python:3.13-alpine
+              command: python /app/api.py
+              environment:
+                CACHE_HOST: cache
+              volumes:
+                - ./api.py:/app/api.py:ro
+              ports:
+                - "8080:8080"
+              depends_on:
+                cache:
+                  condition: service_healthy
+            cache:
+              image: redis:7-alpine
+              volumes:
+                - dados:/data
+              healthcheck:
+                test: ["CMD", "redis-cli", "ping"]
+                interval: 3s
+                timeout: 2s
+                retries: 5
+          volumes:
+            dados:
+          EOF
+          docker compose up -d
+          docker compose ps
+        success: "Container rodando não quer dizer serviço pronto. O healthcheck mostra a diferença, e o depends_on respeita."
         validation:
-          - command: "docker container ls -q | wc -l" # Deve retornar 0 containers
+          - command: "cd ~/loja && docker inspect $(docker compose ps -q cache) --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}sem healthcheck{{end}}' 2>/dev/null"
+            expectedOutput: "healthy"
+            errorMessage: "Saúde do cache no ar: {output}. Esperando healthy"
+          - command: "cd ~/loja && docker compose config --format json 2>/dev/null | jq -r '.services.api.depends_on.cache.condition'"
+            expectedOutput: "service_healthy"
+            errorMessage: "A api ainda não espera o cache ficar saudável (condição atual: {output})"
+          - command: "curl -s -m 5 localhost:8080 | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "A loja não responde em localhost:8080"
+      - name: "Tire a porta do arquivo"
+        description: "Em homologação, a loja usa a porta 9090. Troque a porta do servidor pela variável PORTA e defina o valor 9090 em ~/loja/.env, para o mesmo arquivo servir a qualquer ambiente."
+        tips:
+          - title: "Variáveis no Compose"
+            content: "O Compose troca ${NOME} pelo valor da variável. Ele lê sozinho o arquivo .env que está ao lado do compose.yaml, com linhas NOME=valor."
+          - title: "Qual dos lados"
+            content: "Em ports, o primeiro número é a porta do servidor e o segundo é a do container. Só o primeiro muda."
+        command: |-
+          cd ~/loja
+          echo 'PORTA=9090' > .env
+          sed -i 's/"8080:8080"/"${PORTA}:8080"/' compose.yaml
+          docker compose up -d
+          sleep 1
+          curl -s localhost:9090
+        success: "O arquivo descreve a aplicação, e o .env descreve o ambiente. É assim que o mesmo Compose serve para a sua máquina e para a homologação."
+        validation:
+          - command: "cd ~/loja && PORTA=7777 docker compose config --format json 2>/dev/null | jq -r '.services[].ports[]?.published' | grep -cx 7777"
+            expectedOutput: "1"
+            errorMessage: "A porta do servidor ainda não vem da variável PORTA"
+          - command: "cd ~/loja && env -u PORTA docker compose config --format json 2>/dev/null | jq -r '.services[].ports[]?.published' | grep -cx 9090"
+            expectedOutput: "1"
+            errorMessage: "O arquivo ~/loja/.env ainda não define PORTA com 9090"
+          - command: "curl -s -m 5 localhost:9090 | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "A loja ainda não responde em localhost:9090"
+      - name: "Três cópias atrás de um site"
+        description: "Prepare a loja para a promoção: três réplicas da api, sem porta publicada, atrás de um serviço site com nginx:1.28-alpine. O site usa ~/loja/site.conf em /etc/nginx/conf.d/default.conf e passa a ser o dono da porta definida em PORTA."
+        challenge: true
+        tips:
+          - title: "Por que tirar a porta da api"
+            content: "Três containers não podem ocupar a mesma porta do servidor. Quem recebe o cliente é o site, e ele fala com as cópias pela rede do projeto."
+          - title: "Réplicas"
+            content: "A chave deploy, com replicas dentro, diz quantos containers o serviço tem. A chave scale faz o mesmo."
+          - title: "Conferir a divisão"
+            content: "Chame a loja várias vezes. O fim da resposta mostra qual cópia atendeu."
+        command: |-
+          cd ~/loja
+          cat > compose.yaml <<'EOF'
+          services:
+            site:
+              image: nginx:1.28-alpine
+              volumes:
+                - ./site.conf:/etc/nginx/conf.d/default.conf:ro
+              ports:
+                - "${PORTA}:80"
+              depends_on:
+                - api
+            api:
+              image: python:3.13-alpine
+              command: python /app/api.py
+              environment:
+                CACHE_HOST: cache
+              volumes:
+                - ./api.py:/app/api.py:ro
+              deploy:
+                replicas: 3
+              depends_on:
+                cache:
+                  condition: service_healthy
+            cache:
+              image: redis:7-alpine
+              volumes:
+                - dados:/data
+              healthcheck:
+                test: ["CMD", "redis-cli", "ping"]
+                interval: 3s
+                timeout: 2s
+                retries: 5
+          volumes:
+            dados:
+          EOF
+          docker compose up -d
+          sleep 3
+          for i in 1 2 3 4 5 6; do curl -s localhost:9090; done
+        success: "Três cópias dividindo o trabalho, e o contador é um só porque todas usam o mesmo cache. O script do Beto já pode ser aposentado."
+        validation:
+          - command: "cd ~/loja && docker compose ps -q api --status running 2>/dev/null | wc -l"
+            expectedOutput: "3"
+            errorMessage: "Cópias da api rodando: {output} de 3"
+          - command: "cd ~/loja && docker compose ps -q api | xargs -r docker inspect --format '{{len .HostConfig.PortBindings}}' | sort -u | xargs"
             expectedOutput: "0"
-            errorMessage: "Os containers do Docker Compose não foram removidos corretamente com 'docker compose down'. Verifique se executou o comando e se não há containers listados com 'docker compose ps'."
-          - command: "test -f docker-compose.yaml || test -d html || echo 'cleaned'"
-            expectedOutput: "cleaned"
-            errorMessage: "Os arquivos e diretórios criados durante o laboratório não foram removidos corretamente. Execute 'rm -f docker-compose.yaml && rm -rf html' para limpar." 
+            errorMessage: "A api ainda publica porta no servidor"
+          - command: "cd ~/loja && docker compose ps --services --status running 2>/dev/null | grep -cx site"
+            expectedOutput: "1"
+            errorMessage: "O serviço site ainda não está rodando"
+          - command: "for i in $(seq 15); do curl -s -m 2 localhost:9090; done | grep -o 'atendida por .*' | sort -u | wc -l"
+            expectedOutput: "3"
+            errorMessage: "Cópias respondendo pelo site na porta 9090: {output} de 3"

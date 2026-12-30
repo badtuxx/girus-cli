@@ -8,433 +8,210 @@ metadata:
 data:
   lab.yaml: |
     name: terraform-fundamentos
-    title: "Terraform: Fundamentos de Infraestrutura como Código"
-    description: "Aprenda os princípios fundamentais do Terraform, a ferramenta de infraestrutura como código (IaC) da HashiCorp. Entenda conceitos como providers, recursos, variáveis e o ciclo de vida do Terraform."
-    duration: 25m
-    image: "linuxtips/girus-localstack:0.1"
-    privileged: true
-    type: "aws"
-    entrypoint: "/entrypoint.sh"
+    title: "A infraestrutura vira código"
+    description: "Na Giropops, cada bucket foi criado à mão por alguém que já saiu, e ninguém sabe refazer. Descreva a infraestrutura da loja em um arquivo, veja o Terraform criar, alterar e trocar o recurso de verdade, e desmonte tudo com um comando."
+    category: terraform
+    level: iniciante
+    duration: 30m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [arquivos, state, nuvem]
+      shortcuts: ["cat ~/loja/*.tf", "terraform -chdir=$HOME/loja state list", "aws s3 ls", "terraform -chdir=$HOME/loja plan"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        rm -rf ~/loja && mkdir -p ~/loja
+        cat > ~/loja/providers.tf <<'EOF'
+        terraform {
+          required_providers {
+            aws = {
+              source  = "hashicorp/aws"
+              version = "~> 5.100"
+            }
+          }
+        }
+
+        # A nuvem deste lab roda aqui dentro. O endereço dela vem da variável de ambiente AWS_ENDPOINT_URL.
+        provider "aws" {
+          region            = "us-east-1"
+          s3_use_path_style = true
+        }
+        EOF
+      watch: |
+        python3 - <<'EOF'
+        import boto3, glob, json, os
+        raiz = os.path.expanduser("~/loja")
+        for caminho in sorted(glob.glob(raiz + "/*.tf") + glob.glob(raiz + "/*.tfvars")):
+            print("arquivos|%s|ok|%d linhas" % (os.path.basename(caminho), len(open(caminho).readlines())))
+        if os.path.isdir(raiz + "/.terraform/providers"):
+            print("arquivos|.terraform|ok|provider instalado")
+        try:
+            state = json.load(open(raiz + "/terraform.tfstate"))
+        except Exception:
+            state = {}
+        donos = set()
+        for r in state.get("resources", []):
+            for i in r["instances"]:
+                donos.add(i["attributes"].get("id"))
+                print("state|%s.%s|ok|%s" % (r["type"], r["name"], i["attributes"].get("id")))
+        for nome, o in sorted(state.get("outputs", {}).items()):
+            print("state|output %s|ok|%s" % (nome, o["value"]))
+        s3 = boto3.client("s3")
+        for b in s3.list_buckets()["Buckets"]:
+            nome = b["Name"]
+            try:
+                tags = s3.get_bucket_tagging(Bucket=nome)["TagSet"]
+            except Exception:
+                tags = []
+            detalhe = ", ".join("%s=%s" % (t["Key"], t["Value"]) for t in tags) or "sem tags"
+            print("nuvem|%s|%s|bucket, %s" % (nome, "ok" if nome in donos else "wait", detalhe))
+        EOF
     tasks:
-      - name: "Instalando o Vim"
-        description: "Atualize os repositórios do sistema e instale o editor Vim"
-        steps:
-          - "Atualize os repositórios do sistema:"
-          - "`apt update`"
-          - "Instale o editor Vim:"
-          - "`apt install -y vim`"
-          - "Verifique se o Vim foi instalado corretamente:"
-          - "`vim --version | head -n 1`"
+      - name: "Prepare o projeto"
+        description: "O projeto fica em ~/loja e já tem o providers.tf, que diz qual nuvem o Terraform vai usar. Leia o arquivo e inicialize o projeto."
         tips:
-          - type: "info"
-            title: "Comandos básicos do Vim"
-            content: "Para abrir um arquivo use 'vim arquivo.tf'. Para inserir texto, pressione 'i'. Para salvar e sair, pressione 'ESC' e digite ':wq'. Para sair sem salvar, pressione 'ESC' e digite ':q!'."
+          - title: "Provider"
+            content: "O Terraform não conhece nenhuma nuvem sozinho. Quem fala com a AWS é um plugin, o provider, declarado em required_providers."
+          - title: "O comando"
+            content: "terraform init lê os arquivos do diretório atual e instala os providers pedidos. Aqui ele leva uns 15 segundos, porque o provider da AWS é grande."
+        command: |-
+          cd ~/loja
+          cat providers.tf
+          terraform init
+        success: "O provider está em .terraform e a versão escolhida ficou travada em .terraform.lock.hcl, para todo mundo do time usar a mesma."
         validation:
-          - command: "which vim > /dev/null && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O Vim não foi instalado corretamente. Tente executar 'apt install -y vim' novamente."
-
-      - name: "Primeiros passos com Terraform"
-        description: "Configure seu primeiro projeto Terraform e entenda a estrutura básica dos arquivos"
-        steps:
-          - "Crie um diretório para o projeto:"
-          - "`mkdir -p ~/terraform-projeto && cd ~/terraform-projeto`"
-          - "Crie um arquivo principal do Terraform usando vim:"
-          - "`vim main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-              }
-            }
-
-            # Configuração do provider AWS
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            # Recurso de bucket S3 simples
-            resource \"aws_s3_bucket\" \"primeiro_bucket\" {
-              bucket = \"meu-primeiro-bucket-terraform\"
-
-              tags = {
-                Name        = \"Meu primeiro bucket\"
-                Environment = \"Dev\"
-              }
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Inicialize o Terraform para baixar os providers necessários:"
-          - "`terraform init`"
-          - "Verifique o plano de execução que o Terraform irá aplicar:"
-          - "`terraform plan`"
-          - "Aplique a configuração para criar a infraestrutura:"
-          - "`terraform apply -auto-approve`"
-          - "Verifique se o bucket foi criado:"
-          - "`aws s3 ls | grep meu-primeiro-bucket-terraform`"
+          - command: "test -d ~/loja/.terraform/providers/registry.terraform.io/hashicorp/aws && test -f ~/loja/.terraform.lock.hcl && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O projeto em ~/loja ainda não foi inicializado"
+      - name: "Crie o primeiro recurso"
+        description: "Em ~/loja/main.tf, declare um bucket S3 chamado giropops-loja-dev, com o nome de recurso loja. Veja o plano e aplique."
         tips:
-          - type: "info"
-            title: "Arquivo main.tf"
-            content: "O arquivo main.tf é o ponto de entrada principal para configurações Terraform. Ele normalmente contém a definição dos providers e recursos principais."
-          - type: "tip"
-            title: "Ciclo de vida Terraform"
-            content: "O fluxo típico do Terraform segue: init (inicializa o projeto) → plan (mostra alterações) → apply (aplica alterações) → destroy (quando necessário remover a infraestrutura)."
+          - title: "O bloco"
+            content: "Um recurso é um bloco resource \"TIPO\" \"NOME\" { ... }. O tipo do bucket é aws_s3_bucket, e o nome dele na nuvem vai no argumento bucket."
+          - title: "Planejar e aplicar"
+            content: "terraform plan mostra o que seria feito, sem fazer. terraform apply mostra o mesmo plano e pede confirmação antes de executar."
+        command: |-
+          cd ~/loja
+          cat > main.tf <<'EOF'
+          resource "aws_s3_bucket" "loja" {
+            bucket = "giropops-loja-dev"
+          }
+          EOF
+          terraform plan
+          terraform apply -auto-approve
+        success: "Você escreveu o que queria, e o Terraform descobriu o que fazer. O bucket aparece no mapa duas vezes: na nuvem e no state, que é a memória do Terraform."
         validation:
-          - command: "terraform state list | grep aws_s3_bucket.primeiro_bucket && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O recurso aws_s3_bucket.primeiro_bucket não foi criado corretamente."
-
-      - name: "Trabalhando com variáveis e outputs"
-        description: "Aprenda a usar variáveis e outputs para tornar seu código Terraform mais flexível"
-        steps:
-          - "Crie um arquivo de variáveis usando vim:"
-          - "`vim variables.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            variable \"bucket_name\" {
-              description = \"Nome do bucket S3\"
-              type        = string
-              default     = \"meu-segundo-bucket-terraform\"
-            }
-
-            variable \"environment\" {
-              description = \"Ambiente de execução\"
-              type        = string
-              default     = \"dev\"
-            }
-
-            variable \"tags\" {
-              description = \"Tags para recursos\"
-              type        = map(string)
-              default     = {
-                Project     = \"Terraform Learning\"
-                ManagedBy   = \"Terraform\"
-              }
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie um arquivo para outputs usando vim:"
-          - "`vim outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            output \"bucket_name\" {
-              description = \"Nome do bucket criado\"
-              value       = aws_s3_bucket.segundo_bucket.bucket
-            }
-
-            output \"bucket_arn\" {
-              description = \"ARN do bucket criado\"
-              value       = aws_s3_bucket.segundo_bucket.arn
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Modifique o arquivo main.tf para usar variáveis:"
-          - "`vim main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e substitua o conteúdo pelo seguinte:"
-          - "```hcl
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-              }
-            }
-
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            # Manter bucket anterior
-            resource \"aws_s3_bucket\" \"primeiro_bucket\" {
-              bucket = \"meu-primeiro-bucket-terraform\"
-
-              tags = {
-                Name        = \"Meu primeiro bucket\"
-                Environment = \"Dev\"
-              }
-            }
-
-            # Novo bucket utilizando variáveis
-            resource \"aws_s3_bucket\" \"segundo_bucket\" {
-              bucket = var.bucket_name
-
-              tags = merge(
-                var.tags,
-                {
-                  Name        = \"Bucket com variáveis\"
-                  Environment = var.environment
-                }
-              )
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Aplique a configuração atualizada:"
-          - "`terraform apply -auto-approve`"
-          - "Visualize os outputs após a aplicação:"
-          - "`terraform output`"
-          - "Teste a aplicação com diferentes valores de variáveis:"
-          - "`terraform apply -var=\"environment=staging\" -var=\"bucket_name=staging-bucket-terraform\" -auto-approve`"
-          - "Verifique se o bucket com novo nome foi criado:"
-          - "`aws s3 ls | grep staging-bucket-terraform`"
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\" and .name==\"loja\") | .instances[].attributes.bucket] | join(\",\")' ~/loja/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-loja-dev"
+            errorMessage: "O state ainda não tem o recurso aws_s3_bucket.loja com o bucket giropops-loja-dev"
+          - command: "aws s3api head-bucket --bucket giropops-loja-dev >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O bucket giropops-loja-dev ainda não existe na nuvem"
+      - name: "Mude o que já existe"
+        description: "O financeiro quer saber de qual time é cada recurso. Adicione ao bucket, pelo código, a tag time com o valor plataforma, e aplique."
         tips:
-          - type: "info"
-            title: "Separando arquivos"
-            content: "É uma boa prática separar o código Terraform em arquivos diferentes: main.tf para recursos principais, variables.tf para declaração de variáveis, outputs.tf para outputs, etc."
-          - type: "warning"
-            title: "Valores sensíveis"
-            content: "Nunca armazene dados sensíveis (senhas, chaves) diretamente no código. Use variáveis de ambiente, arquivos tfvars ou cofres de segurança como o Vault."
+          - title: "Tags"
+            content: "tags é um argumento do recurso que recebe um mapa: tags = { chave = \"valor\" }."
+          - title: "Leia o plano"
+            content: "O til (~) no plano significa alteração no lugar: o bucket continua o mesmo e só a tag entra. Um sinal de mais é criação, e um de menos é remoção."
+        command: |-
+          cd ~/loja
+          cat > main.tf <<'EOF'
+          resource "aws_s3_bucket" "loja" {
+            bucket = "giropops-loja-dev"
+
+            tags = {
+              time = "plataforma"
+            }
+          }
+          EOF
+          terraform apply -auto-approve
+          aws s3api get-bucket-tagging --bucket giropops-loja-dev
+        success: "O Terraform comparou o código com o state e aplicou só a diferença. Mudar infraestrutura passou a ser editar um arquivo."
         validation:
-          - command: "terraform state list | grep aws_s3_bucket.segundo_bucket && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O recurso aws_s3_bucket.segundo_bucket não foi criado corretamente."
-          - command: "aws s3 ls | grep staging-bucket-terraform && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O bucket staging-bucket-terraform não foi encontrado. A variável não foi aplicada corretamente."
-
-      - name: "Modularização no Terraform"
-        description: "Aprenda a organizar seu código Terraform em módulos reutilizáveis"
-        steps:
-          - "Crie uma estrutura de diretórios para módulos:"
-          - "`mkdir -p ~/terraform-modulos/modules/s3`"
-          - "Crie o arquivo main.tf do módulo S3 usando vim:"
-          - "`vim ~/terraform-modulos/modules/s3/main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            # Módulo para criação de buckets S3
-
-            resource \"aws_s3_bucket\" \"this\" {
-              bucket = var.bucket_name
-
-              tags = merge(
-                var.tags,
-                {
-                  Name        = var.bucket_display_name
-                  Environment = var.environment
-                }
-              )
-            }
-
-            # Opcional: adicionar regra de ciclo de vida
-            resource \"aws_s3_bucket_lifecycle_configuration\" \"this\" {
-              count = var.enable_lifecycle_rule ? 1 : 0
-
-              bucket = aws_s3_bucket.this.id
-
-              rule {
-                id     = \"expire-old-files\"
-                status = \"Enabled\"
-
-                expiration {
-                  days = var.lifecycle_expiration_days
-                }
-              }
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo variables.tf do módulo usando vim:"
-          - "`vim ~/terraform-modulos/modules/s3/variables.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            variable \"bucket_name\" {
-              description = \"Nome do bucket S3\"
-              type        = string
-            }
-
-            variable \"bucket_display_name\" {
-              description = \"Nome de exibição do bucket\"
-              type        = string
-              default     = \"Bucket S3\"
-            }
-
-            variable \"environment\" {
-              description = \"Ambiente de execução\"
-              type        = string
-              default     = \"dev\"
-            }
-
-            variable \"tags\" {
-              description = \"Tags para recursos\"
-              type        = map(string)
-              default     = {}
-            }
-
-            variable \"enable_lifecycle_rule\" {
-              description = \"Habilitar regra de ciclo de vida\"
-              type        = bool
-              default     = false
-            }
-
-            variable \"lifecycle_expiration_days\" {
-              description = \"Número de dias para expiração de objetos\"
-              type        = number
-              default     = 90
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo outputs.tf do módulo usando vim:"
-          - "`vim ~/terraform-modulos/modules/s3/outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            output \"bucket_name\" {
-              description = \"Nome do bucket criado\"
-              value       = aws_s3_bucket.this.bucket
-            }
-
-            output \"bucket_arn\" {
-              description = \"ARN do bucket criado\"
-              value       = aws_s3_bucket.this.arn
-            }
-
-            output \"bucket_region\" {
-              description = \"Região do bucket\"
-              value       = aws_s3_bucket.this.region
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Agora, crie o arquivo principal que usará o módulo usando vim:"
-          - "`vim ~/terraform-modulos/main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-              }
-            }
-
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            # Usar o módulo S3 para criar múltiplos buckets
-            module \"logs_bucket\" {
-              source = \"./modules/s3\"
-
-              bucket_name        = \"terraform-logs-bucket\"
-              bucket_display_name = \"Bucket de Logs\"
-              environment         = \"prod\"
-              enable_lifecycle_rule = true
-              lifecycle_expiration_days = 30
-              
-              tags = {
-                Type    = \"Logs\"
-                Project = \"Terraform Modules Demo\"
-              }
-            }
-
-            module \"data_bucket\" {
-              source = \"./modules/s3\"
-
-              bucket_name        = \"terraform-data-bucket\"
-              bucket_display_name = \"Bucket de Dados\"
-              environment         = \"prod\"
-              
-              tags = {
-                Type    = \"Data\"
-                Project = \"Terraform Modules Demo\"
-              }
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo outputs.tf para o projeto principal usando vim:"
-          - "`vim ~/terraform-modulos/outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            output \"logs_bucket_name\" {
-              description = \"Nome do bucket de logs\"
-              value       = module.logs_bucket.bucket_name
-            }
-
-            output \"data_bucket_name\" {
-              description = \"Nome do bucket de dados\"
-              value       = module.data_bucket.bucket_name
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Mude para o diretório dos módulos e inicialize o Terraform:"
-          - "`cd ~/terraform-modulos && terraform init`"
-          - "Verifique o plano de execução:"
-          - "`terraform plan`"
-          - "Aplique a configuração para criar os buckets através dos módulos:"
-          - "`terraform apply -auto-approve`"
-          - "Verifique os buckets criados pelo módulo:"
-          - "`aws s3 ls | grep terraform`"
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .instances[].attributes.tags.time] | join(\",\")' ~/loja/terraform.tfstate 2>/dev/null"
+            expectedOutput: "plataforma"
+            errorMessage: "A tag time precisa ser aplicada pelo Terraform: declare no recurso e rode o apply"
+          - command: "aws s3api get-bucket-tagging --bucket giropops-loja-dev --query \"TagSet[?Key=='time'].Value | [0]\" --output text 2>/dev/null"
+            expectedOutput: "plataforma"
+            errorMessage: "O bucket na nuvem ainda não tem a tag time com o valor plataforma"
+      - name: "Um código, vários ambientes"
+        description: "O mesmo código precisa servir para produção. Crie a variável ambiente, com dev como valor padrão, use-a para montar o nome do bucket e aplique com ambiente igual a prod. No fim deve existir o bucket giropops-loja-prod, e não mais o giropops-loja-dev."
         tips:
-          - type: "info"
-            title: "Módulos Terraform"
-            content: "Módulos são contêineres para múltiplos recursos que são usados juntos. Eles ajudam a organizar e reutilizar código, seguindo o princípio DRY (Don't Repeat Yourself)."
-          - type: "tip"
-            title: "Módulos da comunidade"
-            content: "O Terraform Registry contém centenas de módulos públicos prontos para uso. Considere usar módulos já existentes antes de criar o seu próprio."
-        validation:
-          - command: "terraform state list | grep module.logs_bucket && terraform state list | grep module.data_bucket && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Os módulos não foram aplicados corretamente."
-          - command: "aws s3 ls | grep terraform-logs-bucket && aws s3 ls | grep terraform-data-bucket && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Os buckets não foram criados pelos módulos."
+          - title: "Declarar e usar"
+            content: "variable \"ambiente\" { default = \"dev\" } declara a variável. Dentro de um texto, ela entra como \"giropops-loja-${var.ambiente}\"."
+          - title: "Passar o valor"
+            content: "Na linha de comando, use -var ambiente=prod. Para o valor ficar guardado junto do código, escreva ambiente = \"prod\" no arquivo terraform.tfvars, que o Terraform lê sozinho."
+          - title: "Leia o plano"
+            content: "Nome de bucket não pode ser alterado. O plano avisa com must be replaced: o Terraform apaga o bucket antigo e cria outro."
+        command: |-
+          cd ~/loja
+          cat > main.tf <<'EOF'
+          variable "ambiente" {
+            description = "Ambiente da loja"
+            default     = "dev"
+          }
 
-      - name: "Estado e workspaces"
-        description: "Aprenda a gerenciar o estado do Terraform e a usar workspaces para ambientes diferentes"
-        steps:
-          - "Volte para o diretório do primeiro projeto:"
-          - "`cd ~/terraform-projeto`"
-          - "Veja o arquivo de estado atual:"
-          - "`terraform state list`"
-          - "Visualize detalhes de um recurso específico:"
-          - "`terraform state show aws_s3_bucket.primeiro_bucket`"
-          - "Crie um arquivo de configuração para múltiplos ambientes usando vim:"
-          - "`vim workspace.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```hcl
-            # Configuração para demonstrar workspaces
+          resource "aws_s3_bucket" "loja" {
+            bucket = "giropops-loja-${var.ambiente}"
 
-            resource \"aws_s3_bucket\" \"workspace_bucket\" {
-              bucket = \"terraform-workspace-${terraform.workspace}\"
-
-              tags = {
-                Name        = \"Bucket do workspace ${terraform.workspace}\"
-                Environment = terraform.workspace
-              }
+            tags = {
+              time = "plataforma"
             }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Liste os workspaces atuais (por padrão, apenas 'default'):"
-          - "`terraform workspace list`"
-          - "Crie um novo workspace chamado 'staging':"
-          - "`terraform workspace new staging`"
-          - "Observe que o Terraform alternou para o workspace staging:"
-          - "`terraform workspace show`"
-          - "Aplique a configuração no workspace staging:"
-          - "`terraform apply -auto-approve`"
-          - "Crie outro workspace chamado 'production':"
-          - "`terraform workspace new production`"
-          - "Aplique a configuração no workspace production:"
-          - "`terraform apply -auto-approve`"
-          - "Liste todos os workspaces:"
-          - "`terraform workspace list`"
-          - "Verifique todos os buckets criados nos diferentes workspaces:"
-          - "`aws s3 ls | grep terraform-workspace`"
-          - "Alterne de volta para o workspace default:"
-          - "`terraform workspace select default`"
-        tips:
-          - type: "info"
-            title: "Estado Terraform"
-            content: "O arquivo de estado (terraform.tfstate) armazena o estado atual da infraestrutura gerenciada pelo Terraform. Para ambientes de produção, é recomendado usar backends remotos como S3 + DynamoDB."
-          - type: "warning"
-            title: "Workspaces"
-            content: "Workspaces são úteis para variações simples entre ambientes, mas para configurações complexas, considere usar estruturas de diretórios separadas para cada ambiente."
+          }
+          EOF
+          echo 'ambiente = "prod"' > terraform.tfvars
+          terraform apply -auto-approve
+          aws s3 ls
+        success: "Uma linha mudou e o Terraform trocou o bucket inteiro. Ler o plano antes de aplicar é o que separa uma mudança tranquila de um incidente."
         validation:
-          - command: "terraform workspace list | grep -q production && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O workspace 'production' não foi criado corretamente."
-          - command: "aws s3 ls | grep -q terraform-workspace-staging && aws s3 ls | grep -q terraform-workspace-production && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Os buckets dos workspaces não foram criados corretamente."
+          - command: "cat ~/loja/*.tf 2>/dev/null | grep -Ec 'variable +\"ambiente\"'"
+            expectedOutput: "1"
+            errorMessage: "Falta declarar a variável ambiente em um arquivo .tf de ~/loja"
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .instances[].attributes.bucket] | join(\",\")' ~/loja/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-loja-prod"
+            errorMessage: "O Terraform ainda não gerencia o bucket giropops-loja-prod (no state: {output})"
+          - command: "aws s3api list-buckets --query \"join(',', sort(Buckets[?starts_with(Name, 'giropops-loja-')].Name))\" --output text 2>/dev/null"
+            expectedOutput: "giropops-loja-prod"
+            errorMessage: "Na nuvem deveria existir só o bucket giropops-loja-prod, e existem: {output}"
+      - name: "Mostre o resultado"
+        description: "O time do site precisa do ARN do bucket para configurar o deploy. Crie a saída bucket_arn com o ARN do bucket e aplique."
+        tips:
+          - title: "Output"
+            content: "output \"NOME\" { value = ... } publica um valor depois do apply. É assim que um projeto entrega informação para pessoas e para outros projetos."
+          - title: "Referência"
+            content: "Um atributo de um recurso se escreve TIPO.NOME.ATRIBUTO. O ARN do bucket é aws_s3_bucket.loja.arn."
+        command: |-
+          cd ~/loja
+          cat >> main.tf <<'EOF'
+
+          output "bucket_arn" {
+            value = aws_s3_bucket.loja.arn
+          }
+          EOF
+          terraform apply -auto-approve
+          terraform output bucket_arn
+        success: "O ARN só existe depois que o bucket é criado, e mesmo assim você o referenciou no código. O Terraform resolve a ordem sozinho."
+        validation:
+          - command: "jq -r '.outputs.bucket_arn.value // \"\"' ~/loja/terraform.tfstate 2>/dev/null | grep -c '^arn:aws:s3:::giropops-loja-'"
+            expectedOutput: "1"
+            errorMessage: "Ainda não há uma saída bucket_arn com o ARN do bucket da loja"
+      - name: "Desmonte tudo"
+        description: "O ambiente de teste acabou. Remova da nuvem tudo o que o Terraform criou, sem usar a AWS CLI."
+        challenge: true
+        tips:
+          - title: "O caminho de volta"
+            content: "O state sabe tudo o que o Terraform criou, então ele também sabe desfazer. Veja terraform -help e procure o comando que destrói."
+        command: |-
+          cd ~/loja
+          terraform destroy -auto-approve
+          aws s3 ls
+        success: "Nuvem limpa e state vazio. O código continua no arquivo: um apply recria tudo igual, e essa é a diferença para o bucket feito à mão."
+        validation:
+          - command: "jq -r '.resources | length' ~/loja/terraform.tfstate 2>/dev/null"
+            expectedOutput: "0"
+            errorMessage: "O state do Terraform ainda tem {output} recursos"
+          - command: "aws s3api list-buckets --query \"length(Buckets[?starts_with(Name, 'giropops-loja-')])\" --output text 2>/dev/null"
+            expectedOutput: "0"
+            errorMessage: "Ainda existe bucket da loja na nuvem"

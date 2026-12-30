@@ -51,6 +51,20 @@ Você precisa ter o Docker instalado em seu computador para poder instalar o Gir
 
 O plantão exige um cluster criado com a versão 1.0. Para usar um backend em outro endereço, defina `GIRUS_BACKEND_URL`.
 
+### Conta de aluno
+
+Quem é aluno da LINUXtips pode ligar o Girus à conta na MESA:
+
+- **`girus login`**: mostra um código para confirmar no navegador, já na sua conta. A senha nunca passa pelo terminal.
+- **`girus whoami`**: mostra a conta ligada.
+- **`girus sync`**: envia os laboratórios concluídos para o seu perfil. O painel do `girus` já faz isso ao abrir.
+- **`girus privacy`**: mostra o que este Girus compartilha e onde mudar.
+- **`girus logout`**: revoga o acesso e apaga a conta desta máquina.
+
+Depois do login, vão para a MESA o nome do laboratório concluído, a tecnologia, quando terminou, a duração e quantas tarefas e dicas. Como foi cada tarefa e os comandos digitados, com senhas e tokens mascarados, só vão se você marcar isso na página de confirmação do login, em caixas que começam desmarcadas. Você muda de ideia quando quiser, na sua conta. Os detalhes estão em [docs/login-mesa.md](docs/login-mesa.md).
+
+O Girus funciona por inteiro sem login.
+
 ### Acesso pela rede
 
 Por padrão, o GIRUS só aceita conexões da própria máquina (`localhost`), porque a API não tem autenticação e dá acesso a pods privilegiados. Para expor em outro endereço, por exemplo em uma VM de uma rede confiável, defina o IP e libere a origem no backend:

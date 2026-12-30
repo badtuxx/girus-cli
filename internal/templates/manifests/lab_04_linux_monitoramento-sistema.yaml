@@ -8,67 +8,170 @@ metadata:
 data:
   lab.yaml: |
     name: linux-monitoramento-sistema
-    title: "Monitoramento Básico do Sistema Linux"
-    description: "Utilize ferramentas como vmstat, iostat, free e explore o /proc para obter informações sobre o desempenho do sistema."
-    duration: 20m
-    image: "linuxtips/girus-devops:0.1"
+    title: "O servidor sem espaço"
+    description: "O disco encheu, e um diretório com espaço livre também recusa arquivos novos. Meça memória, disco e inodes, encontre os culpados e escreva o seu próprio monitor."
+    category: linux
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [discos, processos, anotações]
+      shortcuts: ["free -h", "uptime", "df -h /srv/giropops /srv/sessoes", "touch /srv/sessoes/teste"]
+      setup: |
+        set -e
+        for p in cache-precos catalogo; do pkill -9 -x "$p" || true; done
+        for d in /srv/giropops /srv/sessoes; do
+          while mountpoint -q $d; do umount -l $d; done
+          mkdir -p $d
+        done
+        rm -f ~/ficha.txt ~/memoria.txt ~/monitor.sh
+        mount -t tmpfs -o size=60m,mode=755 giropops-dados /srv/giropops
+        mount -t tmpfs -o size=20m,nr_inodes=600,mode=755 giropops-sessoes /srv/sessoes
+        cd /srv/giropops
+        mkdir -p pedidos fotos exportacoes/.temporario
+        head -c 4M /dev/zero > pedidos/pedidos.db
+        for i in 1 2 3 4 5; do head -c 1M /dev/zero > fotos/produto-$i.jpg; done
+        echo "mes;total" > exportacoes/janeiro.csv
+        for i in 1 2 3; do head -c 15M /dev/zero > exportacoes/.temporario/carga-$i.tmp; done
+        cd /srv/sessoes
+        seq -f 'sess_%04g' 1 30 | xargs touch
+        seq -f 'sess_%04g' 31 599 | xargs touch -d '20 days ago' 2>/dev/null || true
+        mkdir -p /opt/giropops
+        cat > /opt/giropops/cache-precos <<'EOF'
+        #!/usr/bin/python3
+        import signal
+        dados = b"preco" * (24 * 1024 * 1024)
+        signal.pause()
+        EOF
+        cat > /opt/giropops/catalogo <<'EOF'
+        #!/usr/bin/python3
+        import signal
+        signal.pause()
+        EOF
+        chmod +x /opt/giropops/*
+        for p in cache-precos catalogo; do setsid /opt/giropops/$p </dev/null >/dev/null 2>&1 & done
+      watch: |
+        df -h --output=pcent,avail /srv/giropops | tail -1 | tr -d '%' | awk '{print "discos|/srv/giropops|" ($1 < 50 ? "ok" : "bad") "|" $1 "% usado, " $2 " livres"}'
+        df --output=ipcent,pcent /srv/sessoes | tail -1 | tr -d '%' | awk '{print "discos|/srv/sessoes|" ($1 < 50 ? "ok" : "bad") "|" ($1 < 50 ? "aceita arquivos novos" : "recusa arquivos novos") ", espaço " $2 "% usado"}'
+        ps -eo pid=,rss=,stat=,comm= | awk '$3 !~ /^Z/ && ($4 == "cache-precos" || $4 == "catalogo") {print "processos|" $4 "|ok|PID " $1}'
+        for f in ficha.txt memoria.txt monitor.sh; do if [ -s ~/$f ]; then echo "anotações|$f|ok|escrito"; else echo "anotações|$f|wait|ainda não existe"; fi; done
     tasks:
-      - name: "Verificando Uso de Memória (free, vmstat)"
-        description: "Analise o consumo de memória RAM e Swap."
-        steps:
-          - "Visualize o uso de memória de forma legível:"
-          - "`free -h`"
-          - "Entenda as colunas: total, used, free, shared, buff/cache, available."
-          - "Use vmstat para ver estatísticas de memória virtual (e outras) a cada 1 segundo, 2 vezes:"
-          - "`vmstat 1 2`"
-          - "Observe as colunas 'si' (swap in) e 'so' (swap out). Valores altos indicam uso excessivo de swap."
+      - name: "Faça a ficha do servidor"
+        description: "Antes de julgar os números, saiba o tamanho da máquina. Escreva em ~/ficha.txt duas linhas: cpus=N, com a quantidade de CPUs, e memoria=N, com o total de memória em MB."
         tips:
-          - type: "info"
-            title: "Memória 'Available' vs 'Free'"
-            content: "No Linux moderno, 'available' é uma estimativa mais realista da memória disponível para novas aplicações, pois considera a memória usada para cache que pode ser liberada."
-          - type: "tip"
-            title: "vmstat"
-            content: "'vmstat' (Virtual Memory Statistics) fornece um resumo rápido de processos, memória, swap, I/O, sistema e CPU."
+          - title: "CPUs"
+            content: "O comando nproc responde com um número. Uma carga (uptime) maior que ele indica fila."
+          - title: "Memória"
+            content: "free -m mostra tudo em MB. A coluna total da linha Mem é o que você procura. A coluna available é o que ainda dá para usar."
+        command: |-
+          nproc; free -m
+          echo "cpus=$(nproc)" > ~/ficha.txt
+          echo "memoria=$(free -m | awk '/^Mem/ {print $2}')" >> ~/ficha.txt
+        success: "Carga 4 é tranquila em 8 CPUs e um problema em 2. Sem a ficha da máquina, nenhum número diz nada."
         validation:
-          - command: "free -h | grep 'Mem:' &> /dev/null && echo 'ok'"
+          - command: "grep -qx \"cpus=$(nproc) *\" ~/ficha.txt && echo ok"
             expectedOutput: "ok"
-            errorMessage: "O comando 'free -h' não produziu a saída esperada contendo 'Mem:'."
-
-      - name: "Analisando Atividade de Disco (iostat)"
-        description: "Verifique a utilização e o desempenho dos dispositivos de bloco (discos)."
-        steps:
-          - "Instale o pacote sysstat se necessário (pode já estar na imagem):"
-          - "`sudo apt-get update && sudo apt-get install -y sysstat || echo 'sysstat já instalado'`"
-          - "Visualize estatísticas de I/O para todos os dispositivos (-x), a cada 1 segundo, 2 vezes:"
-          - "`iostat -x 1 2`"
-          - "Observe colunas importantes como: %util (percentual de tempo que o disco esteve ocupado), await (tempo médio de espera por I/O), r/s (leituras por segundo), w/s (escritas por segundo)."
+            errorMessage: "Falta em ~/ficha.txt a linha cpus= com o número certo de CPUs"
+          - command: "awk -v t=\"$(awk '/^MemTotal/ {print $2 / 1024}' /proc/meminfo)\" -F= '$1 == \"memoria\" && $2 + 0 > t * 0.95 && $2 + 0 < t * 1.06 {print \"ok\"; exit}' ~/ficha.txt"
+            expectedOutput: "ok"
+            errorMessage: "Falta em ~/ficha.txt a linha memoria= com o total em MB"
+      - name: "Encontre o que encheu o disco"
+        description: "O disco de /srv/giropops está quase cheio, e novos pedidos vão falhar. Descubra o que ocupa mais espaço e apague só os arquivos temporários, até o uso ficar abaixo de 50%. Pedidos, fotos e o arquivo janeiro.csv precisam continuar lá."
         tips:
-          - type: "warning"
-            title: "%util Alto"
-            content: "Um %util consistentemente perto de 100% indica que o disco pode ser um gargalo de desempenho."
+          - title: "Do geral ao detalhe"
+            content: "df -h mostra o uso de cada disco. du -sh DIRETÓRIO/* soma o que há em cada pasta."
+          - title: "O que o asterisco não vê"
+            content: "Nomes que começam com ponto ficam ocultos para o ls e para o asterisco. Use ls -la, ou du -ah DIRETÓRIO | sort -rh | head."
+        command: |-
+          du -ah /srv/giropops | sort -rh | head -6
+          rm -r /srv/giropops/exportacoes/.temporario
+          df -h /srv/giropops
+        success: "O culpado estava em um diretório oculto. O df diz que há um problema, e o du diz onde ele está."
         validation:
-          - command: "iostat -x 1 2 | grep 'Device' &> /dev/null && echo 'ok'"
+          - command: "[ $(stat -c %s /srv/giropops/pedidos/pedidos.db) = 4194304 ] && [ $(ls /srv/giropops/fotos/*.jpg | wc -l) = 5 ] && [ -f /srv/giropops/exportacoes/janeiro.csv ] && echo ok"
             expectedOutput: "ok"
-            errorMessage: "O comando 'iostat -x' não produziu a saída esperada contendo 'Device'."
-
-      - name: "Explorando o Sistema de Arquivos /proc"
-        description: "Navegue pelo /proc para obter informações detalhadas sobre o kernel e os processos."
-        steps:
-          - "/proc é um sistema de arquivos virtual que reflete o estado do kernel."
-          - "Visualize informações sobre a CPU:"
-          - "`cat /proc/cpuinfo`"
-          - "Visualize informações sobre a memória:"
-          - "`cat /proc/meminfo`"
-          - "Visualize informações sobre as partições montadas:"
-          - "`cat /proc/mounts`"
-          - "Visualize informações sobre o processo atual (PID $$):"
-          - "`ls -l /proc/$$/`"
-          - "`cat /proc/$$/status`"
+            errorMessage: "Sumiu algo que devia ficar: pedidos, fotos ou janeiro.csv. Saia do lab e comece de novo para recuperar"
+          - command: "df --output=pcent /srv/giropops | tail -1 | tr -dc 0-9 | awk '{print ($1 < 50) ? \"ok\" : $1}'"
+            expectedOutput: "ok"
+            errorMessage: "O disco /srv/giropops está com {output}% de uso. Precisa ficar abaixo de 50%"
+      - name: "Sem espaço, mas com espaço"
+        description: "Ninguém consegue entrar na loja: /srv/sessoes responde No space left on device, e o df -h diz que ele está vazio. Descubra o que acabou e apague somente as sessões que não mudam há mais de 7 dias."
         tips:
-          - type: "info"
-            title: "/proc e Ferramentas"
-            content: "Muitas ferramentas de monitoramento (como ps, top, free) obtêm suas informações lendo arquivos dentro do /proc."
+          - title: "Não são só bytes"
+            content: "Cada arquivo gasta um inode, a ficha que guarda dono, data e permissões. Quando eles acabam, nem um arquivo vazio pode ser criado. O df -i mostra."
+          - title: "Escolher pela data"
+            content: "find DIRETÓRIO -type f -mtime +7 lista os arquivos sem mudança há mais de 7 dias. Confira a lista antes de apagar."
+          - title: "Apagar o que foi encontrado"
+            content: "Com -delete no fim, o find apaga o que listou."
+        command: |-
+          df -i /srv/sessoes
+          find /srv/sessoes -type f -mtime +7 | wc -l
+          find /srv/sessoes -type f -mtime +7 -delete
+          touch /srv/sessoes/teste && ls /srv/sessoes | wc -l
+        success: "Eram centenas de arquivos vazios gastando todos os inodes. Se há espaço e o sistema diz que não há, rode df -i."
         validation:
-          - command: "grep 'model name' /proc/cpuinfo &> /dev/null && echo 'ok'"
+          - command: "find /srv/sessoes -name 'sess_*' -mtime -7 | wc -l"
+            expectedOutput: "30"
+            errorMessage: "Só as sessões antigas deviam sair. Sessões recentes: {output} de 30. Se perdeu alguma, saia do lab e comece de novo"
+          - command: "find /srv/sessoes -type f -mtime +7 | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Sessões com mais de 7 dias que ainda ocupam inodes: {output}"
+      - name: "Descubra quem segura a memória"
+        description: "Um processo da loja usa muito mais memória do que os outros. Escreva o nome dele em ~/memoria.txt e depois encerre esse processo, que a equipe já autorizou. O catalogo precisa continuar no ar."
+        tips:
+          - title: "A coluna certa"
+            content: "RSS é a memória que o processo ocupa de verdade, em KB. VSZ é só o que ele reservou."
+          - title: "Ordenar"
+            content: "ps -eo pid,comm,rss --sort=-rss coloca o maior primeiro. No top, a tecla M faz o mesmo."
+        command: |-
+          ps -eo pid,comm,rss --sort=-rss | head -4
+          echo cache-precos > ~/memoria.txt
+          pkill -x cache-precos
+        success: "Mais de 100 MB de volta. Anote quem era antes de encerrar: reiniciar alivia, mas é o nome que leva à causa."
+        validation:
+          - command: "grep -c 'cache-precos' ~/memoria.txt 2>/dev/null | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
             expectedOutput: "ok"
-            errorMessage: "Não foi possível ler informações da CPU em /proc/cpuinfo."
+            errorMessage: "Falta em ~/memoria.txt o nome do processo que mais usa memória"
+          - command: "ps -C cache-precos -o stat= | grep -vc Z"
+            expectedOutput: "0"
+            errorMessage: "O processo ainda está rodando"
+          - command: "ps -C catalogo -o stat= | grep -vc Z"
+            expectedOutput: "1"
+            errorMessage: "O catalogo parou. Inicie de novo com setsid /opt/giropops/catalogo &"
+      - name: "Escreva o seu monitor"
+        description: "Crie o script executável ~/monitor.sh, que recebe um LIMITE. Ele mostra disco=N, com o uso de /srv/giropops em porcentagem, e memoria=N, com a porcentagem de memória usada, só números inteiros. Se o disco passar do limite, termina com código 1, senão com 0."
+        challenge: true
+        tips:
+          - title: "Só o número do disco"
+            content: "df --output=pcent /srv/giropops mostra só a coluna de uso. tail -1 pega a última linha, e tr -dc 0-9 deixa só os dígitos."
+          - title: "A conta da memória"
+            content: "Na linha Mem do free, $2 é o total e $3 é o usado. O awk faz a conta, e printf \"%d\" deixa só a parte inteira."
+          - title: "Decidir"
+            content: "[ \"$disco\" -gt \"$1\" ] compara números. exit 1 termina avisando que há problema."
+        command: |-
+          cat > ~/monitor.sh <<'EOF'
+          #!/bin/bash
+          disco=$(df --output=pcent /srv/giropops | tail -1 | tr -dc 0-9)
+          memoria=$(free | awk '/^Mem/ {printf "%d", $3 * 100 / $2}')
+          echo "disco=$disco"
+          echo "memoria=$memoria"
+          if [ "$disco" -gt "$1" ]; then
+            exit 1
+          fi
+          EOF
+          chmod +x ~/monitor.sh
+          ~/monitor.sh 80; echo "codigo $?"
+        success: "Medir, comparar com um limite e avisar: todo sistema de monitoramento faz isso. Os próximos passos são Prometheus e alertas."
+        validation:
+          - command: "test -x ~/monitor.sh && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta o script ~/monitor.sh com permissão de execução"
+          - command: "timeout 5 ~/monitor.sh 80 2>/dev/null </dev/null | grep -qx \"disco=$(df --output=pcent /srv/giropops | tail -1 | tr -dc 0-9)\" && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O script não mostra disco= com o uso atual de /srv/giropops, sem o sinal de porcentagem"
+          - command: "timeout 5 ~/monitor.sh 80 2>/dev/null </dev/null | grep -cE '^memoria=([0-9]|[1-9][0-9]|100)$'"
+            expectedOutput: "1"
+            errorMessage: "O script não mostra memoria= com um número inteiro de 0 a 100"
+          - command: "timeout 5 ~/monitor.sh 1 >/dev/null 2>&1 </dev/null; a=$?; timeout 5 ~/monitor.sh 99 >/dev/null 2>&1 </dev/null; echo $a $?"
+            expectedOutput: "1 0"
+            errorMessage: "Códigos de saída com limite 1 e limite 99: {output}. O certo é 1 0"

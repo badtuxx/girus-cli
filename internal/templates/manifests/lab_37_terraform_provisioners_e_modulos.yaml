@@ -8,595 +8,316 @@ metadata:
 data:
   lab.yaml: |
     name: terraform-provisioners-modulos
-    title: "Terraform: Provisioners e Módulos"
-    description: "Aprenda a utilizar provisioners para configuração de recursos após sua criação e organize seu código Terraform com módulos reutilizáveis."
-    duration: 25m
-    image: "linuxtips/girus-localstack:0.1"
-    privileged: true
-    type: "terraform"
-    entrypoint: "/entrypoint.sh"
+    title: "Cinco lojas, um módulo"
+    description: "Cada loja nova da Giropops nasce de um copiar e colar no Terraform, e a do Rio já saiu diferente da de São Paulo. Transforme a loja em um módulo, leve as lojas antigas para ele sem destruir nada e use provisioners para o que o Terraform não faz sozinho."
+    category: terraform
+    level: intermediario
+    duration: 35m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [arquivos, state, nuvem]
+      shortcuts: ["cat ~/lojas/main.tf", "terraform -chdir=$HOME/lojas state list", "aws s3 ls s3://giropops-loja-sp", "cat ~/lojas/inventario.txt"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        rm -rf ~/lojas && mkdir -p ~/lojas
+        cat > ~/lojas/providers.tf <<'EOF'
+        terraform {
+          required_providers {
+            aws = {
+              source  = "hashicorp/aws"
+              version = "~> 5.100"
+            }
+            null = {
+              source  = "hashicorp/null"
+              version = "~> 3.2"
+            }
+          }
+        }
+
+        # A nuvem deste lab roda aqui dentro. O endereço dela vem da variável de ambiente AWS_ENDPOINT_URL.
+        provider "aws" {
+          region            = "us-east-1"
+          s3_use_path_style = true
+        }
+        EOF
+        cat > ~/lojas/main.tf <<'EOF'
+        # Loja de São Paulo
+        resource "aws_s3_bucket" "sp" {
+          bucket = "giropops-loja-sp"
+        }
+
+        resource "aws_s3_bucket_versioning" "sp" {
+          bucket = aws_s3_bucket.sp.id
+
+          versioning_configuration {
+            status = "Enabled"
+          }
+        }
+
+        # O Terraform cria o bucket, mas não sabe enviar arquivo por conta própria.
+        # O provisioner roda um comando logo depois da criação deste recurso.
+        resource "null_resource" "catalogo_sp" {
+          provisioner "local-exec" {
+            command = "aws s3 cp ${path.module}/catalogo.csv s3://${aws_s3_bucket.sp.id}/catalogo.csv"
+          }
+        }
+
+        # Loja do Rio de Janeiro (copiada da de SP)
+        resource "aws_s3_bucket" "rj" {
+          bucket = "giropops-loja-rj"
+        }
+        EOF
+        printf 'produto,preco\ngiropops de morango,4.50\ngiropops de uva,4.50\nstrigus azedo,6.00\n' > ~/lojas/catalogo.csv
+      watch: |
+        python3 - <<'EOF'
+        import boto3, glob, json, os
+        raiz = os.path.expanduser("~/lojas")
+        arquivos = glob.glob(raiz + "/*.tf") + glob.glob(raiz + "/modules/*/*.tf") + glob.glob(raiz + "/inventario.txt")
+        for caminho in sorted(arquivos):
+            print("arquivos|%s|ok|%d linhas" % (os.path.relpath(caminho, raiz), len(open(caminho).readlines())))
+        try:
+            state = json.load(open(raiz + "/terraform.tfstate"))
+        except Exception:
+            state = {}
+        for r in state.get("resources", []):
+            # O mapa mostra os buckets e o que está solto na raiz: o resto se repete em toda loja
+            if r["mode"] != "managed" or (r["type"] != "aws_s3_bucket" and r.get("module")):
+                continue
+            for i in r["instances"]:
+                indice = "" if i.get("index_key") is None else "[%s]" % json.dumps(i["index_key"])
+                modulo = r.get("module", "")
+                print("state|%s%s.%s%s|ok|%s" % (modulo + "." if modulo else "", r["type"], r["name"], indice, "dentro de módulo" if modulo else "solto na raiz"))
+        s3 = boto3.client("s3")
+        for b in s3.list_buckets()["Buckets"]:
+            nome = b["Name"]
+            ligado = s3.get_bucket_versioning(Bucket=nome).get("Status") == "Enabled"
+            n = s3.list_objects_v2(Bucket=nome).get("KeyCount", 0)
+            print("nuvem|%s|%s|versionamento %s, objetos: %d" % (nome, "ok" if ligado else "wait", "ligado" if ligado else "desligado", n))
+        EOF
     tasks:
-      - name: "Instalando o Vim"
-        description: "Atualize os repositórios do sistema e instale o editor Vim"
-        steps:
-          - "Atualize os repositórios do sistema:"
-          - "`apt update`"
-          - "Instale o editor Vim:"
-          - "`apt install -y vim`"
-          - "Verifique se o Vim foi instalado corretamente:"
-          - "`vim --version | head -n 1`"
+      - name: "Conheça o terreno"
+        description: "O projeto ~/lojas cria os buckets das lojas de São Paulo e do Rio. Leia o main.tf, inicialize e aplique. Repare no que roda logo depois de o bucket de São Paulo ficar pronto."
         tips:
-          - type: "info"
-            title: "Comandos básicos do Vim"
-            content: "Para abrir um arquivo use 'vim arquivo.tf'. Para inserir texto, pressione 'i'. Para salvar e sair, pressione 'ESC' e digite ':wq'. Para sair sem salvar, pressione 'ESC' e digite ':q!'."
+          - title: "Provisioner"
+            content: "É um bloco que executa um comando quando o recurso em que ele está é criado. O local-exec roda o comando na máquina onde o Terraform está."
+          - title: "Os comandos"
+            content: "terraform init, que leva uns 15 segundos, e depois terraform apply. Na saída do apply, procure as linhas com local-exec."
+        command: |-
+          cd ~/lojas
+          cat main.tf
+          terraform init
+          terraform apply -auto-approve
+          aws s3 ls s3://giropops-loja-sp
+        success: "O bucket de São Paulo nasceu e recebeu o catálogo pelo provisioner. No mapa dá para ver a diferença: o do Rio ficou sem versionamento, porque alguém esqueceu um bloco ao copiar."
         validation:
-          - command: "which vim > /dev/null && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O Vim não foi instalado corretamente. Tente executar 'apt install -y vim' novamente."
-
-      - name: "Utilizando Provisioners para configuração local"
-        description: "Aprenda como utilizar provisioners para executar comandos locais e criar arquivos após a criação de recursos"
-        steps:
-          - "Crie um diretório para o projeto:"
-          - "`mkdir -p ~/terraform-provisioners && cd ~/terraform-provisioners`"
-          - "Crie o arquivo principal do Terraform usando vim:"
-          - "`vim main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-              }
-            }
-
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            # Recurso de bucket S3 com provisioner local-exec
-            resource \"aws_s3_bucket\" \"log_bucket\" {
-              bucket = \"terraform-logs-${uuid()}\"
-
-              tags = {
-                Name        = \"Log Bucket\"
-                Environment = \"Dev\"
-              }
-
-              # Executado quando o bucket é criado
-              provisioner \"local-exec\" {
-                command = \"echo 'Bucket ${self.bucket} criado em ${timestamp()}' > bucket_info.txt\"
-              }
-
-              # Executado quando o bucket é destruído
-              provisioner \"local-exec\" {
-                when    = destroy
-                command = \"echo 'Bucket ${self.bucket} está sendo destruído' > bucket_destruido.txt\"
-              }
-            }
-
-            # Recurso de arquivo local
-            resource \"local_file\" \"bucket_details\" {
-              content  = \"Informações do bucket:\\nNome: ${aws_s3_bucket.log_bucket.bucket}\\nARN: ${aws_s3_bucket.log_bucket.arn}\"
-              filename = \"${path.module}/bucket_details.txt\"
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Inicialize o Terraform:"
-          - "`terraform init`"
-          - "Verifique o plano de execução:"
-          - "`terraform plan`"
-          - "Aplique a configuração:"
-          - "`terraform apply -auto-approve`"
-          - "Verifique os arquivos criados pelo provisioner e pelo recurso local_file:"
-          - "`ls -la *.txt`"
-          - "Examine o conteúdo do arquivo bucket_info.txt:"
-          - "`cat bucket_info.txt`"
-          - "Examine o conteúdo do arquivo bucket_details.txt:"
-          - "`cat bucket_details.txt`"
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .instances[].attributes.bucket] | sort | join(\" \")' ~/lojas/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-loja-rj giropops-loja-sp"
+            errorMessage: "O Terraform ainda não criou os buckets giropops-loja-sp e giropops-loja-rj"
+          - command: "aws s3api head-object --bucket giropops-loja-sp --key catalogo.csv >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O catálogo ainda não chegou no bucket giropops-loja-sp"
+      - name: "Escreva o módulo da loja"
+        description: "Crie o módulo ~/lojas/modules/loja: ele recebe a variável nome, cria o bucket giropops-loja-NOME com versionamento ligado e devolve o nome do bucket no output bucket. Use o módulo para abrir a loja de Minas, em um bloco module chamado mg."
         tips:
-          - type: "info"
-            title: "Tipos de Provisioners"
-            content: "O Terraform suporta vários tipos de provisioners, incluindo 'local-exec' para executar comandos na máquina local, 'remote-exec' para executar comandos em recursos remotos, e 'file' para copiar arquivos."
-          - type: "warning"
-            title: "Uso cauteloso de provisioners"
-            content: "Os provisioners devem ser usados com cautela, pois são considerados um último recurso no Terraform. Sempre que possível, prefira recursos nativos ou configuração baseada em imagens."
+          - title: "Módulo"
+            content: "É um diretório com arquivos .tf. As variáveis são a entrada, os outputs são a saída, e quem usa não precisa saber o que tem dentro."
+          - title: "Chamar"
+            content: "Na raiz: module \"mg\" { source = \"./modules/loja\" } e, junto, um argumento para cada variável do módulo."
+          - title: "Init de novo"
+            content: "Sempre que um bloco module entra no projeto, o Terraform pede outro terraform init para registrar o módulo. Desta vez é rápido."
+        command: |-
+          mkdir -p ~/lojas/modules/loja && cd ~/lojas
+          cat > modules/loja/main.tf <<'EOF'
+          variable "nome" {
+            description = "Sigla da loja"
+            type        = string
+          }
+
+          resource "aws_s3_bucket" "loja" {
+            bucket = "giropops-loja-${var.nome}"
+          }
+
+          resource "aws_s3_bucket_versioning" "loja" {
+            bucket = aws_s3_bucket.loja.id
+
+            versioning_configuration {
+              status = "Enabled"
+            }
+          }
+
+          output "bucket" {
+            value = aws_s3_bucket.loja.id
+          }
+          EOF
+          cat >> main.tf <<'EOF'
+
+          module "mg" {
+            source = "./modules/loja"
+            nome   = "mg"
+          }
+          EOF
+          terraform init
+          terraform apply -auto-approve
+        success: "A loja de Minas nasceu completa com quatro linhas. A regra do versionamento agora mora em um lugar só, e ninguém mais esquece."
         validation:
-          - command: "test -f bucket_info.txt && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O arquivo bucket_info.txt não foi criado pelo provisioner local-exec."
-          - command: "test -f bucket_details.txt && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O arquivo bucket_details.txt não foi criado pelo recurso local_file."
-
-      - name: "Implementando Provisioners Remote-exec"
-        description: "Utilize provisioners remote-exec para configurar recursos remotos após sua criação"
-        steps:
-          - "Crie um novo diretório para esta etapa:"
-          - "`mkdir -p ~/terraform-remote-exec && cd ~/terraform-remote-exec`"
-          - "Crie um arquivo para a chave SSH:"
-          - "`vim ssh_key.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            resource \"tls_private_key\" \"example\" {
-              algorithm = \"RSA\"
-              rsa_bits  = 4096
-            }
-
-            resource \"local_file\" \"private_key\" {
-              content  = tls_private_key.example.private_key_pem
-              filename = \"${path.module}/id_rsa\"
-
-              provisioner \"local-exec\" {
-                command = \"chmod 600 ${path.module}/id_rsa\"
-              }
-            }
-
-            resource \"local_file\" \"public_key\" {
-              content  = tls_private_key.example.public_key_openssh
-              filename = \"${path.module}/id_rsa.pub\"
-            }
-
-            resource \"aws_key_pair\" \"example\" {
-              key_name   = \"terraform-example-key\"
-              public_key = tls_private_key.example.public_key_openssh
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Agora, crie o arquivo para a instância EC2:"
-          - "`vim ec2_instance.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-                tls = {
-                  source  = \"hashicorp/tls\"
-                  version = \"~> 4.0\"
-                }
-              }
-            }
-
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            resource \"aws_security_group\" \"example\" {
-              name        = \"terraform-example-sg\"
-              description = \"Allow SSH and HTTP\"
-
-              ingress {
-                description = \"SSH\"
-                from_port   = 22
-                to_port     = 22
-                protocol    = \"tcp\"
-                cidr_blocks = [\"0.0.0.0/0\"]
-              }
-
-              ingress {
-                description = \"HTTP\"
-                from_port   = 80
-                to_port     = 80
-                protocol    = \"tcp\"
-                cidr_blocks = [\"0.0.0.0/0\"]
-              }
-
-              egress {
-                from_port   = 0
-                to_port     = 0
-                protocol    = \"-1\"
-                cidr_blocks = [\"0.0.0.0/0\"]
-              }
-            }
-
-            resource \"aws_instance\" \"example\" {
-              ami                    = \"ami-0c55b159cbfafe1f0\"  # Amazon Linux 2
-              instance_type          = \"t2.micro\"
-              key_name               = aws_key_pair.example.key_name
-              vpc_security_group_ids = [aws_security_group.example.id]
-
-              tags = {
-                Name = \"terraform-example-instance\"
-              }
-
-              # Usar connection e provisioner remote-exec
-              connection {
-                type        = \"ssh\"
-                user        = \"ec2-user\"
-                private_key = tls_private_key.example.private_key_pem
-                host        = self.public_ip
-              }
-
-              provisioner \"remote-exec\" {
-                inline = [
-                  \"sudo yum update -y\",
-                  \"sudo yum install -y httpd\",
-                  \"sudo systemctl start httpd\",
-                  \"sudo systemctl enable httpd\",
-                  \"echo '<h1>Configurado via Terraform Remote-exec Provisioner</h1>' | sudo tee /var/www/html/index.html\",
-                ]
-              }
-            }
-
-            output \"instance_public_ip\" {
-              description = \"IP público da instância\"
-              value       = aws_instance.example.public_ip
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Inicialize o Terraform:"
-          - "`terraform init`"
-          - "Verifique o plano de execução (Obs: em ambiente de lab, não podemos realmente criar instâncias EC2):"
-          - "`terraform plan`"
-          - "Neste ponto, em um ambiente AWS real, você aplicaria a configuração e poderia acessar o servidor web."
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\" and .module==\"module.mg\") | .instances[].attributes.bucket] | join(\",\")' ~/lojas/terraform.tfstate 2>/dev/null"
+            expectedOutput: "giropops-loja-mg"
+            errorMessage: "O state ainda não tem o bucket giropops-loja-mg criado pelo bloco module chamado mg"
+          - command: "aws s3api get-bucket-versioning --bucket giropops-loja-mg --query Status --output text 2>/dev/null"
+            expectedOutput: "Enabled"
+            errorMessage: "O bucket giropops-loja-mg precisa nascer com o versionamento ligado"
+          - command: "cat ~/lojas/modules/loja/*.tf 2>/dev/null | grep -Ec 'output +\"bucket\"'"
+            expectedOutput: "1"
+            errorMessage: "O módulo precisa devolver o nome do bucket em um output chamado bucket"
+      - name: "Mude as lojas antigas de endereço"
+        description: "Passe São Paulo e Rio para o módulo, em blocos module chamados sp e rj, sem destruir os buckets: o catálogo de São Paulo não pode se perder. O Rio precisa terminar com o versionamento ligado."
         tips:
-          - type: "info"
-            title: "Connection block"
-            content: "O bloco 'connection' configura como o Terraform se conectará ao recurso remoto. É necessário para provisioners remote-exec."
-          - type: "warning"
-            title: "Alternativas a provisioners"
-            content: "Considere alternativas como user_data para EC2, cloud-init, ou ferramentas de gerenciamento de configuração como Ansible ao invés de provisioners remote-exec."
+          - title: "O problema"
+            content: "Para o Terraform, aws_s3_bucket.sp e o bucket dentro de module.sp são recursos diferentes. Se você só trocar o código, o plano vai propor destruir um e criar outro."
+          - title: "Bloco moved"
+            content: "moved { from = ENDEREÇO_ANTIGO  to = ENDEREÇO_NOVO } avisa que o recurso mudou de nome. O endereço novo tem a forma module.sp.aws_s3_bucket.NOME_DENTRO_DO_MÓDULO."
+          - title: "Confira no plano"
+            content: "O plano certo mostra has moved to para os recursos antigos e nenhum destroy de bucket. O que ainda usava aws_s3_bucket.sp passa a usar o output do módulo: module.sp.bucket."
+        command: |-
+          cd ~/lojas
+          cat > main.tf <<'EOF'
+          module "sp" {
+            source = "./modules/loja"
+            nome   = "sp"
+          }
+
+          module "rj" {
+            source = "./modules/loja"
+            nome   = "rj"
+          }
+
+          module "mg" {
+            source = "./modules/loja"
+            nome   = "mg"
+          }
+
+          resource "null_resource" "catalogo_sp" {
+            provisioner "local-exec" {
+              command = "aws s3 cp ${path.module}/catalogo.csv s3://${module.sp.bucket}/catalogo.csv"
+            }
+          }
+
+          moved {
+            from = aws_s3_bucket.sp
+            to   = module.sp.aws_s3_bucket.loja
+          }
+
+          moved {
+            from = aws_s3_bucket_versioning.sp
+            to   = module.sp.aws_s3_bucket_versioning.loja
+          }
+
+          moved {
+            from = aws_s3_bucket.rj
+            to   = module.rj.aws_s3_bucket.loja
+          }
+          EOF
+          terraform init
+          terraform plan
+          terraform apply -auto-approve
+        success: "Os buckets são os mesmos, só o endereço no state mudou. A única criação do plano foi o versionamento do Rio, que o módulo trouxe de brinde."
         validation:
-          - command: "test -f ssh_key.tf && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O arquivo ssh_key.tf não foi criado corretamente."
-          - command: "test -f ec2_instance.tf && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O arquivo ec2_instance.tf não foi criado corretamente."
-
-      - name: "Criando e utilizando módulos Terraform"
-        description: "Aprenda a organizar seu código Terraform em módulos reutilizáveis"
-        steps:
-          - "Crie um diretório para o projeto com módulos:"
-          - "`mkdir -p ~/terraform-modulos && cd ~/terraform-modulos`"
-          - "Crie a estrutura de diretórios para os módulos:"
-          - "`mkdir -p modules/s3 modules/vpc`"
-          - "Crie o arquivo principal do módulo S3:"
-          - "`vim modules/s3/main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            resource \"aws_s3_bucket\" \"this\" {
-              bucket = var.bucket_name
-
-              tags = var.tags
-            }
-
-            resource \"aws_s3_bucket_versioning\" \"this\" {
-              bucket = aws_s3_bucket.this.id
-              
-              versioning_configuration {
-                status = var.versioning_enabled ? \"Enabled\" : \"Disabled\"
-              }
-            }
-
-            resource \"aws_s3_bucket_public_access_block\" \"this\" {
-              bucket = aws_s3_bucket.this.id
-
-              block_public_acls       = true
-              block_public_policy     = true
-              ignore_public_acls      = true
-              restrict_public_buckets = true
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo de variáveis para o módulo S3:"
-          - "`vim modules/s3/variables.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            variable \"bucket_name\" {
-              description = \"Nome do bucket S3\"
-              type        = string
-            }
-
-            variable \"versioning_enabled\" {
-              description = \"Habilitar ou não o versionamento de objetos\"
-              type        = bool
-              default     = false
-            }
-
-            variable \"tags\" {
-              description = \"Tags a serem aplicadas ao bucket\"
-              type        = map(string)
-              default     = {}
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo de outputs para o módulo S3:"
-          - "`vim modules/s3/outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            output \"bucket_id\" {
-              description = \"ID do bucket S3\"
-              value       = aws_s3_bucket.this.id
-            }
-
-            output \"bucket_arn\" {
-              description = \"ARN do bucket S3\"
-              value       = aws_s3_bucket.this.arn
-            }
-
-            output \"bucket_domain_name\" {
-              description = \"Nome de domínio do bucket S3\"
-              value       = aws_s3_bucket.this.bucket_domain_name
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Agora, crie o arquivo principal do módulo VPC:"
-          - "`vim modules/vpc/main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            resource \"aws_vpc\" \"this\" {
-              cidr_block           = var.vpc_cidr
-              enable_dns_support   = true
-              enable_dns_hostnames = true
-
-              tags = merge(
-                {
-                  \"Name\" = var.vpc_name
-                },
-                var.tags
-              )
-            }
-
-            resource \"aws_subnet\" \"public\" {
-              count = length(var.public_subnets)
-
-              vpc_id                  = aws_vpc.this.id
-              cidr_block              = var.public_subnets[count.index]
-              availability_zone       = var.azs[count.index % length(var.azs)]
-              map_public_ip_on_launch = true
-
-              tags = merge(
-                {
-                  \"Name\" = \"${var.vpc_name}-public-${count.index}\"
-                },
-                var.tags
-              )
-            }
-
-            resource \"aws_subnet\" \"private\" {
-              count = length(var.private_subnets)
-
-              vpc_id            = aws_vpc.this.id
-              cidr_block        = var.private_subnets[count.index]
-              availability_zone = var.azs[count.index % length(var.azs)]
-
-              tags = merge(
-                {
-                  \"Name\" = \"${var.vpc_name}-private-${count.index}\"
-                },
-                var.tags
-              )
-            }
-
-            resource \"aws_internet_gateway\" \"this\" {
-              vpc_id = aws_vpc.this.id
-
-              tags = merge(
-                {
-                  \"Name\" = \"${var.vpc_name}-igw\"
-                },
-                var.tags
-              )
-            }
-
-            resource \"aws_route_table\" \"public\" {
-              vpc_id = aws_vpc.this.id
-
-              route {
-                cidr_block = \"0.0.0.0/0\"
-                gateway_id = aws_internet_gateway.this.id
-              }
-
-              tags = merge(
-                {
-                  \"Name\" = \"${var.vpc_name}-public-rt\"
-                },
-                var.tags
-              )
-            }
-
-            resource \"aws_route_table_association\" \"public\" {
-              count = length(aws_subnet.public)
-
-              subnet_id      = aws_subnet.public[count.index].id
-              route_table_id = aws_route_table.public.id
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo de variáveis para o módulo VPC:"
-          - "`vim modules/vpc/variables.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            variable \"vpc_name\" {
-              description = \"Nome da VPC\"
-              type        = string
-            }
-
-            variable \"vpc_cidr\" {
-              description = \"CIDR block para a VPC\"
-              type        = string
-              default     = \"10.0.0.0/16\"
-            }
-
-            variable \"azs\" {
-              description = \"Zonas de disponibilidade\"
-              type        = list(string)
-              default     = [\"us-east-1a\", \"us-east-1b\"]
-            }
-
-            variable \"public_subnets\" {
-              description = \"Lista de CIDRs para subnets públicas\"
-              type        = list(string)
-              default     = []
-            }
-
-            variable \"private_subnets\" {
-              description = \"Lista de CIDRs para subnets privadas\"
-              type        = list(string)
-              default     = []
-            }
-
-            variable \"tags\" {
-              description = \"Tags a serem aplicadas aos recursos\"
-              type        = map(string)
-              default     = {}
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo de outputs para o módulo VPC:"
-          - "`vim modules/vpc/outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            output \"vpc_id\" {
-              description = \"ID da VPC\"
-              value       = aws_vpc.this.id
-            }
-
-            output \"vpc_cidr\" {
-              description = \"CIDR da VPC\"
-              value       = aws_vpc.this.cidr_block
-            }
-
-            output \"public_subnet_ids\" {
-              description = \"IDs das subnets públicas\"
-              value       = aws_subnet.public[*].id
-            }
-
-            output \"private_subnet_ids\" {
-              description = \"IDs das subnets privadas\"
-              value       = aws_subnet.private[*].id
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Agora crie o arquivo principal que utilizará os módulos:"
-          - "`vim main.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            terraform {
-              required_providers {
-                aws = {
-                  source  = \"hashicorp/aws\"
-                  version = \"~> 5.0\"
-                }
-              }
-            }
-
-            provider \"aws\" {
-              region = \"us-east-1\"
-            }
-
-            locals {
-              environment = \"dev\"
-              project     = \"demo-modulos\"
-              
-              tags = {
-                Environment = local.environment
-                Project     = local.project
-                ManagedBy   = \"Terraform\"
-              }
-            }
-
-            module \"vpc\" {
-              source = \"./modules/vpc\"
-
-              vpc_name       = \"${local.project}-vpc\"
-              vpc_cidr       = \"10.0.0.0/16\"
-              public_subnets  = [\"10.0.2.0/24\", \"10.0.2.0/24\"]
-              private_subnets = [\"10.0.3.0/24\", \"10.0.4.0/24\"]
-              
-              tags = local.tags
-            }
-
-            module \"logs_bucket\" {
-              source = \"./modules/s3\"
-
-              bucket_name        = \"${local.project}-logs-${random_string.suffix.result}\"
-              versioning_enabled = true
-              
-              tags = merge(
-                local.tags,
-                {
-                  Type = \"Logs\"
-                }
-              )
-            }
-
-            module \"data_bucket\" {
-              source = \"./modules/s3\"
-
-              bucket_name        = \"${local.project}-data-${random_string.suffix.result}\"
-              versioning_enabled = false
-              
-              tags = merge(
-                local.tags,
-                {
-                  Type = \"Data\"
-                }
-              )
-            }
-
-            resource \"random_string\" \"suffix\" {
-              length  = 8
-              special = false
-              upper   = false
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Crie o arquivo de outputs:"
-          - "`vim outputs.tf`"
-          - "No editor vim, pressione 'i' para entrar no modo de inserção e adicione o seguinte conteúdo:"
-          - "```terraform
-            output \"vpc_id\" {
-              description = \"ID da VPC criada\"
-              value       = module.vpc.vpc_id
-            }
-
-            output \"vpc_cidr\" {
-              description = \"CIDR da VPC\"
-              value       = module.vpc.vpc_cidr
-            }
-
-            output \"public_subnet_ids\" {
-              description = \"IDs das subnets públicas\"
-              value       = module.vpc.public_subnet_ids
-            }
-
-            output \"logs_bucket_name\" {
-              description = \"Nome do bucket de logs\"
-              value       = module.logs_bucket.bucket_id
-            }
-
-            output \"data_bucket_name\" {
-              description = \"Nome do bucket de dados\"
-              value       = module.data_bucket.bucket_id
-            }
-            ```"
-          - "Para salvar o arquivo e sair do vim, pressione 'ESC' e digite ':wq'"
-          - "Inicialize o Terraform:"
-          - "`terraform init`"
-          - "Verifique o plano de execução:"
-          - "`terraform plan`"
-          - "Aplique a configuração:"
-          - "`terraform apply -auto-approve`"
-          - "Veja os outputs para obter informações sobre os recursos criados:"
-          - "`terraform output`"
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .module // \"raiz\"] | sort | join(\" \")' ~/lojas/terraform.tfstate 2>/dev/null"
+            expectedOutput: "module.mg module.rj module.sp"
+            errorMessage: "Os três buckets precisam estar nos módulos mg, rj e sp. Hoje estão em: {output}"
+          - command: "aws s3api head-object --bucket giropops-loja-sp --key catalogo.csv >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O catálogo sumiu do bucket giropops-loja-sp: ele foi recriado. Envie ~/lojas/catalogo.csv de novo para o bucket"
+          - command: "aws s3api get-bucket-versioning --bucket giropops-loja-rj --query Status --output text 2>/dev/null"
+            expectedOutput: "Enabled"
+            errorMessage: "O bucket giropops-loja-rj ainda está sem versionamento"
+      - name: "Registre cada loja no inventário"
+        description: "O time de operações mantém a lista de lojas em ~/lojas/inventario.txt. Faça o módulo acrescentar nesse arquivo uma linha com o nome do bucket de cada loja. As três lojas atuais precisam aparecer."
         tips:
-          - type: "info"
-            title: "Estrutura de Módulos"
-            content: "Um módulo bem projetado tem três partes principais: main.tf (recursos principais), variables.tf (entrada) e outputs.tf (saída). Isso permite reutilização e encapsulamento."
-          - type: "tip"
-            title: "Módulos Públicos"
-            content: "O Terraform Registry (registry.terraform.io) oferece módulos comunitários prontos para uso. Eles podem acelerar o desenvolvimento, mas sempre revise o código antes de usar."
+          - title: "Onde colocar"
+            content: "Um provisioner só roda na criação do recurso em que está. Dentro do aws_s3_bucket ele não rodaria para as lojas que já existem."
+          - title: "Recurso novo"
+            content: "Coloque o provisioner em um null_resource novo dentro do módulo. Como ele ainda não existe em nenhuma loja, será criado nas três, e o comando roda em cada uma."
+          - title: "O comando"
+            content: "No local-exec, use echo com >> para acrescentar uma linha: echo ${aws_s3_bucket.NOME.id} >> ~/lojas/inventario.txt"
+        command: |-
+          cd ~/lojas
+          cat >> modules/loja/main.tf <<'EOF'
+
+          resource "null_resource" "inventario" {
+            provisioner "local-exec" {
+              command = "echo ${aws_s3_bucket.loja.id} >> ~/lojas/inventario.txt"
+            }
+          }
+          EOF
+          terraform init
+          terraform apply -auto-approve
+          cat inventario.txt
+        success: "Uma mudança no módulo chegou a todas as lojas. Provisioner é o último recurso: serve para o que não tem recurso próprio, e o Terraform não sabe desfazer o que ele fez."
         validation:
-          - command: "test -d modules/s3 -a -d modules/vpc && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A estrutura de diretórios de módulos não foi criada corretamente."
-          - command: "terraform state list | grep -q module.vpc && terraform state list | grep -q module.logs_bucket && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Os módulos não foram aplicados corretamente. Verifique se executou 'terraform apply'."
+          - command: "sort -u ~/lojas/inventario.txt 2>/dev/null | xargs"
+            expectedOutput: "giropops-loja-mg giropops-loja-rj giropops-loja-sp"
+            errorMessage: "O inventário precisa ter os três buckets, um por linha. Hoje tem: {output}"
+          - command: "cat ~/lojas/modules/loja/*.tf 2>/dev/null | grep -c 'local-exec' | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O registro no inventário precisa ser feito por um provisioner dentro do módulo"
+      - name: "Abra mais duas lojas"
+        description: "Bahia e Pernambuco entram na rede. Troque os blocos de cada loja por um único bloco module chamado loja, que percorra a lista sp, rj, mg, ba e pe. Nenhum bucket que já existe pode ser destruído, e as lojas novas têm que entrar no inventário."
+        challenge: true
+        tips:
+          - title: "for_each"
+            content: "Um bloco module aceita for_each = toset([\"sp\", \"rj\"]). Dentro dele, each.key é o item da vez, e cada cópia ganha um endereço como module.loja[\"sp\"]."
+          - title: "De novo o moved"
+            content: "Dá para mover um módulo inteiro: moved { from = module.sp  to = module.loja[\"sp\"] }. São três, um para cada loja antiga."
+          - title: "Quem usava o módulo"
+            content: "O envio do catálogo passa a ler module.loja[\"sp\"].bucket."
+        command: |-
+          cd ~/lojas
+          cat > main.tf <<'EOF'
+          module "loja" {
+            source   = "./modules/loja"
+            for_each = toset(["sp", "rj", "mg", "ba", "pe"])
+            nome     = each.key
+          }
+
+          resource "null_resource" "catalogo_sp" {
+            provisioner "local-exec" {
+              command = "aws s3 cp ${path.module}/catalogo.csv s3://${module.loja["sp"].bucket}/catalogo.csv"
+            }
+          }
+
+          moved {
+            from = module.sp
+            to   = module.loja["sp"]
+          }
+
+          moved {
+            from = module.rj
+            to   = module.loja["rj"]
+          }
+
+          moved {
+            from = module.mg
+            to   = module.loja["mg"]
+          }
+          EOF
+          terraform init
+          terraform plan
+          terraform apply -auto-approve
+          cat inventario.txt
+        success: "Abrir uma loja agora é acrescentar uma sigla na lista. Só as duas novas foram criadas, e por isso só elas entraram no inventário nesta rodada."
+        validation:
+          - command: "jq -r '[.resources[] | select(.type==\"aws_s3_bucket\") | .module // \"raiz\"] | sort | join(\" \")' ~/lojas/terraform.tfstate 2>/dev/null"
+            expectedOutput: "module.loja[\"ba\"] module.loja[\"mg\"] module.loja[\"pe\"] module.loja[\"rj\"] module.loja[\"sp\"]"
+            errorMessage: "Os cinco buckets precisam vir de um bloco module chamado loja com for_each. Hoje estão em: {output}"
+          - command: "aws s3api list-buckets --query \"join(' ', sort(Buckets[?starts_with(Name, 'giropops-loja-')].Name))\" --output text 2>/dev/null"
+            expectedOutput: "giropops-loja-ba giropops-loja-mg giropops-loja-pe giropops-loja-rj giropops-loja-sp"
+            errorMessage: "Na nuvem deveriam existir os buckets das cinco lojas, e existem: {output}"
+          - command: "aws s3api head-object --bucket giropops-loja-sp --key catalogo.csv >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O catálogo sumiu do bucket giropops-loja-sp: ele foi recriado. Envie ~/lojas/catalogo.csv de novo para o bucket"
+          - command: "sort -u ~/lojas/inventario.txt 2>/dev/null | xargs"
+            expectedOutput: "giropops-loja-ba giropops-loja-mg giropops-loja-pe giropops-loja-rj giropops-loja-sp"
+            errorMessage: "O inventário precisa ter as cinco lojas. Hoje tem: {output}"

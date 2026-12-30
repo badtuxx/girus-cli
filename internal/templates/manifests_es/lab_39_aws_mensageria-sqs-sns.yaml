@@ -1,0 +1,181 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aws-mensageria-sqs-sns-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: aws-mensageria-sqs-sns
+    title: "Pedido pago, e agora?"
+    description: "Quando um pedido é pago na Giropops, o estoque e a emissão de nota precisam saber, e hoje o site chama os dois direto e trava quando um cai. Desacople com filas e um tópico, e dê um destino às mensagens que ninguém consegue processar."
+    category: aws
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [filas, tópicos, assinaturas]
+      shortcuts: ["aws sqs list-queues", "aws sns list-topics", "aws sns list-subscriptions --query 'Subscriptions[].[TopicArn,Endpoint]' --output table", "cat /usr/local/bin/emissor-de-nota"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        # A AWS CLI v1 ignora AWS_ENDPOINT_URL no SQS: o apelido leva o comando para a nuvem local
+        mkdir -p ~/.aws/cli
+        printf '[toplevel]\nsqs = sqs --endpoint-url %s\n' "$AWS_ENDPOINT_URL" > ~/.aws/cli/alias
+        cat > /usr/local/bin/emissor-de-nota <<'EOF'
+        #!/bin/bash
+        # Consumidor da fila nota-fiscal: lê uma mensagem, emite a nota e só então apaga a mensagem
+        fila=$(aws sqs get-queue-url --queue-name nota-fiscal --query QueueUrl --output text) || exit 1
+        msg=$(aws sqs receive-message --queue-url "$fila" --visibility-timeout 0 --attribute-names ApproximateReceiveCount --query 'Messages[0]' --output json)
+        if [ -z "$msg" ] || [ "$msg" = null ]; then echo "fila vazia"; exit 0; fi
+        corpo=$(echo "$msg" | jq -r .Body)
+        pedido=$(echo "$corpo" | jq -r 'if type == "object" then (.Message // tojson) else tostring end' 2>/dev/null | jq -r '.pedido // empty' 2>/dev/null)
+        if [ -z "$pedido" ]; then
+          echo "ERRO: mensagem sem número de pedido, não dá para emitir a nota (tentativa $(echo "$msg" | jq -r .Attributes.ApproximateReceiveCount))"
+          exit 1
+        fi
+        aws sqs delete-message --queue-url "$fila" --receipt-handle "$(echo "$msg" | jq -r .ReceiptHandle)"
+        echo "nota emitida para o pedido $pedido"
+        EOF
+        chmod +x /usr/local/bin/emissor-de-nota
+      watch: |
+        python3 - <<'EOF'
+        import boto3, json
+        sqs, sns = boto3.client("sqs"), boto3.client("sns")
+        filas = {}
+        for url in sqs.list_queues().get("QueueUrls", []):
+            a = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["All"])["Attributes"]
+            filas[a["QueueArn"]] = (url.rsplit("/", 1)[1], a)
+        mortas = set()
+        for nome, a in filas.values():
+            if "RedrivePolicy" in a:
+                mortas.add(json.loads(a["RedrivePolicy"])["deadLetterTargetArn"])
+        for arn, (nome, a) in filas.items():
+            n = int(a["ApproximateNumberOfMessages"]) + int(a["ApproximateNumberOfMessagesNotVisible"])
+            detalhe = "%d %s" % (n, "mensagem" if n == 1 else "mensagens")
+            estado = "wait" if n else "ok"
+            if arn in mortas:
+                detalhe += ", fila de mensagens mortas"
+                estado = "bad" if n else "ok"
+            if "RedrivePolicy" in a:
+                r = json.loads(a["RedrivePolicy"])
+                detalhe += ", após %s tentativas vai para %s" % (r["maxReceiveCount"], r["deadLetterTargetArn"].rsplit(":", 1)[1])
+            print("filas|%s|%s|%s" % (nome, estado, detalhe))
+        assinaturas = sns.list_subscriptions()["Subscriptions"]
+        for t in sns.list_topics()["Topics"]:
+            arn = t["TopicArn"]
+            n = sum(1 for s in assinaturas if s["TopicArn"] == arn)
+            print("tópicos|%s|%s|%d %s" % (arn.rsplit(":", 1)[1], "ok" if n else "wait", n, "assinatura" if n == 1 else "assinaturas"))
+        for s in assinaturas:
+            destino = s["Endpoint"].rsplit(":", 1)[1]
+            existe = s["Protocol"] != "sqs" or s["Endpoint"] in filas
+            print("assinaturas|%s para %s|%s|%s" % (s["TopicArn"].rsplit(":", 1)[1], destino, "ok" if existe else "bad", s["Protocol"] if existe else "a fila não existe"))
+        EOF
+    tasks:
+      - name: "Crie a primeira fila"
+        description: "Comece pelo estoque. Crie a fila estoque e envie para ela uma mensagem com o corpo {\"pedido\": 1001}."
+        tips:
+          - title: "Para que serve a fila"
+            content: "Quem envia não espera quem processa. Se o estoque cair, a mensagem fica guardada até ele voltar, e o site segue vendendo."
+          - title: "Endereço da fila"
+            content: "aws sqs create-queue devolve a QueueUrl. É por ela, e não pelo nome, que os outros comandos encontram a fila: aws sqs send-message --queue-url URL --message-body TEXTO."
+        command: |-
+          aws sqs create-queue --queue-name estoque
+          aws sqs send-message --queue-url "$(aws sqs get-queue-url --queue-name estoque --query QueueUrl --output text)" --message-body '{"pedido": 1001}'
+        success: "A mensagem está guardada na fila, esperando alguém buscar. No mapa, a fila mostra uma mensagem."
+        validation:
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/estoque --attribute-names ApproximateNumberOfMessages --query Attributes.ApproximateNumberOfMessages --output text 2>/dev/null | awk '{print ($1>=1)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Esperando a fila estoque com pelo menos uma mensagem"
+      - name: "Consuma a mensagem"
+        description: "Agora faça o papel do estoque: receba a mensagem da fila e, depois de ler, apague. A fila estoque precisa terminar vazia."
+        tips:
+          - title: "Receber não remove"
+            content: "receive-message entrega a mensagem e a esconde por um tempo, o visibility timeout. Se ninguém apagar nesse prazo, ela volta para a fila, porque o SQS entende que o processamento falhou."
+          - title: "Apagar"
+            content: "A resposta do receive-message traz um ReceiptHandle. Ele é o recibo que o delete-message pede em --receipt-handle."
+        command: |-
+          FILA=$(aws sqs get-queue-url --queue-name estoque --query QueueUrl --output text)
+          MENSAGEM=$(aws sqs receive-message --queue-url "$FILA")
+          echo "$MENSAGEM" | jq '.Messages[0] | {Body, ReceiptHandle}'
+          aws sqs delete-message --queue-url "$FILA" --receipt-handle "$(echo "$MENSAGEM" | jq -r '.Messages[0].ReceiptHandle')"
+          aws sqs get-queue-attributes --queue-url "$FILA" --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text
+        success: "Receber e apagar são dois passos de propósito: se o consumidor morrer no meio do trabalho, a mensagem reaparece e outro tenta."
+        validation:
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/estoque --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | tr '\\t' ' '"
+            expectedOutput: "0 0"
+            errorMessage: "A fila estoque ainda guarda mensagens. Visíveis e em processamento: {output}"
+      - name: "Um aviso, dois destinos"
+        description: "A emissão de nota também precisa saber de cada pedido pago. Crie a fila nota-fiscal e o tópico pedido-pago, assine as filas estoque e nota-fiscal no tópico e publique uma mensagem com o corpo {\"pedido\": 1002}. Ela tem que chegar nas duas filas."
+        tips:
+          - title: "Tópico"
+            content: "Fila entrega cada mensagem a um consumidor só. Tópico do SNS copia a mensagem para todos os assinantes, e o site publica uma vez sem saber quem ouve."
+          - title: "Assinar"
+            content: "aws sns subscribe pede --topic-arn, --protocol sqs e --notification-endpoint com o ARN da fila. O ARN tem a forma arn:aws:sqs:us-east-1:123456789012:NOME."
+          - title: "Publicar"
+            content: "aws sns publish --topic-arn ARN --message TEXTO. O ARN do tópico aparece na saída do create-topic."
+        command: |-
+          aws sqs create-queue --queue-name nota-fiscal
+          aws sns create-topic --name pedido-pago
+          aws sns subscribe --topic-arn arn:aws:sns:us-east-1:123456789012:pedido-pago --protocol sqs --notification-endpoint arn:aws:sqs:us-east-1:123456789012:estoque
+          aws sns subscribe --topic-arn arn:aws:sns:us-east-1:123456789012:pedido-pago --protocol sqs --notification-endpoint arn:aws:sqs:us-east-1:123456789012:nota-fiscal
+          aws sns publish --topic-arn arn:aws:sns:us-east-1:123456789012:pedido-pago --message '{"pedido": 1002}'
+          aws sqs receive-message --queue-url http://localhost:4566/123456789012/nota-fiscal --visibility-timeout 0 --query 'Messages[0].Body' --output text
+        success: "Uma publicação, duas entregas. Para avisar um terceiro sistema, basta mais uma assinatura, sem tocar no site. Repare que o SNS embrulha o seu texto em um envelope, no campo Message."
+        validation:
+          - command: "aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:123456789012:pedido-pago --query \"join(' ', sort(Subscriptions[?Protocol=='sqs'].Endpoint))\" --output text 2>/dev/null | sed 's/arn:aws:sqs:us-east-1:123456789012://g'"
+            expectedOutput: "estoque nota-fiscal"
+            errorMessage: "O tópico pedido-pago precisa ter as filas estoque e nota-fiscal como assinantes"
+          - command: "for f in estoque nota-fiscal; do aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/$f --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | awk '{print ($1+$2>=1)?\"ok\":\"falta\"}'; done | xargs"
+            expectedOutput: "ok ok"
+            errorMessage: "Publique no tópico: a mensagem ainda não chegou nas duas filas (estoque e nota-fiscal: {output})"
+      - name: "A mensagem que trava a fila"
+        description: "O site publicou um evento com defeito. Publique no tópico a mensagem {\"cliente\": \"ana\"}, sem número de pedido, e rode o consumidor emissor-de-nota algumas vezes para ver o que acontece. Depois crie a fila nota-fiscal-dlq e faça a nota-fiscal mandar para ela a mensagem recebida 3 vezes sem sucesso."
+        tips:
+          - title: "O que está acontecendo"
+            content: "O consumidor recebe, falha e não apaga. A mensagem volta para a fila e é entregue de novo, para sempre. Leia o script com cat /usr/local/bin/emissor-de-nota."
+          - title: "Fila de mensagens mortas"
+            content: "É uma fila comum que recebe o que estourou o limite de tentativas. Quem aponta para ela é a fila de origem, no atributo RedrivePolicy."
+          - title: "O atributo"
+            content: "RedrivePolicy é um JSON com deadLetterTargetArn e maxReceiveCount. Para não brigar com as aspas, grave os atributos em um arquivo e use aws sqs set-queue-attributes --attributes file://ARQUIVO."
+        command: |-
+          aws sns publish --topic-arn arn:aws:sns:us-east-1:123456789012:pedido-pago --message '{"cliente": "ana"}'
+          emissor-de-nota; emissor-de-nota
+          aws sqs create-queue --queue-name nota-fiscal-dlq
+          cat > ~/redrive.json <<'EOF'
+          {"RedrivePolicy": "{\"deadLetterTargetArn\":\"arn:aws:sqs:us-east-1:123456789012:nota-fiscal-dlq\",\"maxReceiveCount\":\"3\"}"}
+          EOF
+          aws sqs set-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attributes file://$HOME/redrive.json
+          aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attribute-names RedrivePolicy
+        success: "A fila nota-fiscal agora tem um limite: na quarta entrega da mesma mensagem, o SQS desiste e a move para a nota-fiscal-dlq."
+        validation:
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attribute-names RedrivePolicy --query Attributes.RedrivePolicy --output text 2>/dev/null | jq -r '.deadLetterTargetArn' 2>/dev/null"
+            expectedOutput: "arn:aws:sqs:us-east-1:123456789012:nota-fiscal-dlq"
+            errorMessage: "A fila nota-fiscal ainda não aponta para a nota-fiscal-dlq como fila de mensagens mortas"
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attribute-names RedrivePolicy --query Attributes.RedrivePolicy --output text 2>/dev/null | jq -r '.maxReceiveCount | tostring' 2>/dev/null"
+            expectedOutput: "3"
+            errorMessage: "O limite de tentativas (maxReceiveCount) precisa ser 3, e está em {output}"
+          - command: "aws sqs get-queue-url --queue-name nota-fiscal-dlq --query QueueUrl --output text 2>/dev/null | grep -c nota-fiscal-dlq"
+            expectedOutput: "1"
+            errorMessage: "A fila nota-fiscal-dlq ainda não existe"
+      - name: "Destrave a emissão de notas"
+        description: "Faça o emissor-de-nota trabalhar até a fila nota-fiscal ficar vazia: os pedidos válidos viram nota, e a mensagem com defeito tem que terminar na nota-fiscal-dlq, onde alguém pode analisar depois."
+        challenge: true
+        tips:
+          - title: "Insista"
+            content: "Cada execução do emissor-de-nota é uma tentativa. Rode várias vezes e acompanhe a contagem de tentativas na mensagem de erro e as filas no mapa."
+          - title: "Em laço"
+            content: "for i in $(seq 8); do emissor-de-nota; done repete o consumidor oito vezes."
+        command: |-
+          for i in $(seq 8); do emissor-de-nota; done
+          aws sqs receive-message --queue-url http://localhost:4566/123456789012/nota-fiscal-dlq --visibility-timeout 0 --query 'Messages[0].Body' --output text | jq -r .Message
+        success: "A mensagem com defeito saiu do caminho e está guardada para análise, e os pedidos bons viraram nota. Em produção, um alarme na fila de mensagens mortas avisa o time."
+        validation:
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal-dlq --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | awk '{print ($1+$2>=1)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A mensagem com defeito ainda não chegou na nota-fiscal-dlq"
+          - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | tr '\\t' ' '"
+            expectedOutput: "0 0"
+            errorMessage: "A fila nota-fiscal ainda tem mensagens esperando o emissor-de-nota"

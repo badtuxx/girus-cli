@@ -1,0 +1,288 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aws-iam-menor-privilegio-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: aws-iam-menor-privilegio
+    title: "O robô que podia tudo"
+    description: "A auditoria apontou o usuário de deploy da Giropops: ele só publica o site, mas a política dele libera a conta inteira. Prove o risco, feche a política, organize o acesso do financeiro e ache uma chave que vazou."
+    category: aws
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [usuários, políticas, buckets]
+      shortcuts: ["aws iam list-users --query 'Users[].UserName' --output text", "aws iam get-user-policy --user-name robo-deploy --policy-name deploy", "aws iam list-access-keys --user-name robo-deploy --output table", "como robo-deploy aws sts get-caller-identity"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        curl -fs -X POST -H 'Content-Type: text/plain' -d inf http://localhost:4566/moto-api/reset-auth >/dev/null
+        rm -rf ~/site ~/prova.csv ~/*.json /var/lib/girus-iam /tmp/.girus-como
+        mkdir -p ~/site/paginas ~/site/scripts /var/lib/girus-iam
+
+        # como USUARIO COMANDO: roda o comando com a identidade do usuário e as permissões valendo
+        cat > /usr/local/bin/como <<'EOF'
+        #!/bin/bash
+        usuario=$1; shift
+        if [ -z "$usuario" ] || [ $# -eq 0 ]; then echo "uso: como USUARIO COMANDO"; exit 1; fi
+        cofre=/var/lib/girus-iam/$usuario
+        ativa() { aws iam list-access-keys --user-name "$usuario" --query "length(AccessKeyMetadata[?AccessKeyId=='$1'])" --output text 2>/dev/null; }
+        if [ ! -s "$cofre" ] || [ "$(ativa "$(cut -f1 "$cofre")")" != 1 ]; then
+          aws iam create-access-key --user-name "$usuario" --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text > "$cofre" || { rm -f "$cofre"; exit 1; }
+        fi
+        valer() { curl -s -X POST -H 'Content-Type: text/plain' -d "$1" http://localhost:4566/moto-api/reset-auth >/dev/null; }
+        soltar() { valer inf; rm -f /tmp/.girus-como; }
+        trap soltar EXIT
+        touch /tmp/.girus-como
+        valer 0
+        AWS_ACCESS_KEY_ID=$(cut -f1 "$cofre") AWS_SECRET_ACCESS_KEY=$(cut -f2 "$cofre") "$@"
+        EOF
+
+        # girus-pode USUARIO AÇÃO RECURSO [AÇÃO RECURSO...]: avalia as políticas do usuário, sem executar nada
+        cat > /usr/local/bin/girus-pode <<'EOF'
+        #!/usr/bin/env python3
+        import json, os, sys, time
+        import boto3
+        from moto.iam.access_control import IAMPolicy, PermissionResult
+
+        for _ in range(20):
+            if not os.path.exists("/tmp/.girus-como"):
+                break
+            time.sleep(0.2)
+        iam = boto3.client("iam")
+        usuario, pares = sys.argv[1], sys.argv[2:]
+
+        def gerenciadas(anexadas):
+            for p in anexadas:
+                versao = iam.get_policy(PolicyArn=p["PolicyArn"])["Policy"]["DefaultVersionId"]
+                yield iam.get_policy_version(PolicyArn=p["PolicyArn"], VersionId=versao)["PolicyVersion"]["Document"]
+
+        try:
+            docs = [iam.get_user_policy(UserName=usuario, PolicyName=n)["PolicyDocument"] for n in iam.list_user_policies(UserName=usuario)["PolicyNames"]]
+            docs += gerenciadas(iam.list_attached_user_policies(UserName=usuario)["AttachedPolicies"])
+            for g in iam.list_groups_for_user(UserName=usuario)["Groups"]:
+                nome = g["GroupName"]
+                docs += [iam.get_group_policy(GroupName=nome, PolicyName=n)["PolicyDocument"] for n in iam.list_group_policies(GroupName=nome)["PolicyNames"]]
+                docs += gerenciadas(iam.list_attached_group_policies(GroupName=nome)["AttachedPolicies"])
+        except Exception:
+            print("sem-usuario")
+            sys.exit(0)
+        politicas = [IAMPolicy(json.dumps(d)) for d in docs]
+        respostas = []
+        for acao, recurso in zip(pares[0::2], pares[1::2]):
+            vistos = [p.is_action_permitted(acao, recurso) for p in politicas]
+            pode = PermissionResult.PERMITTED in vistos and PermissionResult.DENIED not in vistos
+            respostas.append("sim" if pode else "nao")
+        print(" ".join(respostas))
+        EOF
+        chmod +x /usr/local/bin/como /usr/local/bin/girus-pode
+
+        aws s3 mb s3://giropops-site >/dev/null
+        aws s3 mb s3://giropops-financeiro >/dev/null
+        echo '<h1>Loja Giropops</h1>' > ~/site/paginas/index.html
+        echo '<h1>Promoções da semana</h1>' > ~/site/paginas/promocoes.html
+        aws s3 sync ~/site/paginas s3://giropops-site/ >/dev/null
+        printf 'nome,salario\nana,9800\nbeto,7200\ncarla,11500\n' | aws s3 cp - s3://giropops-financeiro/folha.csv >/dev/null
+
+        aws iam create-user --user-name robo-deploy >/dev/null
+        aws iam put-user-policy --user-name robo-deploy --policy-name deploy --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}'
+        aws iam create-access-key --user-name robo-deploy --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text > /var/lib/girus-iam/vazada
+        aws iam create-access-key --user-name robo-deploy --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text > /var/lib/girus-iam/robo-deploy
+        cat > ~/site/scripts/publicar.sh <<EOF
+        #!/bin/bash
+        # Publica as páginas no bucket do site
+        export AWS_ACCESS_KEY_ID=$(cut -f1 /var/lib/girus-iam/vazada)
+        export AWS_SECRET_ACCESS_KEY=$(cut -f2 /var/lib/girus-iam/vazada)
+        aws s3 sync ~/site/paginas s3://giropops-site/
+        EOF
+        printf '#!/bin/bash\n# Confere se as páginas estão no ar\naws s3 ls s3://giropops-site --recursive\n' > ~/site/scripts/conferir.sh
+        echo 'Site da loja. Para publicar: scripts/publicar.sh' > ~/site/LEIAME.txt
+      watch: |
+        for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e /tmp/.girus-como ] && sleep 0.3; done
+        python3 - <<'EOF'
+        import boto3
+        iam, s3 = boto3.client("iam"), boto3.client("s3")
+
+        def lista(v):
+            return v if isinstance(v, list) else [v]
+
+        def ampla(doc):
+            for s in lista(doc.get("Statement", [])):
+                acoes, recursos = lista(s.get("Action", [])), lista(s.get("Resource", []))
+                if s.get("Effect") == "Allow" and "*" in recursos and any(a == "*" or a.endswith(":*") for a in acoes):
+                    return True
+            return False
+
+        def documento(arn):
+            versao = iam.get_policy(PolicyArn=arn)["Policy"]["DefaultVersionId"]
+            return iam.get_policy_version(PolicyArn=arn, VersionId=versao)["PolicyVersion"]["Document"]
+
+        for u in iam.list_users()["Users"]:
+            nome = u["UserName"]
+            diretas = iam.list_user_policies(UserName=nome)["PolicyNames"]
+            anexadas = iam.list_attached_user_policies(UserName=nome)["AttachedPolicies"]
+            grupos = [g["GroupName"] for g in iam.list_groups_for_user(UserName=nome)["Groups"]]
+            perigo = any(ampla(iam.get_user_policy(UserName=nome, PolicyName=p)["PolicyDocument"]) for p in diretas)
+            perigo = perigo or any(ampla(documento(p["PolicyArn"])) for p in anexadas)
+            chaves = [k for k in iam.list_access_keys(UserName=nome)["AccessKeyMetadata"] if k["Status"] == "Active"]
+            partes = []
+            if perigo:
+                partes.append("pode tudo")
+            if diretas or anexadas:
+                partes.append("políticas: " + ", ".join(diretas + [p["PolicyName"] for p in anexadas]))
+            if grupos:
+                partes.append("grupos: " + ", ".join(grupos))
+            partes.append("chaves ativas: %d" % len(chaves))
+            estado = "bad" if perigo else ("ok" if diretas or anexadas or grupos else "wait")
+            print("usuários|%s|%s|%s" % (nome, estado, "; ".join(partes)))
+        for p in iam.list_policies(Scope="Local")["Policies"]:
+            em = iam.list_entities_for_policy(PolicyArn=p["Arn"])
+            donos = [g["GroupName"] for g in em["PolicyGroups"]] + [x["UserName"] for x in em["PolicyUsers"]]
+            print("políticas|%s|%s|%s" % (p["PolicyName"], "ok" if donos else "wait", "anexada a " + ", ".join(donos) if donos else "sem ninguém"))
+        for g in iam.list_groups()["Groups"]:
+            membros = [x["UserName"] for x in iam.get_group(GroupName=g["GroupName"])["Users"]]
+            print("políticas|grupo %s|%s|%s" % (g["GroupName"], "ok" if membros else "wait", "membros: " + ", ".join(membros) if membros else "vazio"))
+        for b in s3.list_buckets()["Buckets"]:
+            n = s3.list_objects_v2(Bucket=b["Name"]).get("KeyCount", 0)
+            print("buckets|%s|ok|objetos: %d" % (b["Name"], n))
+        EOF
+    tasks:
+      - name: "Prove o risco"
+        description: "O robo-deploy só deveria publicar o site. Mostre que hoje ele vai bem além: com a identidade dele, baixe s3://giropops-financeiro/folha.csv para ~/prova.csv. Neste lab, como USUARIO COMANDO roda um comando com as credenciais e as permissões de um usuário."
+        tips:
+          - title: "Olhe a política"
+            content: "aws iam get-user-policy --user-name robo-deploy --policy-name deploy mostra o que o robô pode. Repare em Action e em Resource."
+          - title: "Agir como o robô"
+            content: "Coloque como robo-deploy na frente de um comando comum da AWS CLI, como aws s3 cp ORIGEM DESTINO. Para listar um bucket desse jeito, use aws s3 ls s3://BUCKET --recursive."
+        command: |-
+          aws iam get-user-policy --user-name robo-deploy --policy-name deploy --query PolicyDocument
+          como robo-deploy aws s3 cp s3://giropops-financeiro/folha.csv ~/prova.csv
+          cat ~/prova.csv
+        success: "A folha de pagamento saiu com a credencial de um robô de deploy. Action e Resource com asterisco significam a conta inteira, e quem roubar essa chave leva tudo."
+        validation:
+          - command: "head -1 ~/prova.csv 2>/dev/null"
+            expectedOutput: "nome,salario"
+            errorMessage: "Ainda não há uma cópia da folha de pagamento em ~/prova.csv"
+      - name: "Feche a política do robô"
+        description: "Troque a política do robo-deploy pelo mínimo que o trabalho pede: listar o bucket giropops-site e enviar, baixar e apagar objetos dele. Nada no bucket financeiro, nada no IAM, e ele também não pode apagar o bucket."
+        tips:
+          - title: "Menor privilégio"
+            content: "Comece do zero e libere só o que a tarefa usa. Para o S3, as ações são s3:ListBucket, s3:PutObject, s3:GetObject e s3:DeleteObject."
+          - title: "Bucket e objeto são recursos diferentes"
+            content: "s3:ListBucket vale para o bucket: arn:aws:s3:::giropops-site. As ações de objeto valem para o que está dentro: arn:aws:s3:::giropops-site/*. Por isso a política precisa de dois blocos em Statement."
+          - title: "Gravar e testar"
+            content: "Escreva o JSON em um arquivo e grave por cima com aws iam put-user-policy e --policy-document file://ARQUIVO. Depois repita o teste da tarefa anterior: agora ele tem que falhar com erro 403, acesso negado."
+        command: |-
+          cat > ~/deploy.json <<'EOF'
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::giropops-site"},
+              {"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::giropops-site/*"}
+            ]
+          }
+          EOF
+          aws iam put-user-policy --user-name robo-deploy --policy-name deploy --policy-document file://$HOME/deploy.json
+          como robo-deploy aws s3 cp ~/site/paginas/index.html s3://giropops-site/index.html
+          como robo-deploy aws s3 cp s3://giropops-financeiro/folha.csv /tmp/folha.csv
+        success: "O deploy continua funcionando e a folha responde 403, acesso negado. Se a chave do robô vazar, o estrago fica do tamanho do site."
+        validation:
+          - command: "girus-pode robo-deploy s3:ListBucket arn:aws:s3:::giropops-site s3:PutObject arn:aws:s3:::giropops-site/index.html s3:GetObject arn:aws:s3:::giropops-site/index.html s3:DeleteObject arn:aws:s3:::giropops-site/index.html"
+            expectedOutput: "sim sim sim sim"
+            errorMessage: "O robô precisa listar o bucket giropops-site e enviar, baixar e apagar objetos dele. Resultado na mesma ordem: {output}"
+          - command: "girus-pode robo-deploy s3:GetObject arn:aws:s3:::giropops-financeiro/folha.csv s3:ListBucket arn:aws:s3:::giropops-financeiro s3:PutObject arn:aws:s3:::giropops-financeiro/x"
+            expectedOutput: "nao nao nao"
+            errorMessage: "O robô ainda alcança o bucket giropops-financeiro"
+          - command: "girus-pode robo-deploy iam:CreateUser '*' iam:PutUserPolicy arn:aws:iam::123456789012:user/robo-deploy s3:DeleteBucket arn:aws:s3:::giropops-site s3:ListAllMyBuckets '*'"
+            expectedOutput: "nao nao nao nao"
+            errorMessage: "A política ainda libera mais do que o deploy usa: IAM, apagar o bucket ou listar todos os buckets"
+      - name: "Dê leitura ao financeiro"
+        description: "A analista Ana precisa consultar a folha. Crie a usuária ana e a política gerenciada financeiro-leitura, que permite listar o bucket giropops-financeiro e baixar os objetos dele, e anexe a política à usuária."
+        tips:
+          - title: "Política gerenciada"
+            content: "A política do robô é embutida: mora dentro do usuário. Uma política gerenciada existe sozinha, tem ARN próprio e pode ser anexada a várias pessoas. Crie com aws iam create-policy."
+          - title: "Anexar"
+            content: "aws iam attach-user-policy liga a política ao usuário pelo ARN, que tem a forma arn:aws:iam::123456789012:policy/NOME e aparece na saída do create-policy."
+        command: |-
+          aws iam create-user --user-name ana --query User.Arn
+          cat > ~/leitura.json <<'EOF'
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::giropops-financeiro"},
+              {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::giropops-financeiro/*"}
+            ]
+          }
+          EOF
+          aws iam create-policy --policy-name financeiro-leitura --policy-document file://$HOME/leitura.json --query Policy.Arn
+          aws iam attach-user-policy --user-name ana --policy-arn arn:aws:iam::123456789012:policy/financeiro-leitura
+          como ana aws s3 cp s3://giropops-financeiro/folha.csv -
+        success: "A Ana lê a folha e não consegue alterar nem apagar. A política ficou separada da pessoa, pronta para ser reaproveitada."
+        validation:
+          - command: "aws iam list-policies --scope Local --query \"length(Policies[?PolicyName=='financeiro-leitura'])\" --output text 2>/dev/null"
+            expectedOutput: "1"
+            errorMessage: "Ainda não existe a política gerenciada financeiro-leitura"
+          - command: "girus-pode ana s3:ListBucket arn:aws:s3:::giropops-financeiro s3:GetObject arn:aws:s3:::giropops-financeiro/folha.csv"
+            expectedOutput: "sim sim"
+            errorMessage: "A usuária ana ainda não consegue listar o bucket giropops-financeiro e baixar a folha ({output})"
+          - command: "girus-pode ana s3:PutObject arn:aws:s3:::giropops-financeiro/folha.csv s3:DeleteObject arn:aws:s3:::giropops-financeiro/folha.csv s3:GetObject arn:aws:s3:::giropops-site/index.html iam:ListUsers '*'"
+            expectedOutput: "nao nao nao nao"
+            errorMessage: "A ana só deveria ler o bucket financeiro, e hoje pode mais do que isso"
+      - name: "Troque pessoa por grupo"
+        description: "O Beto entrou no financeiro, e outros virão. Crie o grupo financeiro, anexe a política financeiro-leitura ao grupo, crie o usuário beto e coloque ana e beto no grupo. A ana não deve mais ter política anexada direto nela."
+        tips:
+          - title: "Por que grupo"
+            content: "Permissão por pessoa vira bagunça: cada entrada e saída exige lembrar o que anexar e o que tirar. No grupo, entrar no time é entrar no grupo."
+          - title: "Os comandos"
+            content: "create-group, attach-group-policy e add-user-to-group. Para tirar a política da ana, detach-user-policy."
+        command: |-
+          aws iam create-group --group-name financeiro --query Group.Arn
+          aws iam attach-group-policy --group-name financeiro --policy-arn arn:aws:iam::123456789012:policy/financeiro-leitura
+          aws iam create-user --user-name beto --query User.Arn
+          aws iam add-user-to-group --group-name financeiro --user-name ana
+          aws iam add-user-to-group --group-name financeiro --user-name beto
+          aws iam detach-user-policy --user-name ana --policy-arn arn:aws:iam::123456789012:policy/financeiro-leitura
+          como beto aws s3 cp s3://giropops-financeiro/folha.csv -
+        success: "O Beto lê a folha sem ninguém ter anexado nada a ele. Quando alguém sair do time, basta tirar do grupo."
+        validation:
+          - command: "aws iam get-group --group-name financeiro --query \"join(',', sort(Users[].UserName))\" --output text 2>/dev/null"
+            expectedOutput: "ana,beto"
+            errorMessage: "O grupo financeiro precisa ter ana e beto como membros"
+          - command: "aws iam list-attached-user-policies --user-name ana --query 'length(AttachedPolicies)' --output text 2>/dev/null"
+            expectedOutput: "0"
+            errorMessage: "A ana ainda tem política anexada direto nela"
+          - command: "echo $(girus-pode ana s3:GetObject arn:aws:s3:::giropops-financeiro/folha.csv s3:PutObject arn:aws:s3:::giropops-financeiro/x) $(girus-pode beto s3:GetObject arn:aws:s3:::giropops-financeiro/folha.csv s3:PutObject arn:aws:s3:::giropops-financeiro/x)"
+            expectedOutput: "sim nao sim nao"
+            errorMessage: "Pelo grupo, ana e beto precisam ler a folha, e só ler. Resultado de ana e depois de beto: {output}"
+      - name: "Ache a chave que vazou"
+        description: "O alerta de segurança diz que uma chave de acesso do robo-deploy está escrita em um arquivo de ~/site, que vai para o repositório. Encontre a chave, apague ou desative essa chave no IAM e tire-a do arquivo. A outra chave do robô, usada pelo pipeline, tem que continuar ativa."
+        challenge: true
+        tips:
+          - title: "Como procurar"
+            content: "Toda chave de acesso de usuário começa com AKIA. Um grep recursivo em ~/site acha o arquivo."
+          - title: "Qual das duas"
+            content: "aws iam list-access-keys --user-name robo-deploy mostra as chaves do robô. Compare os identificadores com o que você achou no arquivo."
+          - title: "Invalidar"
+            content: "delete-access-key apaga a chave e update-access-key com --status Inactive desativa. Os dois pedem --access-key-id."
+        command: |-
+          grep -rn AKIA ~/site
+          aws iam list-access-keys --user-name robo-deploy --query 'AccessKeyMetadata[].[AccessKeyId,Status]' --output text
+          aws iam delete-access-key --user-name robo-deploy --access-key-id "$(grep -rhoE 'AKIA[A-Z0-9]{16}' ~/site | head -1)"
+          sed -i '/AWS_ACCESS_KEY_ID\|AWS_SECRET_ACCESS_KEY/d' ~/site/scripts/publicar.sh
+          aws iam list-access-keys --user-name robo-deploy --query 'AccessKeyMetadata[].[AccessKeyId,Status]' --output text
+        success: "Chave em arquivo acaba no repositório, e repositório vaza. A ordem importa: primeiro invalidar a chave, depois limpar o arquivo, porque o histórico do repositório guarda o que já foi escrito."
+        validation:
+          - command: "aws iam list-access-keys --user-name robo-deploy --query \"length(AccessKeyMetadata[?AccessKeyId=='$(cut -f1 /var/lib/girus-iam/vazada)' && Status=='Active'])\" --output text 2>/dev/null"
+            expectedOutput: "0"
+            errorMessage: "A chave que está no arquivo continua ativa no IAM"
+          - command: "grep -rE 'AKIA[A-Z0-9]{16}' ~/site 2>/dev/null | wc -l | tr -d ' '"
+            expectedOutput: "0"
+            errorMessage: "Ainda há uma chave de acesso escrita em um arquivo de ~/site"
+          - command: "aws iam list-access-keys --user-name robo-deploy --query \"length(AccessKeyMetadata[?Status=='Active'])\" --output text 2>/dev/null | awk '{print ($1>=1)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O robô ficou sem chave ativa, e o pipeline parou. Crie uma chave nova para ele"

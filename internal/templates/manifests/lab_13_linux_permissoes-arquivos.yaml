@@ -8,111 +8,200 @@ metadata:
 data:
   lab.yaml: |
     name: linux-permissoes-arquivos
-    title: "Permissões de Arquivos no Linux"
-    description: "Aprenda a visualizar e modificar permissões de arquivos e diretórios no Linux"
-    duration: 15m
-    image: "linuxtips/girus-devops:0.1"
+    title: "Permissão negada, e com razão?"
+    description: "Um script que não roda, uma senha que todos leem e um arquivo que ninguém abre. Leia as permissões do Linux, corrija cada caso e feche as brechas do servidor."
+    category: linux
+    level: iniciante
+    duration: 30m
+    image: "linuxtips/girus-linux-lab:1.0"
     youtubeVideo: "https://www.youtube.com/watch?v=tT69ipXOzfc"
+    live:
+      groups: [arquivos, diretórios, acessos]
+      shortcuts: ["ls -lR /srv/loja", "id marina; id rafael", "ls -ld /srv/loja/*", "runuser -u rafael -- cat /srv/loja/dados/catalogo.csv"]
+      setup: |
+        set -e
+        for u in marina rafael visitante auditoria; do userdel -rf $u 2>/dev/null || true; done
+        groupdel loja 2>/dev/null || true
+        rm -rf /srv/loja
+        groupadd loja
+        useradd -m -s /bin/bash -G loja marina
+        useradd -m -s /bin/bash -G loja rafael
+        useradd -m -s /bin/bash visitante
+        useradd -m -s /bin/bash auditoria
+        mkdir -p /srv/loja/config /srv/loja/dados /srv/loja/equipe /srv/loja/site/imagens
+        cd /srv/loja
+        printf '#!/bin/bash\necho "Loja publicada por $(whoami)"\n' > publicar.sh
+        echo 'BANCO_SENHA=troque-esta-senha' > config/banco.env
+        printf 'produto;preco\ncamiseta;80\ncaneca;45\n' > dados/catalogo.csv
+        echo '<h1>Loja Giropops</h1>' > site/index.html
+        echo 'body { color: black }' > site/estilo.css
+        echo 'logo' > site/imagens/logo.txt
+        cp /usr/bin/true site/imagens/.ferramenta
+        chown root:root . config site
+        chown marina:loja publicar.sh dados dados/catalogo.csv
+        chown marina:marina equipe
+        chmod 755 . config site site/imagens equipe
+        chmod 644 publicar.sh site/index.html
+        chmod 666 config/banco.env site/estilo.css
+        chmod 777 site/imagens
+        chmod 646 site/imagens/logo.txt
+        chmod 740 dados
+        chmod 640 dados/catalogo.csv
+        chmod 4755 site/imagens/.ferramenta
+      watch: |
+        cd /srv/loja || exit 0
+        for f in publicar.sh config/banco.env dados/catalogo.csv site/index.html site/estilo.css site/imagens/logo.txt; do
+          m=$(stat -c '%A %U:%G' $f) || continue
+          case $m in ????????w*) e=bad;; *) e=ok;; esac
+          echo "arquivos|${f##*/}|$e|$m"
+        done
+        for d in config dados equipe site site/imagens; do
+          m=$(stat -c '%A %U:%G' $d) || continue
+          case $m in ????????w*) e=bad;; *) e=ok;; esac
+          echo "diretórios|$d|$e|$m"
+        done
+        ver() {
+          if setpriv --reuid="$1" --regid="$1" --init-groups test "$2" "$3"; then a=sim; else a=não; fi
+          if [ "$a" = "$5" ]; then e=ok; else e=$6; fi
+          echo "acessos|$4|$e|agora: $a"
+        }
+        ver marina -x publicar.sh "marina executa publicar.sh" sim bad
+        ver visitante -r config/banco.env "visitante lê banco.env" não bad
+        ver rafael -r dados/catalogo.csv "rafael lê catalogo.csv" sim bad
+        ver rafael -w equipe "rafael grava em equipe" sim bad
+        ver auditoria -r config/banco.env "auditoria lê banco.env" sim wait
     tasks:
-      - name: "Entendendo Permissões Básicas"
-        description: "Aprenda a visualizar e interpretar permissões de arquivos e diretórios"
-        steps:
-          - "Crie um diretório para o exercício:"
-          - "`mkdir ~/permissoes`"
-          - "Entre no diretório:"
-          - "`cd ~/permissoes`"
-          - "Crie arquivos de teste:"
-          - "`touch arquivo1.txt arquivo2.txt`"
-          - "Visualize as permissões atuais:"
-          - "`ls -la`"
-          - "Observe o formato das permissões - **[tipo][dono][grupo][outros]**"
-          - "Exemplo - **-rw-r--r--** significa arquivo comum, dono pode ler e escrever, grupo e outros só podem ler"
-          - "Crie um script simples:"
-          - "`echo '#!/bin/bash' > script.sh`"
-          - "`echo 'echo \"Hello, World!\"' >> script.sh`"
-          - "Tente executar o script:"
-          - "`./script.sh`"
-          - "Você verá uma mensagem de permissão negada"
+      - name: "Faça o script rodar"
+        description: "marina não consegue rodar /srv/loja/publicar.sh. Ajuste para que quem é dono possa tudo, o grupo possa ler e executar, e os outros não possam nada."
         tips:
-          - type: "info"
-            title: "Formato das permissões"
-            content: "As permissões são representadas por 10 caracteres - o primeiro indica o tipo (**-** para arquivo, **d** para diretório), seguido por três grupos de **rwx** (read, write, execute) para dono, grupo e outros."
-          - type: "tip"
-            title: "Significado dos modos"
-            content: "**r** (4) - permissão de leitura, **w** (2) - permissão de escrita, **x** (1) - permissão de execução. Os valores numéricos são somados para definir as permissões em octal."
+          - title: "Leia da esquerda para a direita"
+            content: "Em -rw-r--r--, depois do tipo vêm três blocos: dono, grupo e outros. Cada um tem leitura (r), escrita (w) e execução (x)."
+          - title: "Some os números"
+            content: "r vale 4, w vale 2 e x vale 1. Cada dígito do chmod é a soma de um bloco: rw- é 6 e r-x é 5."
+          - title: "Teste como a pessoa certa"
+            content: "Aqui você é root, que passa por cima de quase todas as permissões. Use runuser -u marina -- COMANDO para testar como marina."
+        command: |-
+          ls -l /srv/loja/publicar.sh
+          chmod 750 /srv/loja/publicar.sh
+          runuser -u marina -- /srv/loja/publicar.sh
+        success: "Sem o x, um script é só um texto. Com 750, a equipe roda e o resto do servidor nem lê."
         validation:
-          - command: "test -f ~/permissoes/script.sh && echo 'ok'"
-            expectedOutput: "ok"
-            errorMessage: "O arquivo script.sh não foi criado corretamente"
-      
-      - name: "Modificando Permissões"
-        description: "Aprenda a modificar permissões de arquivos usando chmod"
-        steps:
-          - "Adicione permissão de execução ao script criado anteriormente:"
-          - "`chmod +x script.sh`"
-          - "Verifique as novas permissões:"
-          - "`ls -la script.sh`"
-          - "Agora execute o script:"
-          - "`./script.sh`"
-          - "Defina permissões usando notação octal:"
-          - "`chmod 644 arquivo1.txt`"
-          - "`chmod 640 arquivo2.txt`"
-          - "Verifique as permissões após a mudança:"
-          - "`ls -la arquivo*.txt`"
-          - "Use chmod recursivo para modificar permissões em lote:"
-          - "`mkdir -p subdir/subsubdir`"
-          - "`touch subdir/file1 subdir/subsubdir/file2`"
-          - "`chmod -R 750 subdir`"
-          - "Verifique as permissões recursivas:"
-          - "`ls -la subdir`"
-          - "`ls -la subdir/subsubdir`"
+          - command: "stat -c %a /srv/loja/publicar.sh"
+            expectedOutput: "750"
+            errorMessage: "A permissão de publicar.sh é {output} e ainda não é a pedida"
+          - command: "stat -c %U:%G /srv/loja/publicar.sh"
+            expectedOutput: "marina:loja"
+            errorMessage: "publicar.sh deve continuar com dono marina e grupo loja. Agora: {output}"
+      - name: "Esconda a senha do banco"
+        description: "Qualquer pessoa lê e até altera /srv/loja/config/banco.env. Passe o arquivo para marina e para o grupo loja. Só marina pode ler e escrever, o grupo apenas lê, e os outros não acessam."
         tips:
-          - type: "info"
-            title: "Notação simbólica vs octal"
-            content: "Você pode usar notação simbólica (chmod u+x) ou octal (chmod 755). Em octal, cada dígito representa as permissões para dono, grupo e outros, respectivamente."
-          - type: "warning"
-            title: "Permissões e segurança"
-            content: "Permissões muito abertas (ex: 777) representam riscos de segurança. Use sempre as permissões mínimas necessárias."
+          - title: "Dono e grupo"
+            content: "chown DONO:GRUPO ARQUIVO troca os dois de uma vez."
+          - title: "Conte os três blocos"
+            content: "Dono com leitura e escrita, grupo só com leitura, outros sem nada. Some os valores de cada bloco."
+        command: |-
+          chown marina:loja /srv/loja/config/banco.env
+          chmod 640 /srv/loja/config/banco.env
+          ls -l /srv/loja/config/banco.env
+        success: "A senha agora só é visível para quem precisa. Em um caso real, troque também a senha: ela já foi exposta."
         validation:
-          - command: "test -x ~/permissoes/script.sh && echo 'ok'"
-            expectedOutput: "ok"
-            errorMessage: "O script não tem permissão de execução"
-          - command: "stat -c %a ~/permissoes/arquivo1.txt"
-            expectedOutput: "644"
-            errorMessage: "O arquivo1.txt não tem as permissões corretas (644)"
-      
-      - name: "Propriedade de Arquivos e umask"
-        description: "Aprenda a alterar o proprietário dos arquivos e configurar o umask"
-        steps:
-          - "Veja o proprietário atual dos arquivos:"
-          - "`ls -la`"
-          - "Verifique o umask atual:"
-          - "`umask`"
-          - "Crie um novo arquivo com o umask padrão:"
-          - "`touch arquivo_umask_padrao.txt`"
-          - "`ls -la arquivo_umask_padrao.txt`"
-          - "Mude temporariamente o umask para 027:"
-          - "`umask 027`"
-          - "Crie outro arquivo com o novo umask:"
-          - "`touch arquivo_umask_027.txt`"
-          - "`ls -la arquivo_umask_027.txt`"
-          - "Volte ao umask padrão (geralmente 022):"
-          - "`umask 022`"
-          - "Se você tiver permissão de sudo, altere o proprietário de um arquivo:"
-          - "`sudo chown root:root arquivo1.txt`"
-          - "Verifique a mudança de proprietário:"
-          - "`ls -la arquivo1.txt`"
-        tips:
-          - type: "info"
-            title: "Umask explicado"
-            content: "O umask define quais permissões são removidas por padrão ao criar novos arquivos e diretórios. Um umask de 022 remove escrita para grupo e outros, resultando em 644 para arquivos e 755 para diretórios."
-          - type: "tip"
-            title: "Permissão padrão"
-            content: "A permissão padrão para diretórios é 777 e para arquivos é 666. O valor do umask é subtraído dessas permissões padrão."
-        validation:
-          - command: "umask"
-            expectedOutput: "0022"
-            errorMessage: "O umask não foi revertido para o valor padrão"
-          - command: "stat -c %a ~/permissoes/arquivo_umask_027.txt 2>/dev/null || echo 'ausente'"
+          - command: "stat -c %U:%G /srv/loja/config/banco.env"
+            expectedOutput: "marina:loja"
+            errorMessage: "O dono e o grupo de banco.env são {output}. O certo é marina:loja"
+          - command: "stat -c %a /srv/loja/config/banco.env"
             expectedOutput: "640"
-            errorMessage: "O arquivo com umask 027 não tem as permissões esperadas ou não foi criado"
+            errorMessage: "A permissão de banco.env é {output} e ainda não é a pedida"
+      - name: "O arquivo que ninguém abre"
+        description: "rafael está no grupo loja, e /srv/loja/dados/catalogo.csv permite leitura ao grupo. Mesmo assim, recebe Permission denied. Descubra o que barra e corrija, sem liberar a leitura para quem é de fora do grupo."
+        tips:
+          - title: "O caminho inteiro conta"
+            content: "Para abrir um arquivo é preciso passar por todos os diretórios até ele. namei -l CAMINHO mostra a permissão de cada um."
+          - title: "O x de um diretório"
+            content: "Em diretório, r permite listar os nomes e x permite entrar. Com r e sem x, você vê o nome, mas não abre nada."
+          - title: "Mudar um bloco só"
+            content: "chmod g+x acrescenta a execução só para o grupo e não mexe no resto."
+        command: |-
+          namei -l /srv/loja/dados/catalogo.csv
+          chmod g+x /srv/loja/dados
+          runuser -u rafael -- cat /srv/loja/dados/catalogo.csv
+        success: "O problema estava no diretório, não no arquivo. Quando a permissão parece certa e não funciona, olhe o caminho inteiro."
+        validation:
+          - command: "runuser -u rafael -- cat /srv/loja/dados/catalogo.csv 2>/dev/null | grep -c camiseta"
+            expectedOutput: "1"
+            errorMessage: "rafael ainda não consegue ler o catálogo"
+          - command: "runuser -u visitante -- cat /srv/loja/dados/catalogo.csv 2>/dev/null | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Agora quem é de fora do grupo também lê o catálogo. Restrinja os outros"
+      - name: "Uma pasta para a equipe toda"
+        description: "O diretório /srv/loja/equipe deve pertencer ao grupo loja. Dono e grupo podem tudo nele, os outros nada, e todo arquivo novo criado ali deve ficar com o grupo loja automaticamente."
+        tips:
+          - title: "O problema"
+            content: "Um arquivo novo nasce com o grupo principal de quem criou. marina cria com o grupo marina, e o resto da equipe fica de fora."
+          - title: "O bit setgid"
+            content: "Em um diretório, o setgid faz os arquivos novos herdarem o grupo do diretório. É o g+s, ou o 2 na frente dos três números."
+        command: |-
+          chgrp loja /srv/loja/equipe
+          chmod 2770 /srv/loja/equipe
+          runuser -u marina -- touch /srv/loja/equipe/ideias.txt
+          ls -la /srv/loja/equipe
+        success: "O s no lugar do x do grupo é o setgid. Pastas compartilhadas funcionam sem ninguém precisar lembrar do chgrp."
+        validation:
+          - command: "stat -c %G /srv/loja/equipe"
+            expectedOutput: "loja"
+            errorMessage: "O grupo do diretório equipe é {output}. O certo é loja"
+          - command: "stat -c %a /srv/loja/equipe | grep -cE '^[0-9]?770$'"
+            expectedOutput: "1"
+            errorMessage: "Dono e grupo precisam ter tudo no diretório equipe, e os outros, nada"
+          - command: "test -g /srv/loja/equipe && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Os arquivos novos ainda não herdam o grupo do diretório"
+      - name: "Feche as brechas"
+        description: "Dentro de /srv/loja/site há arquivos e diretórios em que qualquer pessoa pode escrever, e um programa que roda com os poderes de root (SUID). Encontre todos e tire essas permissões, sem apagar nada. O site precisa continuar legível para todos."
+        tips:
+          - title: "Procurar por permissão"
+            content: "find DIRETÓRIO -perm -o+w lista tudo em que os outros podem escrever, e -perm -4000 lista o que tem SUID."
+          - title: "Tirar uma permissão"
+            content: "chmod o-w tira a escrita dos outros, e chmod u-s tira o SUID. O resto fica como está."
+          - title: "Em todos de uma vez"
+            content: "find ... -exec chmod o-w {} + aplica no que foi encontrado."
+        command: |-
+          find /srv/loja/site \( -perm -o+w -o -perm -4000 \) -ls
+          find /srv/loja/site -perm -o+w -exec chmod o-w {} +
+          find /srv/loja/site -perm -4000 -exec chmod u-s {} +
+        success: "O SUID estava em um arquivo oculto, lugar comum de porta dos fundos. Esse find vale como auditoria em qualquer servidor."
+        validation:
+          - command: "find /srv/loja/site -perm -o+w | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Itens em que qualquer pessoa ainda pode escrever: {output}"
+          - command: "find /srv/loja/site -perm -4000 | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Programas com SUID que ainda estão dentro do site: {output}"
+          - command: "cd /srv/loja/site; for f in index.html estilo.css imagens/logo.txt imagens/.ferramenta; do [ -e $f ] && runuser -u visitante -- test -r $f && echo x; done | wc -l"
+            expectedOutput: "4"
+            errorMessage: "Arquivos que continuam no lugar e legíveis para todos: {output} de 4"
+      - name: "Uma exceção sem abrir a porta"
+        description: "A conta auditoria precisa ler /srv/loja/config/banco.env por uma semana. Ela só pode ler, não pode entrar no grupo loja, e o arquivo continua de marina:loja e fechado para os outros."
+        challenge: true
+        tips:
+          - title: "Além de dono, grupo e outros"
+            content: "Uma ACL dá permissão a uma pessoa específica em um arquivo. getfacl mostra as regras, e setfacl altera."
+          - title: "A regra"
+            content: "setfacl -m u:NOME:PERMISSÃO ARQUIVO acrescenta uma regra para uma pessoa. Para desfazer, use -x u:NOME."
+        command: |-
+          setfacl -m u:auditoria:r /srv/loja/config/banco.env
+          getfacl /srv/loja/config/banco.env
+          runuser -u auditoria -- cat /srv/loja/config/banco.env
+        success: "O + no fim das permissões do ls -l avisa que há uma ACL. Na semana que vem, setfacl -x u:auditoria remove a exceção sem tocar no resto."
+        validation:
+          - command: "runuser -u auditoria -- cat /srv/loja/config/banco.env 2>/dev/null | grep -c BANCO_SENHA"
+            expectedOutput: "1"
+            errorMessage: "auditoria ainda não consegue ler banco.env"
+          - command: "runuser -u auditoria -- test -w /srv/loja/config/banco.env || echo ok"
+            expectedOutput: "ok"
+            errorMessage: "auditoria também pode escrever, e só devia ler"
+          - command: "id -nG auditoria | grep -cw loja"
+            expectedOutput: "0"
+            errorMessage: "auditoria não deve participar do grupo loja"
+          - command: "echo $(stat -c %U:%G /srv/loja/config/banco.env) $(runuser -u visitante -- test -r /srv/loja/config/banco.env || echo fechado)"
+            expectedOutput: "marina:loja fechado"
+            errorMessage: "O arquivo precisa continuar de marina:loja e fechado para os outros"

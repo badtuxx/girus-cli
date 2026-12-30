@@ -11,6 +11,8 @@ data:
     title: "Mantenha a loja no ar"
     description: "Opere uma loja de verdade no Kubernetes, vendo o cluster reagir a cada comando. Depois, entre de plantão: algo vai quebrar, o pager vai tocar e o resto é com você."
     duration: 30m
+    category: kubernetes
+    level: intermediario
     timerEnabled: false
     image: "linuxtips/girus-k8s-lab:1.0"
     live:

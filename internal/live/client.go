@@ -293,3 +293,89 @@ func Report(inc *Incident, marks []Mark) string {
 
 // NewSession cria uma sessão com um estado inicial, útil para desenhar sem conexão
 func NewSession(v View) *Session { return &Session{view: v} }
+
+// Done é um laboratório concluído, como o backend guarda
+type Done struct {
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	Category        string `json:"category"`
+	CompletedAt     string `json:"completedAt"`
+	DurationSeconds int64  `json:"durationSeconds"`
+	Tasks           int    `json:"tasks"`
+	Hints           int    `json:"hints"`
+}
+
+// Progress lista os laboratórios concluídos neste cluster
+func Progress(ctx context.Context) ([]Done, error) {
+	var out struct {
+		Labs []Done `json:"labs"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/progress", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Labs, nil
+}
+
+// ShowProfile faz a interface web mostrar quem está logado. Só dados públicos: o
+// token da MESA nunca vai para o cluster. Com profile nil, a interface esquece a conta.
+func ShowProfile(ctx context.Context, profile any) error {
+	method := http.MethodPut
+	if profile == nil {
+		method = http.MethodDelete
+	}
+	_, err := call(ctx, method, "/api/v1/profile", profile, nil)
+	return err
+}
+
+// LabInfo é um laboratório instalado
+type LabInfo struct {
+	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Category string `json:"category"`
+	Level    string `json:"level"`
+}
+
+// Labs lista os laboratórios instalados neste cluster
+func Labs(ctx context.Context) ([]LabInfo, error) {
+	var out struct {
+		Templates []LabInfo `json:"templates"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/templates", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Templates, nil
+}
+
+// TaskAttempt e Attempt descrevem uma passagem por um laboratório
+type TaskAttempt struct {
+	Name     string `json:"name"`
+	Seconds  int64  `json:"seconds"`
+	Hints    int    `json:"hints"`
+	Commands int    `json:"commands"`
+	Done     bool   `json:"done"`
+}
+
+type Attempt struct {
+	Name            string        `json:"name"`
+	Title           string        `json:"title"`
+	Category        string        `json:"category"`
+	EndedAt         string        `json:"endedAt"`
+	DurationSeconds int64         `json:"durationSeconds"`
+	Finished        bool          `json:"finished"`
+	Tasks           []TaskAttempt `json:"tasks"`
+	Commands        []struct {
+		Task int    `json:"task"`
+		Text string `json:"text"`
+	} `json:"commands"`
+}
+
+// Attempts lista as últimas passagens por laboratórios, com os comandos digitados
+func Attempts(ctx context.Context) ([]Attempt, error) {
+	var out struct {
+		Attempts []Attempt `json:"attempts"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/attempts", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Attempts, nil
+}
