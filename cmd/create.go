@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -369,22 +368,13 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 		// Aplicar o manifesto de deployment do Girus
 		fmt.Println("\n" + headerColor("Implantando o Girus no cluster..."))
 
-		// Verificar se existe o arquivo girus-kind-deploy.yaml
-		deployYamlPath := "girus-kind-deploy.yaml"
-		foundDeployFile := false
-
-		// Verificar em diferentes locais possíveis
-		possiblePaths := []string{
-			deployYamlPath,                      // No diretório atual
-			filepath.Join("..", deployYamlPath), // Um nível acima
-			filepath.Join(os.Getenv("HOME"), "REPOS", "strigus", deployYamlPath), // Caminho comum
-		}
-
-		for _, path := range possiblePaths {
-			if _, err := os.Stat(path); err == nil {
-				deployFile = path
-				foundDeployFile = true
-				break
+		// Só um arquivo pedido com --file substitui o manifesto que vem no binário.
+		// Um arquivo que por acaso esteja na pasta atual nunca é aplicado.
+		foundDeployFile := deployFile != ""
+		if foundDeployFile {
+			if _, err := os.Stat(deployFile); err != nil {
+				fmt.Fprintf(os.Stderr, "%s Arquivo de deployment não encontrado: %s\n", red("ERRO:"), deployFile)
+				os.Exit(1)
 			}
 		}
 
@@ -850,7 +840,13 @@ func createLabFromRepo(labID string, indexURL string, verboseMode bool) {
 	fmt.Printf(common.T("%s Baixando o template de '%s'...\n", "%s Descargando la plantilla de '%s'...\n"), cyan("INFO:"), magenta(labInfo.Title))
 
 	// Fazer o download do lab.yaml
-	tempFile, err := repo.DownloadLabYAML(labInfo.URL)
+	// Um laboratório roda comandos no cluster com privilégios: de fora do repositório
+	// oficial, só com o aluno ciente
+	if !repo.Official(labInfo.URL) && !confirmUnofficial(labInfo.URL) {
+		fmt.Println(common.T("Instalação cancelada.", "Instalación cancelada."))
+		os.Exit(1)
+	}
+	tempFile, err := repo.DownloadLabYAML(labInfo.URL, labInfo.Digest)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", red("ERRO:"), err)
 		os.Exit(1)
@@ -881,4 +877,21 @@ func init() {
 
 	// definir o nome do cluster como "girus" sempre
 	clusterName = "girus"
+}
+
+// confirmUnofficial pergunta antes de instalar um laboratório que não vem do
+// repositório oficial. Sem terminal, não há quem responda: a instalação é recusada.
+func confirmUnofficial(source string) bool {
+	yellow := color.New(color.FgYellow).SprintFunc()
+	fmt.Printf("\n%s %s\n", yellow(common.T("AVISO:", "AVISO:")), common.T("este laboratório não vem do repositório oficial do Girus.", "este laboratorio no viene del repositorio oficial de Girus."))
+	fmt.Printf("  %s\n", source)
+	fmt.Println(common.T("  Um laboratório roda comandos no seu cluster com privilégios de administrador.\n  Instale só se você confia na origem.", "  Un laboratorio ejecuta comandos en su clúster con privilegios de administrador.\n  Instale solo si confía en el origen."))
+	if !interactive() {
+		fmt.Println(common.T("  Para instalar, rode este comando em um terminal e confirme.", "  Para instalar, ejecute este comando en una terminal y confirme."))
+		return false
+	}
+	fmt.Print(common.T("  Instalar mesmo assim? [s/N] ", "  ¿Instalar de todos modos? [s/N] "))
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "s" || answer == "sim" || answer == "si" || answer == "sí" || answer == "y"
 }

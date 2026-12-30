@@ -46,7 +46,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 	fmt.Println("🔍 Verificando ambiente Girus...")
 
 	// Verificar se há um cluster Girus ativo
-	checkCmd := exec.Command("kubectl", "get", "namespace", "girus", "--no-headers", "--ignore-not-found")
+	checkCmd := kubectl("get", "namespace", "girus", "--no-headers", "--ignore-not-found")
 	checkOutput, err := checkCmd.Output()
 	if err != nil || !strings.Contains(string(checkOutput), "girus") {
 		fmt.Fprintf(os.Stderr, "❌ Nenhum cluster Girus ativo encontrado\n")
@@ -55,7 +55,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 	}
 
 	// Verificar o pod do backend (silenciosamente, só mostra mensagem em caso de erro)
-	backendCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
+	backendCmd := kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
 	backendOutput, err := backendCmd.Output()
 	if err != nil || string(backendOutput) != "Running" {
 		fmt.Fprintf(os.Stderr, "❌ O backend do Girus não está em execução\n")
@@ -70,14 +70,21 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 		os.Exit(1)
 	}
 
-	// Verificação simples se o arquivo parece ser um ConfigMap válido
+	// O arquivo pode ter vindo de terceiros: só um ConfigMap de laboratório, conferido
+	// e reescrito, chega ao cluster
 	fileContent := string(content)
-	if !strings.Contains(fileContent, "kind: ConfigMap") ||
-		!strings.Contains(fileContent, "app: girus-lab-template") {
-		fmt.Fprintf(os.Stderr, "❌ O arquivo não é um manifesto de laboratório válido\n")
-		fmt.Println("   O arquivo deve ser um ConfigMap com a label 'app: girus-lab-template'")
+	manifest, err := ParseManifest(content)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ O arquivo não é um laboratório válido: %v\n", err)
+		fmt.Println("   Um laboratório é um único ConfigMap, no namespace girus, com a label 'app: girus-lab-template'")
 		os.Exit(1)
 	}
+	applyFile, err := manifest.writeTemp()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ Erro ao preparar o laboratório: %v\n", err)
+		os.Exit(1)
+	}
+	defer os.Remove(applyFile)
 
 	// Verificar se está instalando o lab do Docker e se o Docker está disponível
 	if strings.Contains(fileContent, "docker-basics") {
@@ -139,11 +146,12 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 	// Aplicar o ConfigMap no cluster
 	if verboseMode {
 		// Executar normalmente mostrando o output
-		applyCmd := exec.Command("kubectl", "apply", "-f", labFile)
+		applyCmd := kubectl("apply", "-f", applyFile)
 		applyCmd.Stdout = os.Stdout
 		applyCmd.Stderr = os.Stderr
 		if err := applyCmd.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Erro ao aplicar o laboratório: %v\n", err)
+			os.Remove(applyFile)
 			os.Exit(1)
 		}
 	} else {
@@ -160,7 +168,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 		)
 
 		// Executar comando sem mostrar saída
-		applyCmd := exec.Command("kubectl", "apply", "-f", labFile)
+		applyCmd := kubectl("apply", "-f", applyFile)
 		var stderr bytes.Buffer
 		applyCmd.Stderr = &stderr
 
@@ -208,7 +216,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 	if verboseMode {
 		// Mostrar o output da reinicialização
 		fmt.Println("   (O backend do Girus carrega os templates apenas na inicialização)")
-		restartCmd := exec.Command("kubectl", "rollout", "restart", "deployment/girus-backend", "-n", "girus")
+		restartCmd := kubectl("rollout", "restart", "deployment/girus-backend", "-n", "girus")
 		restartCmd.Stdout = os.Stdout
 		restartCmd.Stderr = os.Stderr
 		if err := restartCmd.Run(); err != nil {
@@ -219,7 +227,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 
 		// Aguardar o reinício completar
 		fmt.Println("   Aguardando o reinício do backend completar...")
-		waitCmd := exec.Command("kubectl", "rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
+		waitCmd := kubectl("rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
 		// Redirecionar saída para não exibir detalhes do rollout
 		var waitOutput bytes.Buffer
 		waitCmd.Stdout = &waitOutput
@@ -260,7 +268,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 		)
 
 		// Reiniciar o deployment do backend
-		restartCmd := exec.Command("kubectl", "rollout", "restart", "deployment/girus-backend", "-n", "girus")
+		restartCmd := kubectl("rollout", "restart", "deployment/girus-backend", "-n", "girus")
 		var stderr bytes.Buffer
 		restartCmd.Stderr = &stderr
 
@@ -275,7 +283,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 			fmt.Println("   kubectl rollout restart deployment/girus-backend -n girus")
 		} else {
 			// Aguardar o reinício completar
-			waitCmd := exec.Command("kubectl", "rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
+			waitCmd := kubectl("rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
 
 			// Redirecionar saída para não exibir detalhes do rollout
 			var waitOutput bytes.Buffer

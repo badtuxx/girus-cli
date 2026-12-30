@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"gopkg.in/yaml.v3"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +33,8 @@ type LabEntry struct {
 	Duration    string   `yaml:"duration"`
 	Tags        []string `yaml:"tags"`
 	URL         string   `yaml:"url"`
+	// Digest é o sha256 do arquivo do laboratório. Quando existe, é conferido.
+	Digest string `yaml:"digest"`
 }
 
 // RepositoryManager gerencia os repositórios de laboratórios
@@ -205,42 +205,18 @@ func (rm *RepositoryManager) validateRepository(url string) error {
 
 // fetchAndParseIndex baixa e parseia o arquivo index.yaml de um repositório
 func fetchAndParseIndex(url string) (*Index, error) {
-	// Se a URL usa o protocolo file://
-	if strings.HasPrefix(url, "file://") {
-		filePath := strings.TrimPrefix(url, "file://")
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao ler arquivo local: %v", err)
-		}
-
-		var index Index
-		if err := yaml.Unmarshal(data, &index); err != nil {
-			return nil, fmt.Errorf("erro ao decodificar arquivo local: %v", err)
-		}
-		return &index, nil
+	address := url
+	if !strings.HasPrefix(url, "file://") {
+		address = fmt.Sprintf("%s/index.yaml", url)
 	}
-
-	// Para URLs HTTP/HTTPS
-	resp, err := http.Get(fmt.Sprintf("%s/index.yaml", url))
+	data, err := fetch(address)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao acessar repositório: %v", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("erro ao acessar repositório (status: %d)", resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao ler conteúdo do repositório: %v", err)
-	}
-
 	var index Index
 	if err := yaml.Unmarshal(data, &index); err != nil {
-		return nil, fmt.Errorf("erro ao decodificar índice do repositório: %v", err)
+		return nil, fmt.Errorf("erro ao decodificar índice: %v", err)
 	}
-
 	return &index, nil
 }
 

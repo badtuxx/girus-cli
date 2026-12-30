@@ -3,8 +3,6 @@ package repo
 import (
 	"fmt"
 	"gopkg.in/yaml.v3"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,26 +83,16 @@ func (lm *LabManager) DownloadLab(repoName, labName, version string) (string, er
 		return "", fmt.Errorf("erro ao criar diretório do laboratório: %v", err)
 	}
 
-	// Baixa o arquivo do laboratório
-	resp, err := http.Get(lab.URL)
+	// Baixa o arquivo do laboratório, só por HTTPS, e confere o sha256 do índice
+	data, err := fetch(lab.URL)
 	if err != nil {
 		return "", fmt.Errorf("erro ao baixar laboratório: %v", err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("erro ao baixar laboratório (status: %d)", resp.StatusCode)
+	if err := verifyDigest(data, lab.Digest); err != nil {
+		return "", err
 	}
-
-	// Salva o arquivo
 	labFile := filepath.Join(labPath, "lab.yaml")
-	out, err := os.Create(labFile)
-	if err != nil {
-		return "", fmt.Errorf("erro ao criar arquivo do laboratório: %v", err)
-	}
-	defer out.Close()
-
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	if err := os.WriteFile(labFile, data, 0o600); err != nil {
 		return "", fmt.Errorf("erro ao salvar laboratório: %v", err)
 	}
 
@@ -137,19 +125,9 @@ func (lm *LabManager) getIndex(repo Repository) (*Index, error) {
 	// Se não estiver em cache ou estiver expirado, baixa do repositório
 	indexURL := fmt.Sprintf("%s/index.yaml", repo.URL)
 	fmt.Printf("Buscando índice em: %s\n", indexURL)
-	resp, err := http.Get(indexURL)
+	data, err := fetch(indexURL)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao acessar índice do repositório: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("erro ao acessar índice do repositório (status: %d)", resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("erro ao ler conteúdo do repositório: %v", err)
 	}
 
 	var index Index
