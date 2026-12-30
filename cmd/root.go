@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"fmt"
+
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/helpers"
+	"github.com/badtuxx/girus-cli/internal/tui"
 )
 
 var rootCmd = &cobra.Command{
@@ -19,6 +22,41 @@ SRE, Dev e Platform Engineering.`,
 gestionar y ejecutar entornos de aprendizaje práctico para tecnologías como Linux,
 Docker, Kubernetes, Terraform y otras herramientas esenciales para profesionales de DevOps,
 SRE, Dev y Platform Engineering.`),
+	Args:          cobra.NoArgs,
+	SilenceErrors: true,
+}
+
+// runHome abre o painel. Em scripts e pipes, girus sem argumentos segue mostrando a ajuda.
+func runHome(cmd *cobra.Command, _ []string) error {
+	if !interactive() {
+		return cmd.Help()
+	}
+	cmd.SilenceUsage = true
+	ctx := cmd.Context()
+	version := common.Version
+	if version == "" {
+		version = "dev"
+	}
+	choice, err := tui.Home(ctx, version)
+	if err != nil {
+		return err
+	}
+	switch choice {
+	case tui.ChoiceOnCall:
+		return runOnCall(ctx)
+	case tui.ChoiceBrowser:
+		if err := ensureBackend(ctx); err != nil {
+			return err
+		}
+		return helpers.OpenBrowser("http://localhost:8000/labs")
+	case tui.ChoiceCreate:
+		createClusterCmd.Run(createClusterCmd, nil)
+	case tui.ChoiceDoctor:
+		return doctorCmd.RunE(cmd, nil)
+	case tui.ChoiceHelp:
+		return cmd.Help()
+	}
+	return nil
 }
 
 // Execute executa o comando raiz
@@ -27,6 +65,8 @@ func Execute() error {
 }
 
 func init() {
+	rootCmd.RunE = runHome
+
 	// Criar formatadores de cores
 	magenta := color.New(color.FgMagenta).SprintFunc()
 	cyan := color.New(color.FgCyan).SprintFunc()
