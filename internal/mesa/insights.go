@@ -21,15 +21,20 @@ type Sharing struct {
 	CommandsSince string `json:"commands_since"`
 }
 
-// after diz se o instante (RFC 3339) é igual ou posterior ao início da autorização.
-// Sem data de início, quem decide é o servidor; com data ilegível, não envia.
-func after(moment, since string) bool {
+// startedAfter diz se a passagem COMEÇOU depois do início da autorização. Uma
+// passagem em andamento na hora em que o aluno autoriza tem uma parte anterior à
+// autorização, e por isso fica de fora inteira. Sem data de início, quem decide é o
+// servidor; com data ilegível, não envia.
+func startedAfter(a Attempt, since string) bool {
 	if since == "" {
 		return true
 	}
-	start, errStart := time.Parse(time.RFC3339, since)
-	at, errAt := time.Parse(time.RFC3339, moment)
-	return errStart == nil && errAt == nil && !at.Before(start)
+	authorized, errSince := time.Parse(time.RFC3339, since)
+	ended, errEnded := time.Parse(time.RFC3339, a.EndedAt)
+	if errSince != nil || errEnded != nil || a.DurationSeconds < 0 {
+		return false
+	}
+	return !ended.Add(-time.Duration(a.DurationSeconds) * time.Second).Before(authorized)
 }
 
 // TaskInsight resume uma tarefa de uma passagem pelo laboratório
@@ -72,10 +77,10 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 		key := "tentativa|" + a.Name + "|" + a.EndedAt
 		current[key] = true
 		// Só o que aconteceu depois da autorização
-		if s.Sent[key] || !after(a.EndedAt, sharing.LearningSince) {
+		if s.Sent[key] || !startedAfter(a, sharing.LearningSince) {
 			continue
 		}
-		if !sharing.Commands || s.NoCommands || !after(a.EndedAt, sharing.CommandsSince) {
+		if !sharing.Commands || s.NoCommands || !startedAfter(a, sharing.CommandsSince) {
 			a.Commands = nil
 		} else {
 			masked := make([]CommandInsight, len(a.Commands))

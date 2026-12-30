@@ -26,7 +26,7 @@ Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois �
 
 Além do tempo e das dicas, "como foi cada tarefa" leva o título do lab e o nome de cada tarefa.
 
-As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. Cada uma vale só para o que acontecer depois dela: o que o aluno fez antes de autorizar não é enviado, e o servidor recusa se for.
+As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. Cada uma vale só para o que acontecer depois dela: uma passagem que começou antes da autorização não é enviada, mesmo que tenha terminado depois, e o servidor recusa se for.
 
 O terminal não amplia nada, só restringe: `girus privacy` mostra o que vale, e `girus privacy --comandos off` faz aquele computador nunca enviar comandos, qualquer que seja a autorização da conta. Antes de cada envio pedido com `girus sync`, o terminal lê a autorização atual na MESA; sem resposta, não envia. Gravações da sessão nunca saem da máquina.
 
@@ -39,6 +39,8 @@ O mascaramento troca por `***` o que parece segredo ou dado pessoal: valores de 
 - Fica em `~/.girus/mesa.json`, com permissão 0600. Nunca vai para o cluster nem para o navegador.
 - Só é enviado ao endereço que o emitiu, por HTTPS, e nunca segue um redirecionamento.
 - Revogável pelo aluno, no terminal ou na MESA.
+- Vale por 90 dias depois do último uso. Cai também quando o aluno troca a senha, pede a exclusão da conta ou revoga todos os dispositivos. Nesses casos a API responde 401 e o terminal pede um novo `girus login`.
+- A cada login a conta recebe um e-mail com o nome do dispositivo ligado.
 - Os endereços que a MESA devolve para o navegador abrir precisam ser da mesma MESA que respondeu. Com `GIRUS_MESA_URL` apontando para outro lugar, o terminal avisa que o login não usa o endereço oficial.
 
 ## API
@@ -64,6 +66,8 @@ Pedido: `{"client_id": "girus-cli", "device_code": "..."}`
 
 Resposta 200: `{"access_token": "mesa_girus_...", "token_type": "Bearer", "scope": "girus:perfil girus:pratica"}`
 
+`POST /girus/device/code` pode responder 429 `slow_down`, com `Retry-After`, quando há pedidos demais em aberto.
+
 Resposta 400, enquanto espera ou quando falha: `{"error": "authorization_pending"}`, `slow_down`, `access_denied` ou `expired_token`. O `device_code` vale uma única troca. Consultar com menos de 4 segundos de intervalo devolve `slow_down`.
 
 ### `GET /girus/me`
@@ -71,7 +75,7 @@ Com `Authorization: Bearer <token>`. Resposta 200:
 ```json
 {"nick": "fulano", "name": "Nome público", "tier": "Pinguim-azul", "xp": 1234, "profile_url": "https://.../@fulano"}
 ```
-`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. `sharing` diz o que a conta autorizou e desde quando, como em `{"learning": true, "commands": false, "learning_since": "2026-12-30T13:00:00Z", "commands_since": null}`, e `settings_url` é a página onde isso muda. Sem token válido: 401.
+`nick`, `name` e `profile_url` podem vir `null`, para quem não tem perfil público; nível e XP vêm sempre, porque é o próprio aluno que os vê no terminal. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. `sharing` diz o que a conta autorizou e desde quando, como em `{"learning": true, "commands": false, "learning_since": "2026-12-30T13:00:00Z", "commands_since": null}`, e `settings_url` é a página onde isso muda. As datas mudam com o tempo: também contam o último "apagar" do aluno e o início do prazo de guarda. Sem token válido: 401.
 
 ### `POST /girus/practice`
 Com o token. Pedido, com até 50 labs por chamada:
@@ -96,7 +100,7 @@ Quem decide o que entra é a autorização gravada na conta, não o pedido:
 - sem a autorização de comandos, o campo `commands` é descartado;
 - com ela, o servidor mascara os comandos de novo antes de gravar, com as mesmas regras do cliente.
 
-Resposta 200: `{"accepted": 1, "rejected": 0}`. Repetir a mesma passagem não duplica nem acrescenta comandos a ela. Vão só as tarefas em que o aluno chegou, até 30 por passagem. Com a conta no teto de passagens guardadas, a resposta é 429 `insights_limit`, e o girus para de enviar sem acusar erro. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
+Resposta 200: `{"accepted": 1, "rejected": 0}`. Repetir a mesma passagem não duplica nem acrescenta comandos a ela. Vão só as tarefas em que o aluno chegou, até 30 por passagem. O teto por conta é de 500 passagens ou 5 MB; nele, a resposta é 429 `insights_limit`, e o girus para de enviar sem acusar erro. `rejected` conta também as passagens recusadas por terem começado antes da autorização. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
 
 ### `POST /girus/device/revoke`
 Com o token. Resposta 204. O token deixa de valer na hora.
