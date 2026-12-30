@@ -757,8 +757,8 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 				fmt.Printf("%s\n", yellow(common.T("AVISO:", "AVISO:")))
 				fmt.Printf(common.T("%s Não foi possível configurar o acesso automático: %v\n", "%s No fue posible configurar el acceso automático: %v\n"), yellow(common.T("AVISO:", "AVISO:")), err)
 				fmt.Println(common.T("\nVocê pode tentar configurar manualmente com os comandos:", "\nPuede intentar configurar manualmente con los comandos:"))
-				fmt.Println("kubectl port-forward -n girus svc/girus-backend 8080:8080 --address 0.0.0.0")
-				fmt.Println("kubectl port-forward -n girus svc/girus-frontend 8000:80 --address 0.0.0.0")
+				fmt.Println("kubectl port-forward -n girus svc/girus-backend 8080:8080")
+				fmt.Println("kubectl port-forward -n girus svc/girus-frontend 8000:80")
 			} else {
 				fmt.Printf("%s\n", green(common.T("SUCESSO:", "ÉXITO:")))
 				fmt.Println(common.T("Acesso configurado com sucesso!", "¡Acceso configurado con éxito!"))
@@ -777,8 +777,8 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 		} else {
 			fmt.Println("\n" + yellow(common.T("AVISO:", "AVISO:")) + " " + common.T("Port-forward ignorado conforme solicitado", "Port-forward ignorado según lo solicitado"))
 			fmt.Println(common.T("\nPara acessar o Girus posteriormente, execute:", "\nPara acceder a Girus más tarde, ejecute:"))
-			fmt.Println("kubectl port-forward -n girus svc/girus-backend 8080:8080 --address 0.0.0.0")
-			fmt.Println("kubectl port-forward -n girus svc/girus-frontend 8000:80 --address 0.0.0.0")
+			fmt.Println("kubectl port-forward -n girus svc/girus-backend 8080:8080")
+			fmt.Println("kubectl port-forward -n girus svc/girus-frontend 8000:80")
 		}
 
 		// Exibir mensagem de conclusão

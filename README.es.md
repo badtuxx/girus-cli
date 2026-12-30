@@ -35,6 +35,15 @@ GIRUS implementa un sistema robusto de gestión de repositorios y laboratorios, 
   ```
   Este comando comprueba si hay una versión más reciente del GIRUS CLI disponible, la descarga e instala, ofreciendo la opción de recrear el cluster tras la actualización para garantizar compatibilidad.
 
+### Acceso por la red
+
+Por defecto, GIRUS solo acepta conexiones de la propia máquina (`localhost`), porque la API no tiene autenticación y da acceso a pods privilegiados. Para exponerlo en otra dirección, por ejemplo en una VM de una red de confianza, defina la IP y permita el origen en el backend:
+
+```bash
+GIRUS_BIND_ADDRESS=192.168.0.10 girus create cluster
+kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://192.168.0.10:8000
+```
+
 ### Repositorios
 
 - **Agregar Repositorios**:

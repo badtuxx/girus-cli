@@ -3,11 +3,11 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/lab"
 	"github.com/badtuxx/girus-cli/internal/repo"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -77,7 +77,6 @@ var labInstallCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Criar formatadores de cores
-		green := color.New(color.FgGreen).SprintFunc()
 		red := color.New(color.FgRed).SprintFunc()
 		magenta := color.New(color.FgMagenta).SprintFunc()
 		headerColor := color.New(color.FgCyan, color.Bold).SprintFunc()
@@ -85,6 +84,7 @@ var labInstallCmd = &cobra.Command{
 		repoName := args[0]
 		labName := args[1]
 		version, _ := cmd.Flags().GetString("version")
+		verbose, _ := cmd.Flags().GetBool("verbose")
 
 		rm, err := repo.NewRepositoryManager()
 		if err != nil {
@@ -100,29 +100,14 @@ var labInstallCmd = &cobra.Command{
 		fmt.Println(strings.Repeat("─", 80))
 		fmt.Printf(common.T("Instalando laboratório %s do repositório %s...\n", "Instalando el laboratorio %s del repositorio %s...\n"), magenta(labName), magenta(repoName))
 
-		if err := lm.DownloadLab(repoName, labName, version); err != nil {
+		labFile, err := lm.DownloadLab(repoName, labName, version)
+		if err != nil {
 			return fmt.Errorf("%s %v", red("ERRO:"), err)
 		}
 
-		fmt.Printf("%s %s %s %s\n", green(common.T("SUCESSO:", "ÉXITO:")), common.T("Laboratório", "Laboratorio"), magenta(labName), common.T("instalado com sucesso.", "instalado con éxito."))
-
-		// Reinicia o backend
-		fmt.Println("\n" + headerColor(common.T("REINICIANDO BACKEND", "REINICIANDO BACKEND")))
-		fmt.Println(strings.Repeat("─", 80))
-		fmt.Println(common.T("Reiniciando o backend para aplicar as mudanças...", "Reiniciando el backend para aplicar los cambios..."))
-
-		restartCmd := exec.Command("kubectl", "rollout", "restart", "deployment/girus-backend", "-n", "girus")
-		if err := restartCmd.Run(); err != nil {
-			return fmt.Errorf("%s %s: %v", red("ERRO:"), common.T("Erro ao reiniciar o backend", "Error al reiniciar el backend"), err)
-		}
-
-		// Aguarda o reinício completar
-		fmt.Println(common.T("Aguardando o reinício do backend completar...", "Esperando a que el backend reinicie por completo..."))
-		waitCmd := exec.Command("kubectl", "rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
-		if err := waitCmd.Run(); err != nil {
-			return fmt.Errorf("%s %s: %v", red("ERRO:"), common.T("Erro ao aguardar reinício do backend", "Error al esperar el reinicio del backend"), err)
-		}
-		fmt.Printf("%s Backend %s\n", green(common.T("SUCESSO:", "ÉXITO:")), common.T("reiniciado com sucesso.", "reiniciado con éxito."))
+		// Aplica o template no cluster e reinicia o backend para carregá-lo.
+		// Em caso de falha, AddLabFromFile mostra o erro e encerra com código 1.
+		lab.AddLabFromFile(labFile, verbose)
 
 		return nil
 	},
@@ -197,6 +182,7 @@ func init() {
 
 	// Flags para os comandos
 	labInstallCmd.Flags().String("version", "", common.T("Versão específica do laboratório", "Versión específica del laboratorio"))
+	labInstallCmd.Flags().BoolP("verbose", "v", false, common.T("Modo detalhado com output completo", "Modo detallado con salida completa"))
 }
 
 // containsCaseInsensitive verifica se uma string está contida em outra, ignorando maiúsculas/minúsculas

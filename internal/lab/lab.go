@@ -13,7 +13,27 @@ import (
 	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/k8s"
 	"github.com/schollz/progressbar/v3"
+	"gopkg.in/yaml.v3"
 )
+
+// labIdentity lê o ID e o título do laboratório a partir do manifesto.
+// Retorna strings vazias quando o conteúdo não pode ser interpretado.
+func labIdentity(manifest []byte) (id, title string) {
+	var configMap struct {
+		Data map[string]string `yaml:"data"`
+	}
+	if err := yaml.Unmarshal(manifest, &configMap); err != nil {
+		return "", ""
+	}
+	var definition struct {
+		Name  string `yaml:"name"`
+		Title string `yaml:"title"`
+	}
+	if err := yaml.Unmarshal([]byte(configMap.Data["lab.yaml"]), &definition); err != nil {
+		return "", ""
+	}
+	return definition.Name, definition.Title
+}
 
 // addLabFromFile adiciona um novo template de laboratório a partir de um arquivo
 func AddLabFromFile(labFile string, verboseMode bool) {
@@ -179,31 +199,8 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 		}
 	}
 
-	// Extrair o ID do lab (name) do arquivo YAML para mostrar na mensagem
-	var labID string
-	// Procurar pela linha 'name:' dentro do bloco lab.yaml:
-	labNameCmd := exec.Command("sh", "-c", fmt.Sprintf("grep -A10 'lab.yaml:' %s | grep 'name:' | head -1", labFile))
-	labNameOutput, err := labNameCmd.Output()
-	if err == nil {
-		nameLine := strings.TrimSpace(string(labNameOutput))
-		parts := strings.SplitN(nameLine, "name:", 2)
-		if len(parts) >= 2 {
-			labID = strings.TrimSpace(parts[1])
-		}
-	}
-
-	// Extrair também o título para exibição
-	var labTitle string
-	labTitleCmd := exec.Command("sh", "-c", fmt.Sprintf("grep -A10 'lab.yaml:' %s | grep 'title:' | head -1", labFile))
-	labTitleOutput, err := labTitleCmd.Output()
-	if err == nil {
-		titleLine := strings.TrimSpace(string(labTitleOutput))
-		parts := strings.SplitN(titleLine, "title:", 2)
-		if len(parts) >= 2 {
-			labTitle = strings.TrimSpace(parts[1])
-			labTitle = strings.Trim(labTitle, "\"'")
-		}
-	}
+	// Extrair o ID e o título do lab para mostrar na mensagem
+	labID, labTitle := labIdentity(content)
 
 	fmt.Println("\n🔄 Reiniciando backend para carregar o template...")
 
@@ -330,8 +327,8 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 		if err != nil {
 			fmt.Println("⚠️ Aviso:", err)
 			fmt.Println("   Para configurar manualmente, execute:")
-			fmt.Println("   kubectl port-forward -n girus svc/girus-backend 8080:8080 --address 0.0.0.0")
-			fmt.Println("   kubectl port-forward -n girus svc/girus-frontend 8000:80 --address 0.0.0.0")
+			fmt.Println("   kubectl port-forward -n girus svc/girus-backend 8080:8080")
+			fmt.Println("   kubectl port-forward -n girus svc/girus-frontend 8000:80")
 		} else {
 			fmt.Println("✅ Port-forwards configurados com sucesso!")
 			fmt.Println("   🔹 Backend: http://localhost:8080")
@@ -351,7 +348,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 			err := k8s.SetupPortForward("girus")
 			if err != nil {
 				fmt.Println("   ⚠️", err)
-				fmt.Println("   Configure manualmente: kubectl port-forward -n girus svc/girus-frontend 8000:80 --address 0.0.0.0")
+				fmt.Println("   Configure manualmente: kubectl port-forward -n girus svc/girus-frontend 8000:80")
 			} else {
 				fmt.Println("   ✅ Port-forwards reconfigurados com sucesso!")
 			}
