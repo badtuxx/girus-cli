@@ -8,124 +8,147 @@ metadata:
 data:
   lab.yaml: |
     name: kubernetes-deployment
-    title: "Desafio: Deployments no Kubernetes"
-    description: "Neste desafio, você precisa demonstrar seu conhecimento prático de Deployments no Kubernetes, criando e gerenciando recursos conforme solicitado."
-    duration: 15m
-    timerEnabled: true
-    maxDuration: 20m
-    image: "linuxtips/girus-kind-single-node:0.1"
+    title: "Desafio: a loja inteira, do zero"
+    description: "A Giropops vai abrir uma loja nova e o namespace está vazio. Aqui não tem passo a passo: você recebe os requisitos e entrega a loja no ar, com Deployment, Service, configuração, cache e uma troca de versão sem queda."
+    category: kubernetes
+    level: intermediario
+    duration: 35m
+    image: "linuxtips/girus-k8s-lab:1.0"
+    live:
+      namespace: lab-desafio
+      groups: [deployments, services, pods]
+      shortcuts: ["kubectl get deploy,svc,pods", "kubectl get configmap", "kubectl get events --sort-by=.lastTimestamp", "kubectl describe deploy web"]
+      setup: |
+        set -e
+        rm -rf ~/loja
+        kubectl delete namespace lab-desafio --ignore-not-found --wait --timeout=120s
+        kubectl create namespace lab-desafio
+        until kubectl -n lab-desafio get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+      watch: |
+        kubectl -n lab-desafio get deploy,svc,endpointslices,pods -o json | jq -r '
+          def estado:
+            ([.status.containerStatuses[]?]) as $c
+            | ([$c[] | .state.waiting.reason // .state.terminated.reason // empty] | first // "") as $r
+            | if .metadata.deletionTimestamp then "wait|encerrando"
+              elif ($r | test("BackOff|Err|OOM|Invalid|CannotRun")) then "bad|" + $r
+              elif ([.status.conditions[]? | select(.type == "PodScheduled" and .status == "False")] | length) > 0 then "bad|Pending, nenhum node comporta"
+              elif .status.phase == "Running" and ($c | length > 0) and ($c | all(.ready)) then "ok|pronto"
+              elif .status.phase == "Running" then "wait|rodando, ainda não pronto"
+              else "wait|" + (if $r == "" then .status.phase else $r end) end;
+          ([.items[] | select(.kind == "EndpointSlice") | {s: .metadata.labels["kubernetes.io/service-name"], n: ([.endpoints[]? | select(.conditions.ready != false)] | length)}]
+            | group_by(.s) | map({key: (.[0].s // ""), value: (map(.n) | add)}) | from_entries) as $ep
+          | .items[]
+          | if .kind == "Deployment" then
+              (.status.readyReplicas // 0) as $p
+              | "deployments|\(.metadata.name)|\(if $p == .spec.replicas and (.status.updatedReplicas // 0) == .spec.replicas and (.status.replicas // 0) == .spec.replicas then "ok" else "wait" end)|\($p) de \(.spec.replicas) prontos, \(.spec.template.spec.containers[0].image)"
+            elif .kind == "Service" then
+              ($ep[.metadata.name] // 0) as $n
+              | "services|\(.metadata.name)|\(if $n > 0 then "ok" else "bad" end)|\(.spec.type), porta \(.spec.ports[0].port), \($n) endpoints"
+            elif .kind == "Pod" then
+              "pods|\(.metadata.name)|\(estado), \(.spec.containers[0].image)"
+            else empty end'
     tasks:
-      - name: "Desafio 1: Criar um Deployment do Nginx"
-        description: "Crie um deployment do Nginx com as especificações solicitadas"
-        steps:
-          - "Crie um namespace chamado 'challenge-namespace'"
-          - "Crie um deployment do Nginx com as seguintes características:"
-          - "- Nome: nginx-deployment"
-          - "- Namespace: challenge-namespace"
-          - "- Imagem: nginx:1.20"
-          - "- Replicas: 2"
-          - "- Label: app=nginx-challenge"
-          - "Verifique se o deployment foi criado corretamente e está rodando."
-        tips:
-          - type: "info"
-            title: "Recursos necessários"
-            content: "Para este desafio, você precisará utilizar os recursos Namespace e Deployment do Kubernetes."
-          - type: "warning"
-            title: "Validação"
-            content: "Certifique-se de que os recursos estão exatamente como especificado para passar nas validações, incluindo nomes e labels."
+      - name: "A loja no ar"
+        description: "Crie o Deployment web com 3 réplicas da imagem nginx:1.28-alpine. Cada container reserva 10m de CPU e 16Mi de memória e pode usar no máximo 64Mi de memória."
+        challenge: true
+        command: |-
+          kubectl create deployment web --image=nginx:1.28-alpine --replicas=3
+          kubectl set resources deploy web --requests=cpu=10m,memory=16Mi --limits=memory=64Mi
+          kubectl rollout status deploy/web --timeout=120s
+        success: "Três réplicas, com reserva e teto definidos desde o primeiro dia."
         validation:
-          - command: "kubectl get namespace challenge-namespace -o name 2>/dev/null || echo ''"
-            expectedOutput: "namespace/challenge-namespace"
-            errorMessage: "O namespace 'challenge-namespace' não foi criado ou está incorreto."
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.replicas}' 2>/dev/null || echo ''"
-            expectedOutput: "2"
-            errorMessage: "O deployment 'nginx-deployment' não foi criado corretamente ou não possui 2 réplicas."
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx:1.20"
-            errorMessage: "A imagem do container no deployment não é nginx:1.20"
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.selector.matchLabels.app}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx-challenge"
-            errorMessage: "O selector/label 'app=nginx-challenge' não está configurado corretamente."
-      
-      - name: "Desafio 2: Escalar e Atualizar um Deployment"
-        description: "Modifique o deployment existente conforme solicitado"
-        steps:
-          - "Escale o deployment 'nginx-deployment' para 4 réplicas"
-          - "Atualize a imagem do deployment para nginx:1.21"
-          - "Adicione uma anotação ao deployment: maintainer=devops-team"
-        tips:
-          - type: "warning"
-            title: "Comandos corretos"
-            content: "Certifique-se de utilizar os comandos corretos para escalar e atualizar o deployment. Há múltiplas formas de fazer isso, algumas mais adequadas que outras."
-          - type: "info"
-            title: "Verificação"
-            content: "Após aplicar as mudanças, verifique se foram implementadas corretamente."
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas}' 2>/dev/null"
+            expectedOutput: "nginx:1.28-alpine 3"
+            errorMessage: "Esperando o Deployment web com 3 réplicas da imagem nginx:1.28-alpine"
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.memory}' 2>/dev/null"
+            expectedOutput: "10m 16Mi 64Mi"
+            errorMessage: "Os recursos estão diferentes do pedido: requests de 10m e 16Mi, limite de 64Mi de memória"
+          - command: "kubectl -n lab-desafio rollout status deploy/web --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "Os pods do Deployment web ainda não estão todos prontos"
+      - name: "Um endereço para a loja"
+        description: "Crie o Service web, na porta 80, entregando o tráfego para os 3 pods da loja."
+        challenge: true
+        command: |-
+          kubectl expose deploy web --port=80
+          kubectl get endpointslices
+        success: "Um nome e um IP fixos na frente de pods que vão e vêm."
         validation:
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.replicas}' 2>/dev/null || echo ''"
-            expectedOutput: "4"
-            errorMessage: "O deployment 'nginx-deployment' não foi escalado para 4 réplicas."
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx:1.21"
-            errorMessage: "A imagem do container no deployment não foi atualizada para nginx:1.21"
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.metadata.annotations.maintainer}' 2>/dev/null || echo ''"
-            expectedOutput: "devops-team"
-            errorMessage: "A anotação 'maintainer=devops-team' não foi adicionada ao deployment."
-
-      - name: "Desafio 3: Criar um Service para o Deployment"
-        description: "Exponha o deployment criado através de um Service"
-        steps:
-          - "Crie um Service com as seguintes características:"
-          - "- Nome: nginx-service"
-          - "- Namespace: challenge-namespace"
-          - "- Tipo: NodePort"
-          - "- Porto do serviço: 80"
-          - "- Porta do container alvo: 80"
-          - "- Deve selecionar os pods do deployment 'nginx-deployment'"
-          - "Verifique se o service foi criado e está corretamente configurado."
-        tips:
-          - type: "info"
-            title: "Seletores"
-            content: "Lembre-se que o service usa seletores para identificar os pods que deve encaminhar tráfego."
-          - type: "tip"
-            title: "Verificação"
-            content: "Você pode verificar se o service está funcionando tentando acessar a URL via curl ou verificando os endpoints."
-        validation:
-          - command: "kubectl get service nginx-service -n challenge-namespace -o name 2>/dev/null || echo ''"
-            expectedOutput: "service/nginx-service"
-            errorMessage: "O service 'nginx-service' não foi criado."
-          - command: "kubectl get service nginx-service -n challenge-namespace -o jsonpath='{.spec.type}' 2>/dev/null || echo ''"
-            expectedOutput: "NodePort"
-            errorMessage: "O service não é do tipo NodePort."
-          - command: "kubectl get service nginx-service -n challenge-namespace -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo ''"
+          - command: "kubectl -n lab-desafio get svc web -o jsonpath='{.spec.ports[0].port}' 2>/dev/null"
             expectedOutput: "80"
-            errorMessage: "A porta do service não é 80."
-          - command: "kubectl get service nginx-service -n challenge-namespace -o jsonpath='{.spec.selector.app}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx-challenge"
-            errorMessage: "O service não está selecionando pods com o label 'app=nginx-challenge'."
-      
-      - name: "Desafio 4: Criar um ConfigMap e atualizar o Deployment"
-        description: "Configure um ConfigMap e modifique o deployment para utilizá-lo"
-        steps:
-          - "Crie um ConfigMap com as seguintes características:"
-          - "- Nome: nginx-config"
-          - "- Namespace: challenge-namespace"
-          - "- Deve conter uma chave 'index.html' com valor '<html><body><h1>Desafio Kubernetes Concluído!</h1></body></html>'"
-          - "Modifique o deployment para montar o ConfigMap como um volume em /usr/share/nginx/html/"
-          - "Verifique se a configuração foi aplicada corretamente."
+            errorMessage: "Esperando o Service web na porta 80"
+          - command: "kubectl -n lab-desafio get endpointslices -l kubernetes.io/service-name=web -o jsonpath='{.items[*].endpoints[*].addresses[0]}' 2>/dev/null | wc -w | tr -d ' '"
+            expectedOutput: "3"
+            errorMessage: "O Service web tem {output} endpoints, e a loja tem 3 pods"
+      - name: "A página da Giropops"
+        description: "A página inicial não pode ficar dentro da imagem. Crie o ConfigMap web-pagina com um arquivo index.html que tenha a palavra Giropops e faça todos os pods do Deployment web servirem essa página."
+        challenge: true
         tips:
-          - type: "warning"
-            title: "Volumes e montagens"
-            content: "Você precisará adicionar uma seção de volumes ao deployment e uma volumeMount ao container."
-          - type: "info"
-            title: "Validação"
-            content: "A validação verificará se o ConfigMap existe e se está montado corretamente no deployment."
+          - title: "Onde o nginx lê"
+            content: "O nginx serve os arquivos do diretório /usr/share/nginx/html."
+        command: |-
+          mkdir -p ~/loja
+          echo '<h1>Loja Giropops</h1>' > ~/loja/index.html
+          kubectl create configmap web-pagina --from-file ~/loja/index.html
+          kubectl patch deploy web -p '{"spec":{"template":{"spec":{"volumes":[{"name":"pagina","configMap":{"name":"web-pagina"}}],"containers":[{"name":"nginx","volumeMounts":[{"name":"pagina","mountPath":"/usr/share/nginx/html"}]}]}}}}'
+          kubectl rollout status deploy/web --timeout=120s
+          kubectl exec deploy/web -- curl -s localhost
+        success: "Para mudar a página, agora basta mudar o ConfigMap. A imagem continua a mesma em todos os ambientes."
         validation:
-          - command: "kubectl get configmap nginx-config -n challenge-namespace -o jsonpath='{.data[\"index.html\"]}' 2>/dev/null || echo ''"
-            expectedOutput: "<html><body><h1>Desafio Kubernetes Concluído!</h1></body></html>"
-            errorMessage: "O ConfigMap 'nginx-config' não foi criado corretamente ou não contém a chave 'index.html' com o valor esperado."
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.template.spec.volumes[?(@.name==\"config-volume\")].configMap.name}' 2>/dev/null || echo ''"
-            expectedOutput: "nginx-config"
-            errorMessage: "O deployment não tem um volume configurado com o ConfigMap 'nginx-config'."
-          - command: "kubectl get deployment nginx-deployment -n challenge-namespace -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[?(@.name==\"config-volume\")].mountPath}' 2>/dev/null || echo ''"
-            expectedOutput: "/usr/share/nginx/html/"
-            errorMessage: "O volume do ConfigMap não está montado em '/usr/share/nginx/html/' no container."
+          - command: "kubectl -n lab-desafio get configmap web-pagina -o jsonpath='{.data.index\\.html}' 2>/dev/null | grep -c Giropops"
+            expectedOutput: "1"
+            errorMessage: "Esperando o ConfigMap web-pagina com um index.html que tenha a palavra Giropops"
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.template.spec.volumes[*].configMap.name}' 2>/dev/null | grep -cw web-pagina"
+            expectedOutput: "1"
+            errorMessage: "O Deployment web ainda não monta o ConfigMap web-pagina"
+          - command: "kubectl -n lab-desafio rollout status deploy/web --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
+            expectedOutput: "1"
+            errorMessage: "Os pods do Deployment web ainda estão sendo trocados"
+          - command: "kubectl -n lab-desafio exec deploy/web -- curl -s localhost 2>/dev/null | grep -c Giropops"
+            expectedOutput: "1"
+            errorMessage: "O nginx ainda não serve a página do ConfigMap"
+      - name: "O cache da loja"
+        description: "Suba o Deployment cache, com a imagem redis:7-alpine, e o Service cache na porta 6379. A loja descobre o endereço pela variável REDIS_HOST: crie o ConfigMap web-config com REDIS_HOST=cache e entregue ao Deployment web como variável de ambiente."
+        challenge: true
+        tips:
+          - title: "Testar"
+            content: "De dentro de um pod da loja, nc -z -w 2 ENDERECO PORTA diz se a conexão abre."
+        command: |-
+          kubectl create deployment cache --image=redis:7-alpine
+          kubectl expose deploy cache --port=6379
+          kubectl create configmap web-config --from-literal=REDIS_HOST=cache
+          kubectl set env deploy/web --from=configmap/web-config
+          kubectl rollout status deploy/cache --timeout=120s
+          kubectl rollout status deploy/web --timeout=120s
+          kubectl exec deploy/web -- sh -c 'nc -z -w 2 $REDIS_HOST 6379 && echo "conectou em $REDIS_HOST"'
+        success: "A loja encontra o cache pelo nome do Service, e o nome vem de um ConfigMap. Trocar de Redis vira uma mudança de configuração."
+        validation:
+          - command: "kubectl -n lab-desafio get deploy cache -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null"
+            expectedOutput: "redis:7-alpine"
+            errorMessage: "Esperando o Deployment cache com a imagem redis:7-alpine"
+          - command: "kubectl -n lab-desafio get configmap web-config -o jsonpath='{.data.REDIS_HOST}' 2>/dev/null"
+            expectedOutput: "cache"
+            errorMessage: "Esperando o ConfigMap web-config com REDIS_HOST=cache"
+          - command: "kubectl -n lab-desafio get deploy web -o json 2>/dev/null | jq -r '[.spec.template.spec.containers[] | (.envFrom[]?.configMapRef.name), (.env[]?.valueFrom.configMapKeyRef.name)] | index(\"web-config\") != null'"
+            expectedOutput: "true"
+            errorMessage: "O Deployment web ainda não recebe variáveis do ConfigMap web-config"
+          - command: "kubectl -n lab-desafio exec deploy/web -- sh -c 'nc -z -w 2 \"$REDIS_HOST\" 6379 && echo ok' 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "Um pod da loja ainda não consegue conectar em REDIS_HOST na porta 6379"
+      - name: "Pronta para a promoção"
+        description: "A promoção começa amanhã. Deixe o Deployment web com 5 réplicas, com uma readinessProbe HTTP na porta 80, e garanta que durante uma troca de versão nenhum pod saia antes de o substituto estar pronto."
+        challenge: true
+        command: |-
+          kubectl patch deploy web -p '{"spec":{"replicas":5,"strategy":{"rollingUpdate":{"maxUnavailable":0,"maxSurge":2}},"template":{"spec":{"containers":[{"name":"nginx","readinessProbe":{"httpGet":{"path":"/","port":80},"periodSeconds":2}}]}}}}'
+          kubectl rollout status deploy/web --timeout=120s
+        success: "Loja completa: réplicas, endereço, configuração, cache e troca de versão sem perder capacidade. Você montou sem roteiro o que os outros labs ensinaram em partes."
+        validation:
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.port}' 2>/dev/null"
+            expectedOutput: "80"
+            errorMessage: "O Deployment web ainda não tem uma readinessProbe HTTP na porta 80"
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}' 2>/dev/null | tr -d '%'"
+            expectedOutput: "0"
+            errorMessage: "A estratégia ainda permite pods indisponíveis durante a troca (maxUnavailable = {output})"
+          - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas}' 2>/dev/null"
+            expectedOutput: "5 5 5"
+            errorMessage: "Esperando 5 réplicas prontas e atualizadas no Deployment web"

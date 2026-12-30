@@ -8,127 +8,153 @@ metadata:
 data:
   lab.yaml: |
     name: aws-s3-storage
-    title: "AWS S3: Armazenamento de Objetos na Nuvem"
-    description: "Explore o Amazon S3 (Simple Storage Service), aprenda a criar buckets, gerenciar objetos, configurar permissões e utilizar recursos avançados"
-    duration: 20m
-    timerEnabled: true
-    maxDuration: 20m
-    image: "linuxtips/girus-localstack:0.1"
-    privileged: true
-    type: "aws"
-    entrypoint: "/entrypoint.sh"
+    title: "O bucket das notas fiscais"
+    description: "As notas fiscais da Giropops moram em um servidor que está sem espaço. Leve tudo para o S3, proteja contra exclusão acidental e entregue uma nota ao contador sem abrir o bucket para o mundo."
+    category: aws
+    level: iniciante
+    duration: 25m
+    image: "linuxtips/girus-iac-lab:1.0"
+    live:
+      groups: [buckets, objetos]
+      shortcuts: ["aws s3 ls", "aws s3 ls s3://giropops-notas --recursive", "ls -l ~/notas", "cat /usr/local/bin/sync-noturno"]
+      setup: |
+        set -e
+        girus-aws
+        curl -fs -X POST http://localhost:4566/moto-api/reset >/dev/null
+        rm -rf ~/notas ~/link.txt /tmp/.sync-rodou && mkdir -p ~/notas
+        printf 'Nota 001\nCliente: Mercado Strigus\nValor: R$ 1.250,00\n' > ~/notas/nota-001.txt
+        printf 'Nota 002\nCliente: Padaria Girus\nValor: R$ 480,00\n' > ~/notas/nota-002.txt
+        printf 'Nota 003\nCliente: Doceria Giropops\nValor: R$ 2.310,00\n' > ~/notas/nota-003.txt
+        cat > /usr/local/bin/sync-noturno <<'EOF'
+        #!/bin/bash
+        # Roda toda noite: limpa os rascunhos e espelha ~/notas no bucket
+        find ~/notas -name '*2.txt' -delete
+        aws s3 sync ~/notas s3://giropops-notas/2026/ --delete
+        touch /tmp/.sync-rodou
+        EOF
+        chmod +x /usr/local/bin/sync-noturno
+      watch: |
+        python3 - <<'EOF'
+        import boto3
+        s3 = boto3.client("s3")
+        for b in s3.list_buckets()["Buckets"]:
+            nome = b["Name"]
+            ligado = s3.get_bucket_versioning(Bucket=nome).get("Status") == "Enabled"
+            r = s3.list_object_versions(Bucket=nome)
+            objetos = {}
+            for v in r.get("Versions", []):
+                o = objetos.setdefault(v["Key"], {"versoes": 0, "apagado": False, "bytes": 0})
+                o["versoes"] += 1
+                if v["IsLatest"]:
+                    o["bytes"] = v["Size"]
+            for m in r.get("DeleteMarkers", []):
+                if m["IsLatest"]:
+                    objetos.setdefault(m["Key"], {"versoes": 0, "apagado": False, "bytes": 0})["apagado"] = True
+            vivos = sum(1 for o in objetos.values() if not o["apagado"])
+            print("buckets|%s|ok|versionamento %s, objetos: %d" % (nome, "ligado" if ligado else "desligado", vivos))
+            for chave, o in sorted(objetos.items()):
+                if o["apagado"]:
+                    print("objetos|%s|bad|apagado, %d versões guardadas" % (chave, o["versoes"]))
+                else:
+                    print("objetos|%s|ok|%d bytes, %d %s" % (chave, o["bytes"], o["versoes"], "versão" if o["versoes"] == 1 else "versões"))
+        EOF
     tasks:
-      - name: "Criando e Gerenciando Buckets S3"
-        description: "Aprenda a criar, listar e remover buckets S3"
-        steps:
-          - "Liste os buckets existentes (deve estar vazio inicialmente):"
-          - "`aws s3 ls`"
-          - "Crie seu primeiro bucket S3:"
-          - "`aws s3 mb s3://meu-primeiro-bucket`"
-          - "Crie um segundo bucket com um nome diferente:"
-          - "`aws s3 mb s3://meu-segundo-bucket`"
-          - "Liste novamente os buckets para ver os que foram criados:"
-          - "`aws s3 ls`"
-          - "Verifique as propriedades de um bucket específico:"
-          - "`aws s3api get-bucket-location --bucket meu-primeiro-bucket`"
+      - name: "Crie o bucket"
+        description: "As notas estão em ~/notas, no disco de um servidor só. Crie no S3 o bucket giropops-notas para recebê-las."
         tips:
-          - type: "info"
-            title: "Nomes de buckets S3"
-            content: "Em um ambiente AWS real, os nomes de buckets S3 devem ser globalmente únicos. No LocalStack, esta restrição não existe, mas é uma boa prática seguir as convenções de nomenclatura."
-          - type: "warning"
-            title: "Regiões S3"
-            content: "Por padrão, os buckets são criados na região us-east-1. Em um ambiente AWS real, você pode especificar diferentes regiões."
+          - title: "O que é um bucket"
+            content: "Bucket é o recipiente dos arquivos no S3. O nome é único no mundo inteiro, por isso costuma levar o nome da empresa."
+          - title: "O comando"
+            content: "aws s3 tem comandos parecidos com os do Linux: ls, cp, rm. O que cria um bucket é o mb, de make bucket, e o endereço começa com s3://."
+        command: |-
+          aws s3 mb s3://giropops-notas
+          aws s3 ls
+        success: "O bucket existe e está vazio. Ele já aparece no mapa."
         validation:
-          - command: "aws s3 ls | grep -c bucket | grep -q [2-9] && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Você deve ter pelo menos 2 buckets criados. Verifique se criou ambos os buckets corretamente."
-      
-      - name: "Gerenciando Objetos no S3"
-        description: "Aprenda a fazer upload, download e listar objetos em um bucket S3"
-        steps:
-          - "Crie um arquivo de teste local:"
-          - "`echo 'Este é um arquivo de teste para o S3' > arquivo-teste.txt`"
-          - "Faça upload do arquivo para o primeiro bucket:"
-          - "`aws s3 cp arquivo-teste.txt s3://meu-primeiro-bucket/`"
-          - "Liste os objetos no bucket:"
-          - "`aws s3 ls s3://meu-primeiro-bucket/`"
-          - "Crie um arquivo maior com múltiplas linhas:"
-          - "`cat > dados.txt << EOL\nLinha 1: Dados de teste\nLinha 2: Mais informações\nLinha 3: Conteúdo final\nEOL`"
-          - "Faça upload do segundo arquivo:"
-          - "`aws s3 cp dados.txt s3://meu-primeiro-bucket/pasta-dados/dados.txt`"
-          - "Liste recursivamente todos os objetos, incluindo em pastas:"
-          - "`aws s3 ls --recursive s3://meu-primeiro-bucket/`"
-          - "Baixe um arquivo do S3 para uma nova localização:"
-          - "`aws s3 cp s3://meu-primeiro-bucket/pasta-dados/dados.txt dados-baixados.txt`"
-          - "Confirme que o conteúdo está correto:"
-          - "`cat dados-baixados.txt`"
+          - command: "aws s3api head-bucket --bucket giropops-notas >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Ainda não existe um bucket chamado giropops-notas"
+      - name: "Leve as notas para o S3"
+        description: "Envie os três arquivos de ~/notas para o bucket, todos dentro do prefixo 2026/."
         tips:
-          - type: "info"
-            title: "Organizando dados no S3"
-            content: "O S3 é um armazenamento de objetos e não um sistema de arquivos tradicional. As 'pastas' são na verdade apenas prefixos nos nomes dos objetos."
-          - type: "tip"
-            title: "Sincronização de diretórios"
-            content: "Use 'aws s3 sync' para sincronizar diretórios inteiros com o S3."
+          - title: "Prefixo"
+            content: "O S3 não tem diretórios de verdade. A barra faz parte do nome do objeto: 2026/nota-001.txt é uma chave só."
+          - title: "Vários arquivos"
+            content: "aws s3 cp copia um arquivo, e com --recursive copia um diretório. aws s3 sync envia só o que falta no destino."
+        command: |-
+          aws s3 sync ~/notas s3://giropops-notas/2026/
+          aws s3 ls s3://giropops-notas/2026/
+        success: "As três notas estão no S3. O sync compara origem e destino e só envia a diferença."
         validation:
-          - command: "aws s3 ls --recursive s3://meu-primeiro-bucket/ | wc -l | grep -q [2-9] && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "Você deve ter feito upload de pelo menos 2 arquivos para o bucket. Verifique se todos os uploads foram concluídos."
-      
-      - name: "Políticas e Permissões do S3"
-        description: "Configure políticas de acesso para controlar quem pode acessar seus objetos S3"
-        steps:
-          - "Crie um arquivo de política para o bucket:"
-          - "`cat > bucket-policy.json << EOL\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": \"*\",\n      \"Action\": [\"s3:GetObject\"],\n      \"Resource\": \"arn:aws:s3:::meu-segundo-bucket/*\"\n    }\n  ]\n}\nEOL`"
-          - "Visualize a política criada:"
-          - "`cat bucket-policy.json`"
-          - "Aplique a política ao bucket:"
-          - "`aws s3api put-bucket-policy --bucket meu-segundo-bucket --policy file://bucket-policy.json`"
-          - "Verifique se a política foi aplicada:"
-          - "`aws s3api get-bucket-policy --bucket meu-segundo-bucket`"
-          - "Faça upload de um arquivo para o bucket público:"
-          - "`echo 'Este arquivo pode ser acessado publicamente' > arquivo-publico.txt`"
-          - "`aws s3 cp arquivo-publico.txt s3://meu-segundo-bucket/`"
-          - "Teste o acesso ao arquivo via URL (em um ambiente real AWS):"
-          - "`echo 'No LocalStack, use: curl http://localhost:4566/meu-segundo-bucket/arquivo-publico.txt'`"
+          - command: "aws s3api list-objects-v2 --bucket giropops-notas --prefix 2026/nota-00 --query 'length(Contents || `[]`)' --output text 2>/dev/null"
+            expectedOutput: "3"
+            errorMessage: "Esperando as três notas dentro de 2026/ (encontradas: {output})"
+      - name: "Corrija uma nota sem perder a antiga"
+        description: "A nota 001 saiu com o valor errado: o certo é R$ 1.520,00. Ligue o versionamento do bucket, corrija ~/notas/nota-001.txt e envie de novo para a mesma chave. A versão antiga precisa continuar guardada."
         tips:
-          - type: "warning"
-            title: "Segurança S3"
-            content: "Na AWS real, tenha cuidado ao tornar buckets ou objetos públicos. Muitas violações de dados ocorrem devido a configurações incorretas de acesso S3."
-          - type: "info"
-            title: "Políticas vs ACLs"
-            content: "O S3 suporta tanto políticas de bucket quanto Listas de Controle de Acesso (ACLs). As políticas de bucket são recomendadas para a maioria dos casos de uso."
+          - title: "Versionamento"
+            content: "Sem versionamento, enviar para a mesma chave apaga o conteúdo anterior. Com ele ligado, cada envio vira uma versão nova, e as antigas ficam."
+          - title: "Onde ligar"
+            content: "É uma configuração do bucket, feita com aws s3api put-bucket-versioning. O estado que você quer é Status=Enabled."
+          - title: "Conferir"
+            content: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 mostra todas as versões de uma chave."
+        command: |-
+          aws s3api put-bucket-versioning --bucket giropops-notas --versioning-configuration Status=Enabled
+          sed -i 's/1.250,00/1.520,00/' ~/notas/nota-001.txt
+          aws s3 cp ~/notas/nota-001.txt s3://giropops-notas/2026/nota-001.txt
+          aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 --query 'Versions[].[VersionId,IsLatest,Size]' --output text
+        success: "A chave é a mesma, e agora tem duas versões. Quem baixa recebe a mais nova, e a antiga continua lá para auditoria."
         validation:
-          - command: "aws s3api get-bucket-policy --bucket meu-segundo-bucket > /dev/null 2>&1 && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "A política de bucket não foi aplicada corretamente ao meu-segundo-bucket."
-      
-      - name: "Recursos Avançados do S3"
-        description: "Explore recursos avançados como versionamento, ciclo de vida e criptografia"
-        steps:
-          - "Habilite o versionamento em um bucket:"
-          - "`aws s3api put-bucket-versioning --bucket meu-primeiro-bucket --versioning-configuration Status=Enabled`"
-          - "Verifique a configuração de versionamento:"
-          - "`aws s3api get-bucket-versioning --bucket meu-primeiro-bucket`"
-          - "Modifique e faça upload do mesmo arquivo várias vezes para testar o versionamento:"
-          - "`echo 'Versão 1 do arquivo' > arquivo-versionado.txt`"
-          - "`aws s3 cp arquivo-versionado.txt s3://meu-primeiro-bucket/`"
-          - "`echo 'Versão 2 do arquivo' > arquivo-versionado.txt`"
-          - "`aws s3 cp arquivo-versionado.txt s3://meu-primeiro-bucket/`"
-          - "`echo 'Versão 3 do arquivo - final' > arquivo-versionado.txt`"
-          - "`aws s3 cp arquivo-versionado.txt s3://meu-primeiro-bucket/`"
-          - "Liste as versões do objeto:"
-          - "`aws s3api list-object-versions --bucket meu-primeiro-bucket --prefix arquivo-versionado.txt`"
-          - "Configure uma regra de ciclo de vida para expirar objetos antigos:"
-          - "`cat > lifecycle-config.json << EOL\n{\n  \"Rules\": [\n    {\n      \"ID\": \"ExpireOldVersions\",\n      \"Status\": \"Enabled\",\n      \"Prefix\": \"\",\n      \"NoncurrentVersionExpiration\": {\n        \"NoncurrentDays\": 30\n      }\n    }\n  ]\n}\nEOL`"
-          - "`aws s3api put-bucket-lifecycle-configuration --bucket meu-primeiro-bucket --lifecycle-configuration file://lifecycle-config.json`"
+          - command: "aws s3api get-bucket-versioning --bucket giropops-notas --query Status --output text 2>/dev/null"
+            expectedOutput: "Enabled"
+            errorMessage: "O versionamento do bucket ainda não está ligado"
+          - command: "aws s3 cp s3://giropops-notas/2026/nota-001.txt - 2>/dev/null | grep -c '1.520,00'"
+            expectedOutput: "1"
+            errorMessage: "A nota 001 que está no bucket ainda não tem o valor R$ 1.520,00"
+          - command: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001.txt --query 'length(Versions)' --output text 2>/dev/null | awk '{print ($1>=2)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A nota 001 só tem uma versão: envie de novo, agora com o versionamento ligado"
+      - name: "Recupere a nota que sumiu"
+        description: "Rode sync-noturno, o job que espelha ~/notas no bucket toda noite. Ele tem um defeito, e a nota 002 some do disco e do bucket. Traga 2026/nota-002.txt de volta no S3."
         tips:
-          - type: "info"
-            title: "Versionamento S3"
-            content: "O versionamento do S3 é uma excelente forma de proteger contra exclusões acidentais e modificações indesejadas de objetos."
-          - type: "tip"
-            title: "Otimizando custos"
-            content: "Na AWS real, use configurações de ciclo de vida para mover dados acessados com menos frequência para classes de armazenamento mais baratas como S3 Standard-IA ou Glacier."
+          - title: "O que o job fez"
+            content: "Leia o script com cat /usr/local/bin/sync-noturno. A limpeza apaga mais do que devia, e o sync com --delete repete a exclusão no bucket."
+          - title: "Apagar com versionamento"
+            content: "Em um bucket versionado, apagar não remove nada: o S3 coloca um marcador de exclusão por cima. Ele aparece em DeleteMarkers no list-object-versions."
+          - title: "Desfazer"
+            content: "Apague o próprio marcador: aws s3api delete-object com --version-id e o identificador dele. A versão anterior volta a ser a atual."
+        command: |-
+          sync-noturno
+          aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-002 --query 'DeleteMarkers[].[Key,VersionId]' --output text
+          aws s3api delete-object --bucket giropops-notas --key 2026/nota-002.txt --version-id "$(aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-002 --query 'DeleteMarkers[0].VersionId' --output text)"
+          aws s3 ls s3://giropops-notas/2026/
+        success: "A nota voltou sem ninguém procurar backup. O versionamento não impede o erro, mas faz dele algo que se desfaz com um comando."
         validation:
-          - command: "aws s3api get-bucket-versioning --bucket meu-primeiro-bucket --query 'Status' | grep -q Enabled && echo 'success' || echo 'error'"
-            expectedOutput: "success"
-            errorMessage: "O versionamento não foi habilitado corretamente no bucket."
+          - command: "test -f /tmp/.sync-rodou && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Rode o sync-noturno para ver o defeito acontecer"
+          - command: "aws s3api head-object --bucket giropops-notas --key 2026/nota-002.txt >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "A nota 002 continua apagada no bucket"
+      - name: "Entregue uma nota ao contador"
+        description: "O contador precisa baixar a nota 003 e não tem conta na AWS. Sem tornar o bucket público, gere um link temporário para 2026/nota-003.txt e grave em ~/link.txt."
+        challenge: true
+        tips:
+          - title: "Link assinado"
+            content: "O S3 gera um endereço com uma assinatura e um prazo de validade. Quem tem o link baixa aquele objeto, e só ele, até o prazo acabar."
+          - title: "O comando"
+            content: "aws s3 presign recebe o endereço s3:// do objeto. --expires-in define a validade em segundos."
+        command: |-
+          aws s3 presign s3://giropops-notas/2026/nota-003.txt --expires-in 3600 > ~/link.txt
+          curl -s "$(cat ~/link.txt)"
+        success: "O bucket continua privado e o contador recebe só o que precisa, por uma hora. Tire a assinatura do link e o S3 responde 403."
+        validation:
+          - command: "grep -ci 'signature' ~/link.txt 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Ainda não há um link assinado em ~/link.txt"
+          - command: "curl -s \"$(head -1 ~/link.txt)\" | grep -c 'Nota 003'"
+            expectedOutput: "1"
+            errorMessage: "O link de ~/link.txt não entrega a nota 003"
+          - command: "aws s3api get-bucket-acl --bucket giropops-notas --query \"length(Grants[?contains(Grantee.URI || '', 'AllUsers')])\" --output text 2>/dev/null"
+            expectedOutput: "0"
+            errorMessage: "O bucket ficou público. Volte a ACL para private"

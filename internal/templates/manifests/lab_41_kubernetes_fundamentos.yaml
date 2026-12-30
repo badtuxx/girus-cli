@@ -8,165 +8,178 @@ metadata:
 data:
   lab.yaml: |
     name: kubernetes-fundamentos
-    title: "Introdução ao Kubernetes-lab"
-    description: "Aprenda comandos básicos do Kubernetes para gerenciar recursos em um cluster. Este laboratório guiado fornece uma introdução completa ao Kubernetes com explicações detalhadas de cada conceito."
-    duration: 15m
-    image: "linuxtips/girus-kind-single-node:0.1"
+    title: "Primeiro dia no cluster"
+    description: "Você entrou para a equipe de plataforma da Giropops e recebeu acesso ao cluster. Crie o seu primeiro pod, entre nele, leia logs e descubra por que um pod do time não sobe."
+    category: kubernetes
+    level: iniciante
+    duration: 25m
+    image: "linuxtips/girus-k8s-lab:1.0"
+    live:
+      namespace: lab-fundamentos
+      groups: [pods]
+      shortcuts: ["kubectl get pods", "kubectl get pods -o wide", "kubectl get events --sort-by=.lastTimestamp"]
+      setup: |
+        set -e
+        rm -f ~/pedido.txt ~/cache.txt
+        kubectl delete namespace lab-fundamentos --ignore-not-found --wait --timeout=120s
+        kubectl create namespace lab-fundamentos
+        until kubectl -n lab-fundamentos get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+        kubectl -n lab-fundamentos apply -f - <<'EOF'
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: pedidos
+          labels: {app: pedidos}
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: pedidos
+              image: busybox:1.37
+              command:
+                - sh
+                - -c
+                - |
+                  echo "09:58:11 INFO servico de pedidos iniciado"
+                  echo "09:58:40 INFO pedido 1040 recebido"
+                  echo "09:59:02 INFO pedido 1041 recebido"
+                  echo "09:59:31 ERRO pedido 1042 falhou: pagamento recusado pela operadora"
+                  echo "09:59:48 INFO pedido 1043 recebido"
+                  echo "10:00:07 INFO pedido 1044 recebido"
+                  n=1045
+                  while true; do
+                    echo "$(date +%T) INFO pedido $n recebido"
+                    n=$((n + 1))
+                    sleep 5
+                  done
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: relatorio
+          labels: {app: relatorio}
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: relatorio
+              image: busybox:1.73
+              command: ["sh", "-c", "echo 'relatorio de vendas: aguardando pedidos'; exec sleep infinity"]
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+        EOF
+        kubectl -n lab-fundamentos wait --for=condition=Ready pod/pedidos --timeout=240s
+      watch: |
+        kubectl -n lab-fundamentos get pods -o json | jq -r '
+          def estado:
+            ([.status.containerStatuses[]?]) as $c
+            | ([$c[] | .state.waiting.reason // .state.terminated.reason // empty] | first // "") as $r
+            | if .metadata.deletionTimestamp then "wait|encerrando"
+              elif .status.phase == "Succeeded" then "ok|terminou"
+              elif .status.phase == "Failed" then "bad|falhou"
+              elif ($r | test("BackOff|Err|OOM|Invalid|CannotRun")) then "bad|" + $r
+              elif .status.phase == "Running" and ($c | length > 0) and ($c | all(.ready)) then "ok|pronto"
+              else "wait|" + (if $r == "" then .status.phase else $r end) end;
+          .items[] | "pods|\(.metadata.name)|\(estado), \(.spec.containers[0].image), \([.status.containerStatuses[]?.restartCount] | add // 0) reinícios"'
     tasks:
-      - name: "Explorando o Cluster"
-        description: "Aprenda a verificar os componentes básicos de um cluster Kubernetes. Nesta seção, você vai conhecer os comandos essenciais para inspecionar e entender a estrutura do seu cluster."
-        steps:
-          - "Verifique se o kubectl está instalado. O kubectl é a ferramenta de linha de comando que permite interagir com clusters Kubernetes:"
-          - "`kubectl version`"
-          - "A saída acima mostra a versão do cliente (sua ferramenta kubectl) e a versão do servidor (o cluster Kubernetes)."
-          - "Agora, verifique os nós do cluster executando:"
-          - "`kubectl get nodes`"
-          - "Um nó é uma máquina de trabalho no Kubernetes (virtual ou física). Cada nó é gerenciado pelo plano de controle e contém os serviços necessários para executar os pods."
-          - "Para ver informações mais detalhadas sobre os nós, use a flag -o wide:"
-          - "`kubectl get nodes -o wide`"
-          - "Este comando exibe informações adicionais como IPs internos, sistema operacional, versão do container runtime e muito mais."
-          - "Agora, vamos verificar os namespaces disponíveis:"
-          - "`kubectl get namespaces`"
-          - "Namespaces são uma forma de dividir os recursos do cluster em grupos virtuais, permitindo o isolamento lógico entre aplicações."
-          - "Veja os pods do namespace kube-system, que contém os componentes internos do Kubernetes:"
-          - "`kubectl get pods -n kube-system`"
-          - "Este namespace contém componentes críticos como o kube-dns (CoreDNS), kube-proxy, e outros componentes essenciais para o funcionamento do cluster."
-          - "Examine os detalhes de um nó específico (substitua NODE_NAME pelo nome do nó obtido anteriormente):"
-          - "`kubectl describe node NODE_NAME`"
-          - "O comando describe fornece informações detalhadas sobre o recurso, incluindo capacidade, condições atuais, eventos e muito mais."
+      - name: "Veja o que já roda no cluster"
+        description: "O seu terminal já fala com o cluster, no namespace da equipe. Liste os pods que existem nele."
         tips:
-          - type: "info"
-            title: "kubectl - Sua ferramenta principal"
-            content: "O kubectl é a ferramenta de linha de comando para interagir com o Kubernetes. Sempre que tiver dúvidas sobre um comando, use kubectl --help ou kubectl [comando] --help. A documentação online também é excelente: kubernetes.io/docs/reference/kubectl/"
-          - type: "tip"
-            title: "Formatos de saída"
-            content: "Você pode mudar o formato de saída de qualquer comando kubectl usando -o yaml, -o json, -o wide. Para visualizações compactas, -o custom-columns é útil. Por exemplo: kubectl get pods -o custom-columns=NAME:.metadata.name,STATUS:.status.phase"
-          - type: "info"
-            title: "Estrutura do cluster Kubernetes"
-            content: "Um cluster Kubernetes consiste em um plano de controle (control plane) e nós de trabalho (worker nodes). O plano de controle gerencia o estado do cluster, enquanto os nós de trabalho executam as cargas de trabalho (pods)."
+          - title: "kubectl"
+            content: "Quase tudo no Kubernetes segue o formato kubectl VERBO RECURSO. Para listar, o verbo é get."
+        command: "kubectl get pods"
+        success: "São dois pods: pedidos está saudável e relatorio não sobe. O mapa mostra a mesma coisa, e você vai cuidar do relatorio mais adiante."
         validation:
-          - command: "kubectl get nodes -o name | wc -l | tr -d ' '"
-            expectedOutput: "1"
-            errorMessage: "Não foi possível listar os nós do cluster. Verifique se o cluster está em execução com 'kubectl get nodes'."
-      
-      - name: "Criando um Pod"
-        description: "Aprenda a criar e gerenciar pods, que são a menor unidade executável no Kubernetes. Nesta seção, você criará seu primeiro pod e explorará as formas de interagir com ele."
-        steps:
-          - "Primeiro, vamos criar um namespace dedicado para nossos exercícios. Usar namespaces é uma boa prática para organizar e isolar recursos:"
-          - "`kubectl create namespace k8s-demo`"
-          - "Resultado esperado: 'namespace/k8s-demo created'"
-          - "Agora, vamos criar um pod do Nginx. Pods são a menor unidade que pode ser implantada no Kubernetes e consistem em um ou mais containers."
-          - "Crie um arquivo pod.yaml com o seguinte conteúdo:"
-          - |
-            ```
-            apiVersion: v1
-            kind: Pod
-            metadata:
-              name: nginx-pod
-              namespace: k8s-demo
-              labels:
-                app: nginx
-            spec:
-              containers:
-              - name: nginx
-                image: nginx:latest
-                ports:
-                - containerPort: 80
-            ```
-          - "Explicação do arquivo:"
-          - "- apiVersion/kind: Define o tipo de recurso (Pod) e a versão da API"
-          - "- metadata: Contém nome, namespace e labels (etiquetas) do pod"
-          - "- spec: Define os containers que compõem o pod, incluindo imagem e portas"
-          - "Crie o pod aplicando o arquivo YAML:"
-          - "`kubectl apply -f pod.yaml`"
-          - "Verifique se o pod está rodando. O status 'Running' indica que o pod está funcionando corretamente:"
-          - "`kubectl get pods -n k8s-demo`"
-          - "Aguarde alguns segundos e verifique novamente, caso o status ainda não seja 'Running'."
-          - "Vamos verificar os logs do pod para confirmar que o Nginx está funcionando:"
-          - "`kubectl logs nginx-pod -n k8s-demo`"
-          - "Agora, vamos acessar o shell do pod para explorar seu interior:"
-          - "`kubectl exec -it nginx-pod -n k8s-demo -- /bin/bash`"
-          - "Você está agora dentro do container Nginx! Vamos verificar se o servidor web está respondendo:"
-          - "`curl localhost:80`"
-          - "Você deverá ver a página de boas-vindas do Nginx em HTML."
-          - "Digite 'exit' para sair do container e voltar ao seu terminal."
-          - "Para uma inspeção detalhada do pod, use o comando describe:"
-          - "`kubectl describe pod nginx-pod -n k8s-demo`"
-          - "Este comando mostra detalhes como eventos, condições, volumes, e muito mais."
+          - command: "grep -cE '^ *(kubectl|k) +(.* )?get +(.* )?(po|pod|pods|all)([ ,]|$)' /tmp/.girus-comandos 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Esperando você listar os pods"
+      - name: "Crie o seu primeiro pod"
+        description: "Suba um pod chamado site, com a imagem nginx:1.28-alpine, e espere ele ficar pronto."
         tips:
-          - type: "warning"
-            title: "Cuidado com imagens 'latest'"
-            content: "Em ambientes de produção, evite usar a tag 'latest' para imagens. Prefira versões específicas para garantir consistência e evitar surpresas em atualizações automáticas. Por exemplo, use nginx:1.21.3 em vez de nginx:latest."
-          - type: "info"
-            title: "Namespaces"
-            content: "Os namespaces são uma forma de criar isolamento virtual dentro do cluster. Eles permitem separar recursos, definir cotas e gerenciar permissões para diferentes equipes ou aplicações. Por padrão, os recursos são criados no namespace 'default'."
-          - type: "tip"
-            title: "Ciclo de vida dos Pods"
-            content: "Os pods podem passar por vários estados: Pending (aguardando agendamento), Running (executando), Succeeded (concluído com sucesso), Failed (falhou) ou Unknown (estado desconhecido). Use 'kubectl get pods' para verificar o estado atual."
+          - title: "Pod"
+            content: "O pod é a menor unidade do Kubernetes: um ou mais containers que nascem e morrem juntos."
+          - title: "Criar"
+            content: "kubectl run NOME --image=IMAGEM cria um pod com um container."
+        command: |-
+          kubectl run site --image=nginx:1.28-alpine
+          kubectl wait --for=condition=Ready pod/site --timeout=120s
+          kubectl get pods -o wide
+        success: "Você pediu um pod, o cluster escolheu o node, baixou a imagem e iniciou o container. A coluna READY diz quando ele pode trabalhar."
         validation:
-          - command: "kubectl get pod nginx-pod -n k8s-demo -o jsonpath='{.status.phase}' 2>/dev/null || echo ''"
-            expectedOutput: "Running"
-            errorMessage: "O Pod nginx-pod não está no estado Running. Verifique o status e os eventos com 'kubectl describe pod nginx-pod -n k8s-demo'."
-
-      - name: "Explorando Deployments"
-        description: "Aprenda sobre Deployments, que são recursos de nível superior para gerenciar aplicações em escala no Kubernetes."
-        steps:
-          - "Os Deployments são recursos que gerenciam ReplicaSets, que por sua vez gerenciam Pods. Eles facilitam atualizações, escalabilidade e outras operações."
-          - "Vamos criar um Deployment do Nginx com 3 réplicas:"
-          - "Crie um arquivo deployment.yaml com o seguinte conteúdo:"
-          - |
-            ```
-            apiVersion: apps/v1
-            kind: Deployment
-            metadata:
-              name: nginx-deployment
-              namespace: k8s-demo
-              labels:
-                app: nginx
-            spec:
-              replicas: 3
-              selector:
-                matchLabels:
-                  app: nginx
-              template:
-                metadata:
-                  labels:
-                    app: nginx
-                spec:
-                  containers:
-                  - name: nginx
-                    image: nginx:1.21
-                    ports:
-                    - containerPort: 80
-            ```
-          - "Explicação do arquivo:"
-          - "- replicas: Número de pods idênticos a serem mantidos"
-          - "- selector: Como o Deployment identifica os Pods que gerencia"
-          - "- template: Modelo para os Pods que serão criados"
-          - "Aplique o arquivo YAML:"
-          - "`kubectl apply -f deployment.yaml`"
-          - "Verifique se o Deployment foi criado:"
-          - "`kubectl get deployments -n k8s-demo`"
-          - "Veja os Pods criados pelo Deployment:"
-          - "`kubectl get pods -n k8s-demo -l app=nginx`"
-          - "Observe que o nome dos pods inclui o nome do deployment seguido por um identificador aleatório."
-          - "Vamos escalar o Deployment para 5 réplicas:"
-          - "`kubectl scale deployment nginx-deployment --replicas=5 -n k8s-demo`"
-          - "Verifique os Pods novamente para confirmar o aumento de réplicas:"
-          - "`kubectl get pods -n k8s-demo -l app=nginx`"
-          - "Para ver o histórico de implantações (útil para rollbacks):"
-          - "`kubectl rollout history deployment nginx-deployment -n k8s-demo`"
+          - command: "kubectl -n lab-fundamentos get pod site -o jsonpath='{.spec.containers[0].image}' 2>/dev/null"
+            expectedOutput: "nginx:1.28-alpine"
+            errorMessage: "Esperando um pod chamado site com a imagem nginx:1.28-alpine"
+          - command: "kubectl -n lab-fundamentos get pod site -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null"
+            expectedOutput: "true"
+            errorMessage: "O pod site ainda não está pronto"
+      - name: "Entre no pod e mude a página"
+        description: "Sem recriar o pod site, troque o conteúdo de /usr/share/nginx/html/index.html por uma página que tenha a palavra Giropops."
         tips:
-          - type: "info"
-            title: "Vantagens dos Deployments"
-            content: "Os Deployments oferecem várias vantagens sobre Pods isolados: gerenciamento de réplicas, atualizações controladas, rollbacks automáticos em caso de falha, e muito mais."
-          - type: "tip"
-            title: "Atualizações progressivas"
-            content: "O Kubernetes atualiza os Pods de forma gradual durante um rollout, garantindo alta disponibilidade. Isto é configurável através das estratégias de atualização (RollingUpdate ou Recreate)."
-          - type: "warning"
-            title: "Seletores e labels"
-            content: "Certifique-se que os seletores no spec.selector correspondam aos labels no spec.template.metadata.labels, caso contrário o Deployment não conseguirá gerenciar os Pods."
+          - title: "Executar dentro"
+            content: "kubectl exec POD -- COMANDO roda um comando dentro do container. Com -it você abre um terminal: kubectl exec -it site -- sh."
+          - title: "Conferir"
+            content: "O curl existe dentro do pod: kubectl exec site -- curl -s localhost mostra a página que o nginx está servindo."
+        command: |-
+          kubectl exec site -- sh -c 'echo "<h1>Loja Giropops</h1>" > /usr/share/nginx/html/index.html'
+          kubectl exec site -- curl -s localhost
+        success: "A página mudou, mas só dentro deste pod. Se ele for recriado, a mudança some: o que precisa durar vai na imagem ou em um volume."
         validation:
-          - command: "kubectl get deployment nginx-deployment -n k8s-demo -o jsonpath='{.status.replicas}' 2>/dev/null || echo ''"
-            expectedOutput: "5"
-            errorMessage: "O Deployment nginx-deployment não foi escalado para 5 réplicas. Verifique com 'kubectl get deployment nginx-deployment -n k8s-demo'."
+          - command: "kubectl -n lab-fundamentos exec site -- cat /usr/share/nginx/html/index.html 2>/dev/null | grep -ci giropops | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A página do pod site ainda não tem a palavra Giropops"
+      - name: "Ache o pedido que falhou"
+        description: "O pod pedidos registra cada pedido da loja, e o suporte avisou que um deles deu erro. Descubra o número desse pedido e grave só o número em ~/pedido.txt."
+        tips:
+          - title: "Logs"
+            content: "kubectl logs POD mostra o que o container escreveu na saída. É o primeiro lugar para olhar quando algo dá errado."
+          - title: "Filtrar"
+            content: "A saída é texto comum: dá para passar por grep e procurar a palavra ERRO."
+        command: |-
+          kubectl logs pedidos | grep ERRO
+          echo 1042 > ~/pedido.txt
+        success: "Pedido 1042, pagamento recusado. Aplicação em container escreve o log na saída padrão, e o Kubernetes guarda para você consultar."
+        validation:
+          - command: "test \"$(wc -l < ~/pedido.txt 2>/dev/null)\" -le 1 2>/dev/null && grep -qw 1042 ~/pedido.txt && echo ok || echo falta"
+            expectedOutput: "ok"
+            errorMessage: "Esperando o número do pedido com erro, sozinho, em ~/pedido.txt"
+      - name: "Descubra por que o relatorio não sobe"
+        description: "O pod relatorio está parado desde que foi criado. Investigue o motivo e deixe o pod rodando, sem mudar o nome dele."
+        tips:
+          - title: "Sem logs"
+            content: "O container nem chegou a iniciar, então não existe log. Quem conta essa história são os eventos, no fim de kubectl describe pod relatorio."
+          - title: "O erro"
+            content: "Leia com calma o nome da imagem que o cluster tentou baixar. A equipe usa a versão 1.37 do busybox."
+          - title: "Corrigir"
+            content: "A imagem é um dos poucos campos que dá para mudar em um pod que já existe, com kubectl set image ou kubectl edit."
+        command: |-
+          kubectl describe pod relatorio | tail -8
+          kubectl set image pod/relatorio relatorio=busybox:1.37
+          kubectl wait --for=condition=Ready pod/relatorio --timeout=120s
+        success: "Era um erro de digitação na versão da imagem. ImagePullBackOff quase sempre é isso: nome, versão ou permissão para baixar."
+        validation:
+          - command: "kubectl -n lab-fundamentos get pod relatorio -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null"
+            expectedOutput: "true"
+            errorMessage: "O pod relatorio ainda não está rodando"
+      - name: "Suba o cache da loja"
+        description: "A loja precisa de um cache. Crie o pod cache, com a imagem redis:7-alpine e o label camada=dados, rode redis-cli ping dentro dele e guarde a resposta em ~/cache.txt. O pod site não é mais necessário: remova."
+        challenge: true
+        tips:
+          - title: "Labels"
+            content: "Labels são etiquetas que você escolhe para organizar os objetos. O kubectl run aceita a opção --labels, e kubectl label funciona em pods que já existem."
+        command: |-
+          kubectl run cache --image=redis:7-alpine --labels=camada=dados
+          kubectl wait --for=condition=Ready pod/cache --timeout=120s
+          kubectl exec cache -- redis-cli ping > ~/cache.txt
+          kubectl delete pod site
+          kubectl get pods --show-labels
+        success: "O Redis respondeu PONG e o site sumiu para sempre: ninguém recria um pod solto. Quem cuida disso é o Deployment, assunto do próximo lab."
+        validation:
+          - command: "kubectl -n lab-fundamentos get pod cache -o jsonpath='{.spec.containers[0].image} {.metadata.labels.camada}' 2>/dev/null"
+            expectedOutput: "redis:7-alpine dados"
+            errorMessage: "Esperando o pod cache com a imagem redis:7-alpine e o label camada=dados"
+          - command: "grep -c PONG ~/cache.txt 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "A resposta do redis-cli ping ainda não está em ~/cache.txt"
+          - command: "kubectl -n lab-fundamentos get pod site --ignore-not-found -o name | wc -l | tr -d ' '"
+            expectedOutput: "0"
+            errorMessage: "O pod site ainda existe"

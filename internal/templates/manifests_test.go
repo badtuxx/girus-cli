@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed manifests/*.yaml
+//go:embed manifests/*.yaml manifests_es/*.yaml
 var manifests embed.FS
 
 func TestYAMLFilesAreValid(t *testing.T) {
@@ -80,5 +80,48 @@ func TestListAndGetManifests(t *testing.T) {
 				t.Errorf("YAML inválido em %s: %v", name, err)
 			}
 		})
+	}
+}
+
+// O backend ignora um lab cujo YAML interno não abre: o aluno simplesmente não o vê.
+func TestEveryLabLoadsInTheBackend(t *testing.T) {
+	for _, dir := range []string{"manifests", "manifests_es"} {
+		entries, err := fs.ReadDir(manifests, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]string{}
+		for _, entry := range entries {
+			file := dir + "/" + entry.Name()
+			data, err := manifests.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var configMap struct {
+				Kind string            `yaml:"kind"`
+				Data map[string]string `yaml:"data"`
+			}
+			// Arquivos com vários documentos, como o do deploy, não são labs
+			if yaml.Unmarshal(data, &configMap) != nil || configMap.Kind != "ConfigMap" || configMap.Data["lab.yaml"] == "" {
+				continue
+			}
+			var lab struct {
+				Name  string        `yaml:"name"`
+				Title string        `yaml:"title"`
+				Image string        `yaml:"image"`
+				Tasks []interface{} `yaml:"tasks"`
+			}
+			if err := yaml.Unmarshal([]byte(configMap.Data["lab.yaml"]), &lab); err != nil {
+				t.Errorf("%s: o lab não abre: %v", file, err)
+				continue
+			}
+			if lab.Name == "" || lab.Title == "" || lab.Image == "" || len(lab.Tasks) == 0 {
+				t.Errorf("%s: faltam nome, título, imagem ou tarefas", file)
+			}
+			if other, repeated := names[lab.Name]; repeated {
+				t.Errorf("%s e %s têm o mesmo nome de lab", file, other)
+			}
+			names[lab.Name] = file
+		}
 	}
 }

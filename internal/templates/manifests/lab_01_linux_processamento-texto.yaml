@@ -8,173 +8,171 @@ metadata:
 data:
   lab.yaml: |
     name: linux-processamento-texto
-    title: "Processamento de Texto no Linux: grep, sed, awk"
-    description: "Domine as ferramentas essenciais de manipulação de texto no Linux, aprendendo a buscar padrões com grep, editar fluxos de texto com sed e processar dados estruturados com awk. Este laboratório guiado fornece uma base sólida para automação, análise de logs e administração de sistemas Linux através do processamento eficiente de texto."
-    duration: 25m
-    image: "linuxtips/girus-devops:0.1"
+    title: "O que derrubou a Black Friday"
+    description: "A loja falhou na noite mais importante do ano, e só restaram os arquivos. Use grep, sort, awk e sed para achar os erros, somar as vendas e contar o que aconteceu."
+    category: linux
+    level: intermediario
+    duration: 30m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [dados, relatório, configuração]
+      shortcuts: ["head -3 ~/dados/acesso.log", "head -5 ~/dados/vendas.csv", "cat ~/config/*.conf", "ls -l ~/relatorio"]
+      setup: |
+        set -e
+        rm -rf ~/dados ~/relatorio ~/config
+        mkdir -p ~/dados ~/relatorio ~/config
+        awk 'BEGIN {
+          split("/ /busca /produto/500 /carrinho /checkout /produto/12 /fretes", rota, " ")
+          for (i = 0; i < 900; i++) {
+            hora = 18 + int(i / 180); r = rota[(i * 5 + int(i / 7)) % 7 + 1]; k = i % 12
+            ip = k < 3 ? "203.0.113.50" : k < 5 ? "198.51.100.7" : k < 6 ? "192.0.2.88" : "198.18.4." (10 + i % 23)
+            codigo = 200; bytes = 900 + (i * 37) % 4000
+            if (i % 17 == 0) bytes = 500
+            if (r == "/fretes" && i % 3 == 0) codigo = 404
+            if (r == "/checkout" && (hora == 20 || i % 11 == 0)) codigo = 500
+            if (r == "/busca" && i % 13 == 0) codigo = 500
+            if (codigo == 500) bytes = 162
+            printf "%s - - [27/Nov/2026:%02d:%02d:%02d -0300] \"GET %s HTTP/1.1\" %d %d\n", ip, hora, int((i % 180) / 3), (i % 3) * 20 + i % 19, r, codigo, bytes
+          }
+        }' > ~/dados/acesso.log
+        awk 'BEGIN {
+          split("camiseta caneca adesivo moletom", nome, " "); split("80 45 10 190", preco, " ")
+          print "pedido;produto;quantidade;preco;situacao"
+          for (i = 1; i <= 150; i++) {
+            p = (i * 3 + int(i / 5)) % 4 + 1
+            print 1000 + i ";" nome[p] ";" i % 4 + 1 ";" preco[p] ";" (i % 6 == 0 ? "cancelado" : i % 10 == 0 ? "pendente" : "pago")
+          }
+        }' > ~/dados/vendas.csv
+        printf 'nome=loja\nbanco=banco-antigo.giropops.internal\nporta=5432\n' > ~/config/loja.conf
+        printf 'nome=checkout\nbanco=banco-antigo.giropops.internal\nleitura=banco-antigo.giropops.internal\n' > ~/config/checkout.conf
+        printf 'nome=busca\nbanco=banco-antigo.giropops.internal\nrelatorios=banco-antigo-relatorios.giropops.internal\n' > ~/config/busca.conf
+      watch: |
+        for f in acesso.log vendas.csv; do [ -f ~/dados/$f ] && echo "dados|$f|ok|$(wc -l < ~/dados/$f) linhas"; done
+        for f in erros.txt top-ips.txt faturamento.txt incidente.txt; do
+          if [ -s ~/relatorio/$f ]; then echo "relatório|$f|ok|$(wc -l < ~/relatorio/$f) linhas"; else echo "relatório|$f|wait|ainda não foi escrito"; fi
+        done
+        for f in ~/config/*.conf; do
+          if grep -q 'banco-antigo\.' "$f"; then echo "configuração|${f##*/}|bad|usa o banco antigo"; else echo "configuração|${f##*/}|ok|usa o banco novo"; fi
+        done
+        for f in ~/config/*.bak; do [ -f "$f" ] && echo "configuração|${f##*/}|ok|cópia de segurança"; done
     tasks:
-      - name: "Buscando Padrões com grep"
-        description: "Aprenda a utilizar o grep para encontrar e filtrar texto por padrões, compreendendo suas principais opções e casos de uso para análise de arquivos e logs."
-        steps:
-          - "O **grep** (Global Regular Expression Print) é uma das ferramentas mais importantes para processamento de texto no Linux. Ele permite buscar padrões específicos em arquivos ou na saída de outros comandos, sendo fundamentalmente útil para administração de sistemas e análise de logs."
-          - "O grep trabalha linha por linha, examinando cada uma para determinar se contém o padrão de busca especificado, exibindo apenas as linhas que correspondem ao critério."
-          - "Vamos começar criando um arquivo de exemplo para demonstrar as funcionalidades do grep:"
-          - |
-            `cat > arquivo_exemplo.txt << EOL
-            Linha 1 com a palavra linux
-            Linha 2 sem a palavra
-            Linha 3 com linux novamente
-            LINHA 4 COM LINUX
-            EOL`
-          - "Este comando cria um arquivo chamado <code>arquivo_exemplo.txt</code> com 4 linhas diferentes. Usamos o operador de redirecionamento <code>></code> para enviar a saída do comando <code>cat</code> para o arquivo, e o delimitador <code>EOL</code> (End Of Line) para indicar o início e fim do conteúdo."
-          - "**Busca básica com grep:**"
-          - "A forma mais simples de usar o grep é fornecer um padrão de busca e o nome do arquivo:"
-          - "`grep 'linux' arquivo_exemplo.txt`"
-          - "Este comando mostrará apenas as linhas que contêm a palavra 'linux'. Observe que, por padrão, o grep é case-sensitive (sensível a maiúsculas/minúsculas), então 'linux' e 'LINUX' são tratados como padrões diferentes."
-          - "**Ignorando case (maiúsculas/minúsculas):**"
-          - "Para realizar uma busca que ignore diferenças entre maiúsculas e minúsculas, usamos a flag <code>-i</code> (insensitive):"
-          - "`grep -i 'linux' arquivo_exemplo.txt`"
-          - "Agora o grep exibirá todas as linhas que contêm 'linux', 'LINUX', 'Linux', ou qualquer variação de capitalização."
-          - "**Contando ocorrências:**"
-          - "Em vez de exibir as linhas correspondentes, podemos apenas contar quantas delas existem com a flag <code>-c</code> (count):"
-          - "`grep -c -i 'linux' arquivo_exemplo.txt`"
-          - "Este comando retornará <code>3</code>, indicando que três linhas contêm a palavra 'linux' (em qualquer capitalização)."
-          - "**Buscas mais avançadas:**"
-          - "O grep também permite buscas mais complexas usando expressões regulares. Por exemplo, para encontrar linhas que começam com 'Linha':"
-          - "`grep '^Linha' arquivo_exemplo.txt`"
-          - "O caractere <code>^</code> é um metacaractere que representa o início de uma linha."
-          - "Para encontrar linhas que terminam com 'novamente':"
-          - "`grep 'novamente$' arquivo_exemplo.txt`"
-          - "O caractere <code>$</code> representa o fim de uma linha."
-          - "**Mostrando o contexto:**"
-          - "Às vezes, é útil ver algumas linhas antes ou depois do resultado. Podemos usar as flags <code>-B</code> (before) e <code>-A</code> (after):"
-          - "`grep -A 1 -B 1 'sem' arquivo_exemplo.txt`"
-          - "Este comando mostrará a linha que contém 'sem', mais uma linha antes e uma depois, proporcionando contexto ao resultado."
+      - name: "Separe os erros de verdade"
+        description: "O log de acesso está em ~/dados/acesso.log. Guarde em ~/relatorio/erros.txt as linhas inteiras das requisições que terminaram com o código 500. Cuidado: existe um produto de número 500 e há respostas de 500 bytes."
         tips:
-          - type: "info"
-            title: "O poder do grep"
-            content: "grep é extremamente útil para buscar informações em logs, arquivos de configuração e saídas de outros comandos. Explore opções como -r (recursivo), -v (inverter busca), -n (número da linha)."
-          - type: "tip"
-            title: "Combinando grep com outros comandos"
-            content: "grep é frequentemente usado com pipes (|) para filtrar a saída de outros comandos. Por exemplo: `ps aux | grep nginx` para encontrar processos do Nginx em execução."
-          - type: "warning"
-            title: "Performance em arquivos grandes"
-            content: "Para buscas em arquivos muito grandes, considere usar ferramentas mais específicas como `zgrep` para arquivos comprimidos ou `ack`/`ag` que são otimizadas para buscas rápidas."
+          - title: "Leia uma linha antes"
+            content: "O código da resposta vem logo depois do pedido entre aspas. O último número é o tamanho em bytes."
+          - title: "Seja específico"
+            content: "Procurar só 500 traz linhas demais. Inclua no padrão o que vem antes do código: a aspa que fecha o pedido e um espaço. Use aspas simples em volta do padrão."
+          - title: "Outro caminho"
+            content: "O awk separa a linha por espaços. O código é o nono campo, $9."
+        command: |-
+          grep '" 500 ' ~/dados/acesso.log > ~/relatorio/erros.txt
+          wc -l ~/relatorio/erros.txt
+        success: "Só os erros reais ficaram. Um padrão que descreve o contexto evita os falsos positivos que uma palavra solta traz."
         validation:
-          - command: "grep -c -i 'linux' arquivo_exemplo.txt"
+          - command: "test -s ~/relatorio/erros.txt && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta o arquivo ~/relatorio/erros.txt"
+          - command: |-
+              sobra=$(awk '$9 != 500' ~/relatorio/erros.txt | wc -l)
+              falta=$(awk '$9 == 500' ~/dados/acesso.log | sort | comm -23 - <(sort ~/relatorio/erros.txt) | wc -l)
+              if [ "$sobra" -gt 0 ]; then echo "$sobra linhas não são erro 500"; elif [ "$falta" -gt 0 ]; then echo "faltam $falta erros"; else echo ok; fi
+            expectedOutput: "ok"
+            errorMessage: "O arquivo ainda não está certo: {output}"
+      - name: "Descubra quem mais acessou"
+        description: "Escreva em ~/relatorio/top-ips.txt os 3 endereços IP com mais acessos em todo o log, do maior para o menor. Cada linha deve ter a quantidade e o IP."
+        tips:
+          - title: "Um campo por linha"
+            content: "O IP é o primeiro campo. awk '{print $1}' mostra só ele."
+          - title: "Contar repetidos"
+            content: "uniq -c conta linhas repetidas, mas só quando estão juntas. Por isso o sort vem antes."
+          - title: "Os maiores primeiro"
+            content: "Um segundo sort, com -r e -n, ordena pelos números de forma decrescente. head corta o resto."
+        command: |-
+          awk '{print $1}' ~/dados/acesso.log | sort | uniq -c | sort -rn | head -3 > ~/relatorio/top-ips.txt
+          cat ~/relatorio/top-ips.txt
+        success: "Um único IP fez um quarto dos acessos. A sequência sort, uniq -c, sort -rn responde a qualquer pergunta do tipo quem mais aparece."
+        validation:
+          - command: "grep -c . ~/relatorio/top-ips.txt 2>/dev/null"
             expectedOutput: "3"
-            errorMessage: "O comando grep -c -i não retornou o número esperado de linhas. Verifique se o arquivo foi criado corretamente."
-
-      - name: "Editando Fluxos com sed"
-        description: "Compreenda como o sed (Stream Editor) pode ser usado para transformar texto usando substituições, deleções e outros tipos de manipulações em arquivos ou fluxos de dados."
-        steps:
-          - "O **sed** (Stream Editor) é uma poderosa ferramenta de processamento de texto que permite transformar o conteúdo de um arquivo ou fluxo de dados sem necessidade de abrir um editor interativo. O sed trabalha como um editor não-interativo que processa o texto linha por linha, aplicando as transformações especificadas."
-          - "Vamos continuar usando o arquivo de exemplo que criamos anteriormente para demonstrar as capacidades do sed:"
-          - "**Substituição básica:**"
-          - "A operação mais comum no sed é a substituição de texto usando o comando <code>s</code> (substitute):"
-          - "`sed 's/linux/GIRUS/' arquivo_exemplo.txt`"
-          - "Este comando substitui a primeira ocorrência de 'linux' por 'GIRUS' em cada linha do arquivo. Por padrão, o sed não altera o arquivo original, apenas exibe o resultado da transformação."
-          - "Observe que apenas a primeira ocorrência em cada linha é substituída. Se uma linha tiver mais de uma ocorrência de 'linux', apenas a primeira será alterada."
-          - "**Substituição global e insensitiva a maiúsculas/minúsculas:**"
-          - "Para substituir todas as ocorrências em cada linha, usamos a flag <code>g</code> (global). Para ignorar maiúsculas/minúsculas, usamos a flag <code>i</code> (insensitive):"
-          - "`sed 's/linux/GIRUS/gi' arquivo_exemplo.txt`"
-          - "Este comando substitui todas as ocorrências de 'linux' (independente da capitalização) por 'GIRUS' em todo o arquivo."
-          - "**Editando apenas linhas específicas:**"
-          - "O sed também permite aplicar comandos apenas a linhas que correspondem a um padrão. Por exemplo, vamos deletar todas as linhas que contêm a palavra 'sem':"
-          - "`sed '/sem/d' arquivo_exemplo.txt`"
-          - "Aqui, <code>/sem/</code> é um padrão de busca e <code>d</code> é o comando de deleção. Este comando remove completamente todas as linhas que contêm 'sem'."
-          - "**Modificando múltiplas linhas:**"
-          - "Podemos combinar várias operações usando múltiplos comandos separados por ponto e vírgula. Por exemplo, vamos substituir 'linux' por 'GIRUS' e 'LINHA' por 'Registro':"
-          - "`sed 's/linux/GIRUS/gi; s/LINHA/Registro/g' arquivo_exemplo.txt`"
-          - "**Editando arquivos no lugar:**"
-          - "Por padrão, o sed não modifica o arquivo original. Para salvar as alterações diretamente no arquivo, usamos a flag <code>-i</code> (in-place):"
-          - "`sed -i 's/linux/GIRUS/gi' arquivo_exemplo.txt`"
-          - "Este comando modifica o arquivo original diretamente. Em sistemas BSD como macOS, você precisa fornecer uma extensão de backup: <code>sed -i '' 's/linux/GIRUS/gi' arquivo_exemplo.txt</code>"
-          - "**Aplicando condicionais:**"
-          - "Também podemos aplicar comandos apenas a linhas específicas por número. Por exemplo, para substituir 'linux' por 'GIRUS' apenas na primeira linha:"
-          - "`sed '1 s/linux/GIRUS/' arquivo_exemplo.txt`"
-          - "Ou para substituir apenas nas linhas 1 a 3:"
-          - "`sed '1,3 s/linux/GIRUS/g' arquivo_exemplo.txt`"
+            errorMessage: "O arquivo top-ips.txt precisa ter 3 linhas. Agora: {output}"
+          - command: |-
+              norma() { awk '{ip = n = ""; for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ip = $i; else if ($i ~ /^[0-9]+$/) n = $i; print n, ip}'; }
+              certo=$(awk '{print $1}' ~/dados/acesso.log | sort | uniq -c | sort -rn | head -3 | norma)
+              [ "$(norma < ~/relatorio/top-ips.txt)" = "$certo" ] && echo ok
+            expectedOutput: "ok"
+            errorMessage: "As linhas não são os 3 maiores, com quantidade e IP, do maior para o menor"
+      - name: "Some o que foi vendido"
+        description: "O financeiro quer o faturamento da noite: quantidade vezes preço, somando só os pedidos com situação pago em ~/dados/vendas.csv. Escreva apenas o número em ~/relatorio/faturamento.txt."
         tips:
-          - type: "tip"
-            title: "Sintaxe do sed"
-            content: "A sintaxe básica para substituição é 's/padrão/substituição/flags'. Flags comuns: g (global, todas ocorrências), i (case-insensitive), p (print)."
-          - type: "warning"
-            title: "Backup antes de editar"
-            content: "Ao usar a opção -i para editar arquivos no lugar, é recomendável fazer um backup ou especificar uma extensão de backup (ex: `sed -i.bak`) para evitar perda acidental de dados."
-          - type: "info"
-            title: "Expressões regulares"
-            content: "O sed suporta expressões regulares básicas por padrão. Para usar expressões regulares estendidas (como `+`, `?`, etc.), use a opção -E ou -r dependendo da sua distribuição Linux."
+          - title: "Outro separador"
+            content: "O arquivo usa ponto e vírgula. A opção -F ';' diz isso ao awk. Quantidade é $3, preço é $4 e situação é $5."
+          - title: "Filtrar e acumular"
+            content: "A forma é awk 'condição {ação} END {print total}'. A condição escolhe as linhas, e o bloco END roda depois da última."
+        command: |-
+          awk -F ';' '$5 == "pago" {total += $3 * $4} END {print total}' ~/dados/vendas.csv > ~/relatorio/faturamento.txt
+          cat ~/relatorio/faturamento.txt
+        success: "Uma linha de awk fez o trabalho de uma planilha. Filtrar pela situação evitou contar dinheiro que nunca entrou."
         validation:
-          - command: "sed 's/linux/GIRUS/gi' arquivo_exemplo.txt | grep -c 'GIRUS'"
+          - command: "test -s ~/relatorio/faturamento.txt && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta o arquivo ~/relatorio/faturamento.txt"
+          - command: |-
+              pago=$(awk -F';' '$5 == "pago" {t += $3 * $4} END {print t}' ~/dados/vendas.csv)
+              tudo=$(awk -F';' 'NR > 1 {t += $3 * $4} END {print t}' ~/dados/vendas.csv)
+              awk -v p="$pago" -v t="$tudo" 'NF {print $1 == p ? "ok" : $1 == t ? "entraram pedidos que não foram pagos" : "a soma não confere"; exit}' ~/relatorio/faturamento.txt
+            expectedOutput: "ok"
+            errorMessage: "O valor não está certo: {output}"
+      - name: "Troque o banco em todas as configurações"
+        description: "O banco saiu de banco-antigo.giropops.internal e foi para banco-novo.giropops.internal. Atualize os três arquivos .conf de ~/config e deixe ao lado de cada um o original, com o final .bak (loja.conf.bak). O servidor banco-antigo-relatorios não mudou e deve continuar igual."
+        tips:
+          - title: "Substituir texto"
+            content: "sed 's/antes/depois/g' ARQUIVO mostra o texto trocado na tela, sem alterar nada. Confira assim primeiro."
+          - title: "Gravar com cópia"
+            content: "sed -i.bak altera o arquivo e guarda o original com .bak no nome. Se rodar duas vezes, a segunda cópia passa por cima da primeira."
+          - title: "Não pegar o vizinho"
+            content: "Coloque o ponto que vem depois de antigo no padrão. No sed, um ponto literal se escreve com barra invertida: \\."
+        command: |-
+          sed -i.bak 's/banco-antigo\.giropops/banco-novo.giropops/g' ~/config/*.conf
+          grep banco ~/config/*.conf
+        success: "Três arquivos corrigidos de uma vez, com caminho de volta. O ponto escapado protegeu o servidor de relatórios."
+        validation:
+          - command: "grep -l 'banco-antigo\\.giropops' ~/config/*.conf | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Arquivos que ainda usam o banco antigo: {output}"
+          - command: "grep -c 'relatorios=banco-antigo-relatorios.giropops.internal' ~/config/busca.conf"
+            expectedOutput: "1"
+            errorMessage: "O endereço de banco-antigo-relatorios em busca.conf foi alterado, e não deveria"
+          - command: "grep -l 'banco-antigo\\.giropops' ~/config/{loja,checkout,busca}.conf.bak 2>/dev/null | wc -l"
             expectedOutput: "3"
-            errorMessage: "A substituição com sed não parece ter funcionado corretamente. Verifique a sintaxe do comando."
-
-      - name: "Processando Colunas com awk"
-        description: "Explore a linguagem de programação awk para processar e analisar dados estruturados em colunas, aprendendo a extrair, transformar e formatar informações específicas."
-        steps:
-          - "O **awk** é uma linguagem de programação completa, especializada no processamento de dados baseados em texto. Diferente do grep e sed, que funcionam principalmente com linhas inteiras, o awk é particularmente útil para processar dados estruturados em colunas ou campos."
-          - "O nome 'awk' vem das iniciais de seus criadores: Alfred **A**ho, Peter **W**einberger e Brian **K**ernighan. Esta ferramenta tem capacidades avançadas para manipulação de dados, incluindo variáveis, funções, e estruturas condicionais."
-          - "Para demonstrar o poder do awk, vamos criar um arquivo com dados estruturados em colunas:"
-          - |
-            `cat > arquivo_colunas.txt << EOL
-            col1 col2 col3
-            val1 val2 val3
-            xyz abc 123
-            EOL`
-          - "Este arquivo simula dados tabulares, com três colunas separadas por espaços."
-          - "**Conceito fundamental: campos e registros**"
-          - "No awk, cada linha do arquivo é considerada um 'registro', e cada palavra (ou conjunto de caracteres separados por delimitadores) é um 'campo'. Por padrão, os campos são separados por espaços em branco (espaços ou tabs)."
-          - "- O registro completo é referenciado como <code>$0</code>"
-          - "- Os campos individuais são referenciados como <code>$1</code>, <code>$2</code>, <code>$3</code>, etc."
-          - "- <code>$NF</code> refere-se ao último campo (NF = Number of Fields)"
-          - "**Imprimindo campos específicos:**"
-          - "O comando mais básico do awk é imprimir um ou mais campos de cada linha:"
-          - "`awk '{print $1}' arquivo_colunas.txt`"
-          - "Este comando imprime apenas o primeiro campo (coluna) de cada linha."
-          - "Para imprimir múltiplos campos com formatação customizada:"
-          - "`awk '{print \"Coluna 1: \" $1, \"Coluna 3: \" $3}' arquivo_colunas.txt`"
-          - "Observe que o awk permite incluir texto literal entre aspas na saída."
-          - "**Imprimindo o último campo:**"
-          - "Para imprimir o último campo de cada linha, independentemente de quantos campos a linha tenha:"
-          - "`awk '{print $NF}' arquivo_colunas.txt`"
-          - "A variável especial <code>NF</code> contém o número de campos da linha atual, então <code>$NF</code> se refere ao último campo."
-          - "**Aplicando condições:**"
-          - "O awk permite processar apenas linhas que atendam a certas condições. Por exemplo, para imprimir apenas linhas onde o terceiro campo é 'val3':"
-          - "`awk '$3 == \"val3\" {print $0}' arquivo_colunas.txt`"
-          - "Aqui, <code>$3 == \"val3\"</code> é uma condição que deve ser satisfeita para que o bloco de código entre chaves seja executado."
-          - "**Usando separadores diferentes:**"
-          - "Por padrão, o awk considera espaços em branco como separadores de campo. Podemos especificar um separador diferente com a opção <code>-F</code>. Vamos criar um arquivo CSV para demonstrar:"
-          - |
-            `cat > arquivo_csv.txt << EOL
-            Nome,Idade,Cidade
-            João,35,São Paulo
-            Maria,28,Rio de Janeiro
-            Pedro,42,Belo Horizonte
-            EOL`
-          - "Agora podemos processar este arquivo especificando a vírgula como separador:"
-          - "`awk -F, '{print \"Nome: \" $1, \"Idade: \" $2}' arquivo_csv.txt`"
-          - "**Cálculos e variáveis:**"
-          - "O awk suporta operações matemáticas e variáveis. Por exemplo, para calcular a média de idade no nosso arquivo CSV:"
-          - "`awk -F, 'NR>1 {sum+=$2; count++} END {print \"Média de idade: \" sum/count}' arquivo_csv.txt`"
-          - "Este comando mais complexo:"
-          - "1. Usa <code>NR>1</code> para pular o cabeçalho (NR = Number of Record, o número da linha atual)"
-          - "2. Para cada linha processada, adiciona o valor do segundo campo (<code>$2</code>, a idade) à variável <code>sum</code> e incrementa <code>count</code>"
-          - "3. Quando o processamento termina (bloco <code>END</code>), calcula e imprime a média (sum/count)"
+            errorMessage: "Cópias .bak com o conteúdo original: {output} de 3"
+          - command: |-
+              for f in loja checkout busca; do sed 's/banco-antigo\.giropops/banco-novo.giropops/g' ~/config/$f.conf.bak | cmp -s - ~/config/$f.conf || echo $f.conf; done | paste -sd' ' | sed 's/^$/ok/' | grep . || echo ok
+            expectedOutput: "ok"
+            errorMessage: "Mudou algo além do endereço do banco em: {output}"
+      - name: "Conte o que aconteceu"
+        description: "Falta fechar o relatório: qual rota mais devolveu erro 500, e em que hora do dia ela mais falhou? Escreva em ~/relatorio/incidente.txt duas linhas, rota=/caminho e hora=HH, com a hora em dois dígitos."
+        challenge: true
         tips:
-          - type: "info"
-            title: "awk para dados tabulares"
-            content: "awk é poderoso para processar arquivos CSV ou qualquer dado delimitado por espaços/tabs. Ele trata cada linha como um registro e cada palavra como um campo ($1, $2, ... $NF)."
-          - type: "tip"
-            title: "Blocos especiais BEGIN e END"
-            content: "O awk permite definir blocos de código para serem executados antes de processar qualquer linha (BEGIN) e após processar todas as linhas (END), útil para inicializar variáveis ou imprimir resultados finais."
-          - type: "warning"
-            title: "Performance em grandes datasets"
-            content: "Para processamento de grandes volumes de dados, considere ferramentas mais especializadas como pandas (Python) ou utilizar o GNU awk (gawk) que possui extensões que podem melhorar a performance."
+          - title: "Você já tem metade"
+            content: "~/relatorio/erros.txt só tem os erros. A receita de contar e ordenar da segunda tarefa funciona com qualquer campo."
+          - title: "A hora está dentro da data"
+            content: "O campo $4 é [27/Nov/2026:20:14:05. Separando por dois pontos, com awk -F: ou cut -d: -f2, a hora é o segundo pedaço."
+          - title: "Uma pergunta de cada vez"
+            content: "Descubra primeiro a rota ($7). Depois filtre só as linhas dela e conte as horas."
+        command: |-
+          awk '{print $7}' ~/relatorio/erros.txt | sort | uniq -c | sort -rn
+          grep 'GET /checkout ' ~/relatorio/erros.txt | cut -d: -f2 | sort | uniq -c | sort -rn
+          printf 'rota=/checkout\nhora=20\n' > ~/relatorio/incidente.txt
+        success: "O checkout caiu às 20h, no pico. Com quatro comandos você saiu de 900 linhas para uma frase que o time inteiro entende."
         validation:
-          - command: "awk '{print $1}' arquivo_colunas.txt | head -n 1"
-            expectedOutput: "col1"
-            errorMessage: "O awk não parece estar imprimindo a primeira coluna corretamente."
-          - command: "awk -F, 'NR>1 {sum+=$2} END {print sum}' arquivo_csv.txt"
-            expectedOutput: "105"
-            errorMessage: "A soma das idades no arquivo CSV não está correta. Verifique se o arquivo foi criado adequadamente." 
+          - command: |-
+              rota=$(awk '$9 == 500 {print $7}' ~/dados/acesso.log | sort | uniq -c | sort -rn | awk 'NR == 1 {print $2}')
+              grep -qx "rota=$rota *" ~/relatorio/incidente.txt && echo ok
+            expectedOutput: "ok"
+            errorMessage: "A linha rota= ainda não aponta a rota com mais erros 500"
+          - command: |-
+              hora=$(awk '$9 == 500 && $7 == "/checkout"' ~/dados/acesso.log | cut -d: -f2 | sort | uniq -c | sort -rn | awk 'NR == 1 {print $2}')
+              grep -qx "hora=$hora *" ~/relatorio/incidente.txt && echo ok
+            expectedOutput: "ok"
+            errorMessage: "A linha hora= ainda não aponta a hora em que essa rota mais falhou"

@@ -8,272 +8,178 @@ metadata:
 data:
   lab.yaml: |
     name: docker-fundamentos-redes
-    title: "Redes no Docker: Conceitos e Implementação"
-    description: "Aprenda os fundamentos de redes no Docker, compreendendo os diferentes drivers de rede (bridge, host, none), os mecanismos de isolamento e comunicação entre containers, e como implementar redes personalizadas para aplicações multi-container. Este laboratório guiado explora conceitos práticos essenciais para criar arquiteturas de aplicações containerizadas eficientes e seguras."
+    title: "A loja não encontra o cache"
+    description: "A API da Giropops está no ar, o cache também, e mesmo assim um não acha o outro. Descubra por quê, conecte os dois e desenhe redes que só deixam passar o necessário."
+    category: docker
+    level: intermediario
     duration: 35m
-    image: "linuxtips/girus-devops:0.1"
-    privileged: true # Necessário para gerenciar redes Docker
+    image: "linuxtips/girus-docker-lab:1.0"
+    live:
+      groups: [containers, redes]
+      shortcuts: ["docker ps", "docker network ls", "docker logs --tail 5 api", "curl localhost:8080"]
+      setup: |
+        set -e
+        girus-docker
+        docker ps -aq | xargs -r docker rm -f -v >/dev/null
+        docker network prune -f >/dev/null
+        rm -rf ~/loja ~/causa.txt && mkdir -p ~/loja
+        cat > ~/loja/api.py <<'EOF'
+        import os, signal, socket, sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        CACHE = os.environ["CACHE_HOST"]
+
+        def visitas():
+            with socket.create_connection((CACHE, 6379), timeout=2) as s:
+                s.sendall(b"INCR visitas\r\n")
+                return s.recv(64).decode().strip().lstrip(":")
+
+        class Loja(BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    codigo, texto = 200, f"Loja Giropops, visita {visitas()}\n"
+                except OSError as erro:
+                    print(f"ERRO ao falar com {CACHE}:6379: {erro}", flush=True)
+                    codigo, texto = 503, "Loja fora do ar\n"
+                self.send_response(codigo)
+                self.end_headers()
+                self.wfile.write(texto.encode())
+
+            def log_message(self, *args):
+                pass
+
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        print("API da loja ouvindo na porta 8080", flush=True)
+        ThreadingHTTPServer(("", 8080), Loja).serve_forever()
+        EOF
+        cat > ~/loja/site.conf <<'EOF'
+        server {
+          listen 80;
+          location / {
+            proxy_pass http://api:8080;
+          }
+        }
+        EOF
+        docker run -d --name cache -p 6379:6379 redis:7-alpine >/dev/null
+        docker run -d --name api -p 8080:8080 -e CACHE_HOST=cache -v ~/loja/api.py:/api.py:ro python:3.13-alpine python /api.py >/dev/null
+      watch: |
+        docker ps -aq | xargs -r docker inspect --format '{{.Name}}|{{.State.Status}}|redes: {{range $n, $r := .NetworkSettings.Networks}}{{$n}} {{end}}{{range $p, $h := .HostConfig.PortBindings}}{{range $h}}, porta {{.HostPort}} aberta{{end}}{{end}}' | awk -F'|' '{e=$2=="running"?"ok":($2=="exited"||$2=="dead")?"bad":"wait"; print "containers|"substr($1,2)"|"e"|"$3}'
+        docker network ls -q | xargs -r docker network inspect --format '{{.Name}}|{{.Internal}}|{{range .Containers}}{{.Name}} {{end}}' | awk -F'|' '$1!="host"&&$1!="none"{print "redes|"$1"|"($3==""?"wait":"ok")"|"($2=="true"?"interna, ":"")($3==""?"ninguém conectado":$3)}'
     tasks:
-      - name: "Fundamentos de Redes no Docker"
-        description: "Compreenda a arquitetura de rede do Docker, os tipos de drivers disponíveis e como o Docker gerencia a comunicação entre containers e com o mundo externo."
-        steps:
-          - "**Arquitetura de Redes no Docker**"
-          - "O Docker implementa um sistema de redes sofisticado que permite diferentes níveis de isolamento e conectividade entre containers. Esta arquitetura é baseada em **drivers de rede** que fornecem diferentes implementações para casos de uso específicos."
-          - "**Os quatro componentes principais da rede Docker são:**"
-          - "1. **Container Network Model (CNM)**: O modelo conceitual que define a rede Docker"
-          - "2. **Libnetwork**: A implementação real do CNM no Docker"
-          - "3. **Drivers**: Plugins que implementam diferentes tipos de rede (bridge, host, overlay, etc.)"
-          - "4. **IPAM Drivers**: Gerenciamento de endereços IP (alocação de IPs, subredes, etc.)"
-          - "**Principais Drivers de Rede no Docker**"
-          - "O Docker inclui vários drivers de rede por padrão, cada um com características específicas:"
-          - "- **bridge**: O driver padrão, cria uma rede isolada no host (usa interfaces virtuais e iptables)"
-          - "- **host**: Remove o isolamento de rede, o container usa diretamente a rede do host"
-          - "- **none**: Desativa completamente a rede para o container"
-          - "- **overlay**: Permite redes multi-host para comunicação entre containers em diferentes hosts"
-          - "- **macvlan**: Atribui um endereço MAC ao container, fazendo-o aparecer como um dispositivo físico na rede"
-          - "Vamos explorar os principais drivers neste laboratório, começando pelos drivers padrão."
-          - "**Visualizando as Redes Disponíveis**"
-          - "Para listar todas as redes disponíveis no Docker, use o comando:"
-          - "`docker network ls`"
-          - "A saída mostrará algo como:"
-          - "```"
-          - "NETWORK ID     NAME      DRIVER    SCOPE"
-          - "xxxxxxxxxxxx   bridge    bridge    local"
-          - "xxxxxxxxxxxx   host      host      local"
-          - "xxxxxxxxxxxx   none      null      local"
-          - "```"
-          - "Podemos ver que Docker cria três redes por padrão: bridge (padrão), host e none."
-          - "**Obtendo Informações Detalhadas Sobre Redes**"
-          - "Para inspecionar uma rede específica e entender sua configuração detalhada:"
-          - "`docker network inspect bridge`"
-          - "Este comando mostrará um JSON com informações como:"
-          - "- Configuração de rede (subnet, gateway)"
-          - "- Driver utilizado"
-          - "- Opções de configuração"
-          - "- Containers conectados a esta rede (se houver)"
+      - name: "Descubra quem a API não encontra"
+        description: "A loja em localhost:8080 responde erro 503. Investigue a API e escreva em ~/causa.txt o nome do host que ela não consegue encontrar."
         tips:
-          - type: "info"
-            title: "Docker e Namespaces"
-            content: "O Docker utiliza o conceito de Namespaces do Linux para isolamento de rede. Cada container tem seu próprio namespace de rede, o que permite que tenha suas próprias interfaces, tabelas de roteamento e regras de firewall."
-          - type: "tip"
-            title: "Inspecionando Recursos Docker"
-            content: "O comando 'docker inspect' é extremamente útil para debug. Você pode usar formatadores para extrair informações específicas, como: 'docker network inspect -f \"{{.IPAM.Config}}\" bridge'"
-          - type: "warning"
-            title: "Modificando Redes Padrão"
-            content: "Evite modificar as configurações das redes padrão do Docker. É melhor criar novas redes personalizadas para suas necessidades específicas."
+          - title: "Por onde começar"
+            content: "Provoque o erro com curl e leia o que o container api escreveu. A aplicação costuma contar o que tentou fazer."
+          - title: "Só o nome"
+            content: "O log mostra host:porta. No arquivo vai o nome do host. O comando echo NOME > arquivo grava uma linha."
+        command: |-
+          curl -s localhost:8080
+          docker logs --tail 5 api
+          docker exec api getent hosts cache || echo "nome não resolve"
+          echo cache > ~/causa.txt
+        success: "O cache está rodando, mas o nome dele não existe para a API. Na rede padrão do Docker, containers não se encontram pelo nome."
         validation:
-          - command: "docker network ls | grep -q bridge && echo 'ok'"
+          - command: "test -s ~/causa.txt && echo ok"
             expectedOutput: "ok"
-            errorMessage: "A rede 'bridge' padrão não foi encontrada. Verifique a instalação do Docker."
-          - command: "docker network ls | wc -l"
-            expectedExpression: "> 3"
-            errorMessage: "O Docker deve criar pelo menos 3 redes por padrão."
-
-      - name: "Rede Bridge Padrão"
-        description: "Explore o funcionamento da rede bridge padrão do Docker, compreendendo suas características, limitações e casos de uso."
-        steps:
-          - "**Rede Bridge Padrão: Conceito e Funcionamento**"
-          - "A rede 'bridge' é o driver padrão usado pelo Docker quando você não especifica uma rede. Ela cria uma rede privada interna no host onde os containers podem se comunicar entre si, enquanto mantém isolamento do resto do mundo."
-          - "Tecnicamente, o Docker cria uma interface de bridge virtual chamada 'docker0' no host, à qual os containers se conectam através de interfaces virtuais pareadas (veth pairs)."
-          - "Vamos explorar esta rede em detalhes:"
-          - "`docker network inspect bridge`"
-          - "Observe na saída a subnet utilizada (geralmente 172.17.0.0/16) e o gateway (geralmente 172.17.0.1), que corresponde à interface docker0 no host."
-          - "**Executando Containers na Rede Bridge**"
-          - "Quando você executa um container sem especificar uma rede, ele é conectado à rede bridge padrão e recebe um IP desta subnet:"
-          - "`docker run --rm alpine ip addr show eth0`"
-          - "Você verá que o container recebe um endereço IP da subnet da bridge (geralmente algo como 172.17.0.x)."
-          - "**Testando Conectividade na Rede Bridge**"
-          - "Vamos executar dois containers Nginx em background para testar a conectividade entre eles:"
-          - "`docker run -d --name web1 nginx:alpine`"
-          - "`docker run -d --name web2 nginx:alpine`"
-          - "Agora, vamos tentar pingar 'web2' a partir de 'web1' usando o nome:"
-          - "`docker exec web1 ping -c 2 web2 || echo 'Ping falhou ou nome não resolvido'`"
-          - "**Este comando provavelmente falhará.** Isso ocorre porque a rede bridge padrão **não oferece resolução de nomes automática** entre containers. Cada container pode ver apenas seu próprio nome de host."
-          - "Porém, a comunicação por IP funciona perfeitamente. Vamos obter o IP de 'web2' e tentar novamente:"
-          - "`IP_WEB2=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' web2)`"
-          - "`echo \"O IP do container web2 é: $IP_WEB2\"`"
-          - "`docker exec web1 ping -c 2 $IP_WEB2`"
-          - "Esta comunicação deve ser bem-sucedida, demonstrando que os containers na rede bridge padrão podem se comunicar via IP, mas não por nome."
-          - "**Publicando Portas na Rede Bridge**"
-          - "Para que serviços dentro dos containers sejam acessíveis do host ou de fora, é necessário publicar portas usando o parâmetro `-p` ou `--publish`:"
-          - "`docker stop web1`"
-          - "`docker run -d --name web1 -p 8080:80 nginx:alpine`"
-          - "Este comando mapeia a porta 8080 do host para a porta 80 do container. Agora, você pode acessar o Nginx do container através do host:"
-          - "`curl localhost:8080`"
-          - "Internamente, o Docker configura regras de NAT (DNAT) no iptables para redirecionar o tráfego da porta 8080 do host para a porta 80 do container."
-          - "**Limpeza**"
-          - "Vamos remover os containers antes de prosseguir:"
-          - "`docker stop web1 web2 && docker rm web1 web2`"
-        tips:
-          - type: "info"
-            title: "Rede Bridge Padrão"
-            content: "A rede 'bridge' padrão isola os containers do mundo externo, mas permite comunicação entre eles por IP. A resolução de nomes entre containers não é habilitada por padrão nesta rede, sendo esta uma de suas principais limitações."
-          - type: "warning"
-            title: "Limitações de Segurança"
-            content: "Todos os containers na bridge padrão compartilham a mesma rede, podendo haver falta de isolamento adequado para aplicações críticas. Para melhor isolamento, considere usar redes bridge personalizadas."
-          - type: "tip"
-            title: "Publicação de Portas"
-            content: "Ao publicar portas com '-p', você pode especificar interfaces específicas, como '-p 127.0.0.1:8080:80' para permitir acesso apenas do localhost, aumentando a segurança."
-        validation:
-          - command: "docker network inspect bridge -f '{{.Driver}}'"
-            expectedOutput: "bridge"
-            errorMessage: "A rede padrão 'bridge' não foi encontrada ou não é do tipo bridge."
-          - command: "ip addr show docker0 2>/dev/null | grep -q 'inet' && echo 'ok' || echo 'Sem interface docker0'"
+            errorMessage: "Falta escrever o nome do host em ~/causa.txt"
+          - command: "grep -qiE '^[^a-z]*cache(:6379)?[^a-z]*$' ~/causa.txt && echo ok"
             expectedOutput: "ok"
-            errorMessage: "A interface docker0 não foi encontrada no host. Verifique a configuração do Docker."
-
-      - name: "Rede Host"
-        description: "Explore o driver de rede 'host', entendendo suas implicações de desempenho e segurança, e quando é apropriado utilizá-lo."
-        steps:
-          - "**O Driver de Rede 'host': Eliminando o Isolamento**"
-          - "O driver de rede 'host' remove completamente o isolamento de rede entre o container e o host. Em vez de criar um namespace de rede separado, o container usa diretamente o namespace de rede do host."
-          - "Isso significa que o container:"
-          - "- Compartilha a pilha de rede, interfaces e endereços IP com o host"
-          - "- Tem acesso direto a todos os serviços de rede do host"
-          - "- Não requer mapeamento de portas (publicação de portas é ignorada e desnecessária)"
-          - "**Quando usar a rede 'host'?**"
-          - "A rede host é útil principalmente em dois cenários:"
-          - "1. **Performance**: Elimina a sobrecarga do NAT e das bridges virtuais, oferecendo desempenho de rede nativo"
-          - "2. **Acesso a interfaces específicas**: Quando o container precisa acessar diretamente interfaces de rede específicas do host"
-          - "**Testando a Rede Host**"
-          - "Vamos visualizar o efeito da rede host executando um container Alpine e comparando suas interfaces de rede com as do host:"
-          - "`docker run --rm --network host alpine ifconfig`"
-          - "Compare a saída acima com as interfaces de rede do próprio host:"
-          - "`ifconfig`"
-          - "Observe que as saídas são idênticas ou muito semelhantes, indicando que o container está usando diretamente as interfaces de rede do host."
-          - "**Demonstração Prática: Servidor Web na Rede Host**"
-          - "Vamos executar um servidor Nginx na rede host:"
-          - "`docker run -d --name nginx-host --network host nginx:alpine`"
-          - "Note que não precisamos especificar o mapeamento de portas com `-p`. O Nginx estará disponível diretamente na porta 80 do host (desde que nada mais esteja usando esta porta):"
-          - "`curl localhost:80`"
-          - "Se o comando acima retornar a página HTML do Nginx, significa que o servidor está acessível diretamente através da rede do host."
-          - "**Conflitos de Porta na Rede Host**"
-          - "Um aspecto importante a considerar com a rede host é o potencial para conflitos de porta. Vamos demonstrar isso tentando executar dois servidores Nginx na rede host:"
-          - "`docker run -d --name nginx-host2 --network host nginx:alpine`"
-          - "Este comando provavelmente falhará ou causará problemas, pois o segundo container tentará utilizar a mesma porta 80 que já está em uso pelo primeiro container."
-          - "**Limpeza**"
-          - "`docker stop nginx-host nginx-host2 2>/dev/null || true`"
-          - "`docker rm nginx-host nginx-host2 2>/dev/null || true`"
+            errorMessage: "O nome em ~/causa.txt não é o que a API tenta acessar. Confira os logs dela"
+      - name: "Crie uma rede com DNS"
+        description: "Crie uma rede chamada loja e coloque nela os containers api e cache. A loja deve voltar a responder em localhost:8080."
         tips:
-          - type: "warning"
-            title: "Riscos da Rede Host"
-            content: "Usar `--network host` remove o isolamento de rede, o que representa um risco significativo de segurança. O container pode acessar qualquer serviço rodando no host e pode haver conflitos de porta. Use com cautela, especialmente em ambientes de produção."
-          - type: "info"
-            title: "Performance vs Segurança"
-            content: "A rede host oferece melhor desempenho por eliminar a camada de virtualização de rede, mas ao custo de segurança e isolamento. Avalie este trade-off com base nos requisitos da sua aplicação."
-          - type: "tip"
-            title: "Monitoramento de Rede"
-            content: "Containers que precisam monitorar o tráfego de rede do host (como ferramentas de IDS/IPS) geralmente se beneficiam da rede host, pois podem ver todo o tráfego passando pelas interfaces físicas."
+          - title: "Rede própria"
+            content: "Toda rede criada por você tem um DNS interno: o nome do container vira endereço. docker network create cria a rede."
+          - title: "Sem derrubar nada"
+            content: "docker network connect REDE CONTAINER liga um container que já está rodando a mais uma rede."
+        command: |-
+          docker network create loja
+          docker network connect loja cache
+          docker network connect loja api
+          curl -s localhost:8080
+        success: "A loja voltou sem reiniciar nada. Em redes criadas por você, o Docker resolve o nome dos containers."
         validation:
-          - command: "docker run --rm --network host alpine hostname"
-            expectedOutput: "`hostname`" # Captura o hostname real do host onde o lab roda
-            errorMessage: "O container executado com --network host não parece estar compartilhando o hostname do host."
-          - command: "docker run --rm --network host alpine ip addr | grep -q docker0 && echo 'Interfaces do host visíveis' || echo 'Interfaces do host não visíveis'"
-            expectedOutput: "Interfaces do host visíveis"
-            errorMessage: "O container com rede host não parece estar visualizando as interfaces do host corretamente."
-
-      - name: "Rede Bridge Customizada"
-        description: "Aprenda a criar e utilizar redes bridge personalizadas para obter melhor isolamento, resolução de nomes automática e controle mais granular sobre a comunicação entre containers."
-        steps:
-          - "**Redes Personalizadas: Superando as Limitações da Bridge Padrão**"
-          - "As redes bridge personalizadas resolvem várias limitações da rede bridge padrão, oferecendo:"
-          - "- **Resolução de nomes automática**: Containers podem se comunicar usando nomes, não apenas IPs"
-          - "- **Melhor isolamento**: Containers em redes diferentes não podem se comunicar diretamente"
-          - "- **Configuração mais flexível**: Opções para configurar IPAM, MTU, etc."
-          - "- **Melhor segurança**: Isolamento mais preciso entre grupos de containers"
-          - "**Criando uma Rede Bridge Personalizada**"
-          - "Para criar uma nova rede bridge, usamos o comando `docker network create`:"
-          - "`docker network create minha-rede`"
-          - "O comando acima cria uma rede bridge básica com configurações padrão. Para configurações mais avançadas, podemos especificar parâmetros adicionais:"
-          - "`docker network create --driver bridge --subnet=192.168.10.0/24 --gateway=192.168.10.1 minha-rede-customizada`"
-          - "**Inspecionando a Nova Rede**"
-          - "Vamos examinar a rede que acabamos de criar:"
-          - "`docker network inspect minha-rede`"
-          - "Observe na saída o driver utilizado (bridge), a subnet atribuída e outras configurações. Neste momento, não há containers conectados à rede."
-          - "**Conectando Containers à Rede Personalizada**"
-          - "Vamos executar dois containers Nginx e conectá-los à nossa rede personalizada:"
-          - "`docker run -d --name web-net1 --network minha-rede nginx:alpine`"
-          - "`docker run -d --name web-net2 --network minha-rede nginx:alpine`"
-          - "**Testando a Resolução de Nomes**"
-          - "Agora, vamos testar a resolução de nomes entre os containers na rede personalizada:"
-          - "`docker exec web-net1 ping -c 2 web-net2`"
-          - "Observe que, diferentemente da rede bridge padrão, a comunicação por nome funciona automaticamente! Isso acontece porque Docker implementa um servidor DNS embutido para as redes personalizadas."
-          - "**Conectando Containers a Múltiplas Redes**"
-          - "Containers também podem ser conectados a múltiplas redes para permitir comunicação controlada entre diferentes segmentos:"
-          - "`docker network create rede-secundaria`"
-          - "`docker run -d --name web-net3 --network rede-secundaria nginx:alpine`"
-          - "`docker network connect minha-rede web-net3`"
-          - "Agora o container 'web-net3' está conectado a ambas as redes e pode se comunicar com containers em qualquer uma delas:"
-          - "`docker exec web-net3 ping -c 2 web-net1`  # Deve funcionar pois estão na mesma rede 'minha-rede'`"
-          - "`docker exec web-net1 ping -c 2 web-net3`  # Também deve funcionar`"
-          - "**Desconectando e Removendo Redes**"
-          - "Podemos desconectar um container de uma rede:"
-          - "`docker network disconnect minha-rede web-net3`"
-          - "E quando terminamos, podemos limpar nossas redes e containers:"
-          - "`docker stop web-net1 web-net2 web-net3`"
-          - "`docker rm web-net1 web-net2 web-net3`"
-          - "`docker network rm minha-rede rede-secundaria minha-rede-customizada 2>/dev/null || true`"
+          - command: "docker network inspect loja --format '{{.Name}}' 2>/dev/null"
+            expectedOutput: "loja"
+            errorMessage: "A rede loja ainda não existe"
+          - command: "docker network inspect loja --format '{{range .Containers}}{{println .Name}}{{end}}' | grep -cxE 'api|cache'"
+            expectedOutput: "2"
+            errorMessage: "Containers na rede loja: {output} de 2 (api e cache)"
+          - command: "curl -s -m 5 -o /dev/null -w '%{http_code}' localhost:8080"
+            expectedOutput: "200"
+            errorMessage: "A loja ainda não responde (código {output})"
+      - name: "Feche a porta do cache"
+        description: "O time de segurança achou o cache aberto para fora, na porta 6379 do servidor. Recrie o container cache, da imagem redis:7-alpine, na rede loja e sem porta publicada. A loja precisa continuar funcionando."
         tips:
-          - type: "tip"
-            title: "Vantagens de Redes Customizadas"
-            content: "Redes bridge customizadas são a melhor prática para aplicações Docker. Elas fornecem melhor isolamento e resolução DNS automática entre os containers conectados a ela, facilitando a criação de aplicações multi-container."
-          - type: "info"
-            title: "Controle de Comunicação"
-            content: "Use múltiplas redes para criar 'segmentos' lógicos e controlar precisamente quais containers podem se comunicar entre si, implementando um modelo de segurança em camadas."
-          - type: "warning"
-            title: "Planejamento de Subnets"
-            content: "Ao definir manualmente subnets para suas redes Docker personalizadas, certifique-se de que elas não se sobreponham a outras redes na sua infraestrutura, evitando problemas de roteamento."
+          - title: "Porta publicada"
+            content: "Publicar porta serve para quem está fora do Docker. Containers na mesma rede conversam direto, sem -p."
+          - title: "Recriar"
+            content: "Não dá para tirar uma porta de um container pronto. Remova o cache e crie outro com --network."
+        command: |-
+          docker rm -f cache
+          docker run -d --name cache --network loja redis:7-alpine
+          docker ps
+          curl -s localhost:8080
+        success: "O cache sumiu para o mundo e continua visível para a API. O contador zerou porque os dados estavam no container antigo."
         validation:
-          - command: "docker network create test-net && docker network rm test-net && echo 'ok' || echo 'falha'"
-            expectedOutput: "ok"
-            errorMessage: "Não foi possível criar e remover uma rede de teste. Verifique as permissões do Docker."
-          - command: "docker network ls -f name=minha-rede --format '{{.Name}}' 2>/dev/null || echo 'removed'" # Verifica se foi removida na limpeza
-            expectedOutput: "removed"
-            errorMessage: "A rede customizada 'minha-rede' não foi removida corretamente."
-
-      - name: "Análise Avançada de Redes Docker"
-        description: "Aprenda a inspecionar e diagnosticar redes Docker no nível do sistema operacional, compreendendo a implementação subjacente de bridges, interfaces e regras de roteamento."
-        steps:
-          - "**Visão Interna da Implementação de Redes Docker**"
-          - "Para entender completamente como o Docker implementa suas redes, vamos examinar as interfaces e configurações criadas no nível do sistema operacional."
-          - "**Examinando Bridges Virtuais**"
-          - "Cada rede bridge do Docker cria uma bridge virtual Linux. Vamos ver todas as bridges no sistema:"
-          - "`ip link show type bridge`"
-          - "Você deve ver a bridge padrão 'docker0' e possivelmente outras bridges para as redes personalizadas que criamos."
-          - "Para ver as configurações de IP dessas bridges:"
-          - "`ip addr show type bridge`"
-          - "**Interfaces de Container (veth pairs)**"
-          - "O Docker conecta containers às bridges usando pares de interfaces virtuais Ethernet (veth pairs). Um lado do par está dentro do namespace de rede do container (geralmente eth0), e o outro está conectado à bridge no namespace do host."
-          - "Para ver todas as interfaces veth no host:"
-          - "`ip link show type veth`"
-          - "**Relacionamento container-veth**"
-          - "Vamos criar um container e examinar sua interface de rede:"
-          - "`docker run -d --name container-teste nginx:alpine`"
-          - "`docker exec container-teste ip link show eth0`"
-          - "Agora vamos encontrar o par correspondente no host. Primeiro, precisamos do ID do namespace de rede do container:"
-          - "`NETNS=$(docker inspect -f '{{.NetworkSettings.SandboxKey}}' container-teste)`"
-          - "`echo \"Namespace de rede: $NETNS\"`"
-          - "Podemos ver todas as interfaces veth e seu namespace de destino (peer):"
-          - "`ip link show type veth | grep -A1 veth`"
-          - "**Regras de NAT (iptables)**"
-          - "O Docker configura regras de NAT para permitir que containers na rede bridge acessem a rede externa e para implementar a publicação de portas:"
-          - "`sudo iptables -t nat -L -n | grep -E 'MASQUERADE|DNAT'`"
-          - "**Limpeza**"
-          - "`docker stop container-teste && docker rm container-teste`"
+          - command: "docker inspect cache --format '{{.State.Running}} {{len .HostConfig.PortBindings}}' 2>/dev/null"
+            expectedOutput: "true 0"
+            errorMessage: "Esperando o cache rodando e sem porta publicada (rodando e portas: {output})"
+          - command: "curl -s -m 5 -o /dev/null -w '%{http_code}' localhost:8080"
+            expectedOutput: "200"
+            errorMessage: "A loja não encontra o cache novo (código {output}). Ele está na rede loja?"
+      - name: "Ponha um site na frente"
+        description: "Crie a rede publica e, nela, um nginx:1.28-alpine chamado site, na porta 80 do servidor, com ~/loja/site.conf montado em /etc/nginx/conf.d/default.conf. O site repassa os pedidos para a api, mas não pode dividir nenhuma rede com o cache."
         tips:
-          - type: "info"
-            title: "Ferramentas de Diagnóstico"
-            content: "Para problemas complexos de rede Docker, ferramentas como tcpdump, nsenter e netshoot (container de diagnóstico de rede) podem ser extremamente úteis para analisar o tráfego e a configuração de rede."
-          - type: "warning"
-            title: "Modificando Interfaces Manualmente"
-            content: "Tenha extremo cuidado ao modificar manualmente interfaces ou regras relacionadas ao Docker. O daemon do Docker pode sobrescrever suas alterações ou se comportar de maneira inesperada."
-          - type: "tip"
-            title: "Persistência de Configuração"
-            content: "Para tornar as configurações de rede Docker persistentes, defina-as no arquivo daemon.json em vez de criar manualmente redes após cada reinicialização do Docker."
+          - title: "Quem faz a ponte"
+            content: "Um container pode estar em várias redes. A api precisa ser vista pelo site e continuar vendo o cache."
+          - title: "O nginx não ficou de pé?"
+            content: "Leia docker logs site. O nginx procura o nome api ao iniciar e desiste se ele não existe na rede. Ligue a api antes e suba o site de novo."
+          - title: "Montar um arquivo"
+            content: "-v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro coloca o arquivo do servidor dentro do container."
+        command: |-
+          docker network create publica
+          docker network connect publica api
+          docker run -d --name site --network publica -p 80:80 -v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro nginx:1.28-alpine
+          curl -s --retry 5 --retry-connrefused localhost
+          docker exec site getent hosts cache || echo "o site não enxerga o cache"
+        success: "O site fala com a API, a API fala com o cache, e ninguém pula etapa. Se o site for invadido, o cache não está ao alcance dele."
         validation:
-          - command: "ip link show docker0 2>/dev/null | grep -q 'UP' && echo 'docker0 ativa' || echo 'docker0 inativa ou não encontrada'"
-            expectedOutput: "docker0 ativa"
-            errorMessage: "A interface bridge docker0 não está ativa ou não foi encontrada."
-          - command: "ip addr show type bridge 2>/dev/null | grep -q 'inet' && echo 'Bridge com IP configurado' || echo 'Bridge sem IP'"
-            expectedOutput: "Bridge com IP configurado"
-            errorMessage: "As bridges Docker não parecem ter endereços IP configurados."
+          - command: "docker network inspect publica --format '{{range .Containers}}{{println .Name}}{{end}}' 2>/dev/null | grep -cxE 'api|site'"
+            expectedOutput: "2"
+            errorMessage: "Containers rodando na rede publica: {output} de 2 (site e api)"
+          - command: "curl -s -m 5 localhost:80 | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "O site na porta 80 ainda não mostra a loja"
+          - command: "docker inspect site cache --format '{{range $n, $r := .NetworkSettings.Networks}}{{println $n}}{{end}}' | grep . | sort | uniq -d | wc -l"
+            expectedOutput: "0"
+            errorMessage: "O site e o cache ainda dividem uma rede"
+      - name: "Tranque a rede do cache"
+        description: "O cache não tem motivo para acessar a internet. Faça a rede loja virar uma rede interna, sem saída, com o cache só nela. No fim, a loja deve responder na porta 80."
+        challenge: true
+        tips:
+          - title: "Rede não muda de tipo"
+            content: "O modo interno é escolhido na criação, com --internal. A rede loja vai precisar ser refeita."
+          - title: "Rede em uso"
+            content: "O Docker não remove uma rede com containers ligados. docker network disconnect solta cada um sem parar o container."
+        command: |-
+          docker network disconnect loja api
+          docker network disconnect loja cache
+          docker network rm loja
+          docker network create --internal loja
+          docker network connect loja cache
+          docker network connect loja api
+          docker exec cache ping -c1 -W2 1.1.1.1 || echo "sem saída para a internet"
+          curl -s localhost
+        success: "Troca feita com tudo no ar. Cada rede agora tem uma função, e o dado fica no lugar mais fechado."
+        validation:
+          - command: "docker network inspect loja --format '{{.Internal}}' 2>/dev/null"
+            expectedOutput: "true"
+            errorMessage: "A rede loja ainda não é interna"
+          - command: "docker inspect cache --format '{{range $n, $r := .NetworkSettings.Networks}}{{$n}} {{end}}' | xargs"
+            expectedOutput: "loja"
+            errorMessage: "O cache deve estar só na rede loja. Agora está em: {output}"
+          - command: "curl -s -m 5 localhost:80 | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "A loja não responde na porta 80. A api voltou para a rede loja?"

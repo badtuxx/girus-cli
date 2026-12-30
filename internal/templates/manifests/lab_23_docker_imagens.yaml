@@ -1,0 +1,252 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: docker-imagens-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: docker-imagens
+    title: "Da pasta do dev à imagem"
+    description: "A API de catálogo da Giropops só roda na máquina de quem escreveu. Empacote em uma imagem e melhore a cada versão: sem lixo, com build rápido, sem root e sem ferramentas sobrando."
+    category: docker
+    level: intermediario
+    duration: 45m
+    image: "linuxtips/girus-docker-lab:1.0"
+    live:
+      groups: [imagens, containers]
+      shortcuts: ["cat ~/api/LEIAME.txt", "ls -la ~/api", "docker images", "docker history loja-api:1.0"]
+      setup: |
+        set -e
+        girus-docker
+        docker ps -aq | xargs -r docker rm -f -v >/dev/null
+        docker images -q 'loja-api' | sort -u | xargs -r docker rmi -f >/dev/null
+        docker images -q 'vitrine' | sort -u | xargs -r docker rmi -f >/dev/null
+        rm -rf ~/api ~/vitrine && mkdir -p ~/api/backup ~/vitrine
+        cat > ~/api/LEIAME.txt <<'EOF'
+        API de catálogo
+        ---------------
+        Precisa de Python 3.13, sem biblioteca extra.
+
+        1. Prepare o catálogo (demora, só precisa repetir se produtos.csv mudar):
+             python preparar.py
+           Ele lê produtos.csv e cria catalogo.json no diretório atual.
+        2. Rode a API, no mesmo diretório:
+             python app.py
+           Ela atende na porta 8080. Teste em /saude e em /produtos.
+        EOF
+        printf 'produto,preco\ncamiseta,59.90\ncaneca,34.90\nadesivo,4.90\n' > ~/api/produtos.csv
+        cp ~/api/produtos.csv ~/vitrine/
+        cat > ~/api/preparar.py <<'EOF'
+        import csv, json, time
+
+        print("Preparando o catálogo, isso demora...", flush=True)
+        time.sleep(6)
+        with open("produtos.csv") as entrada, open("catalogo.json", "w") as saida:
+            json.dump(list(csv.DictReader(entrada)), saida)
+        print("catalogo.json pronto", flush=True)
+        EOF
+        cat > ~/api/app.py <<'EOF'
+        import json, signal, sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        VERSAO = "1.2"
+
+        with open("catalogo.json") as arquivo:
+            PRODUTOS = json.load(arquivo)
+
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self):
+                paginas = {"/saude": {"status": "ok", "versao": VERSAO}, "/produtos": PRODUTOS}
+                corpo = paginas.get(self.path)
+                self.send_response(200 if corpo else 404)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write((json.dumps(corpo or {"erro": "não existe"}) + "\n").encode())
+
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        print(f"API de catálogo {VERSAO} na porta 8080", flush=True)
+        ThreadingHTTPServer(("", 8080), Api).serve_forever()
+        EOF
+        echo 'SENHA_DO_BANCO=exemplo-de-treinamento' > ~/api/.env
+        head -c 40000000 /dev/urandom > ~/api/backup/banco.dump
+        cat > ~/vitrine/gerar.py <<'EOF'
+        import csv, os
+
+        os.makedirs("site", exist_ok=True)
+        with open("produtos.csv") as entrada:
+            itens = "".join(f"<li>{p['produto']}: R$ {p['preco']}</li>" for p in csv.DictReader(entrada))
+        with open("site/index.html", "w") as saida:
+            saida.write(f"<h1>Vitrine Giropops</h1><ul>{itens}</ul>\n")
+        print("site/index.html pronto")
+        EOF
+      watch: |
+        docker images --format '{{.Repository}}:{{.Tag}}|{{.Size}}' | awk -F'|' '$1!~/<none>/{print "imagens|"$1"|ok|"$2}'
+        docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}, {{.Status}}' | awk -F'|' '{e=$2=="running"?"ok":($2=="exited"||$2=="dead")?"bad":"wait"; print "containers|"$1"|"e"|"$3}'
+    tasks:
+      - name: "Empacote a API"
+        description: "Leia ~/api/LEIAME.txt e escreva ~/api/Dockerfile a partir de python:3.13-alpine. Construa a imagem loja-api:1.0 e rode um container chamado api na porta 8080, que responda em /saude."
+        tips:
+          - title: "Do texto ao Dockerfile"
+            content: "FROM escolhe a base, WORKDIR o diretório, COPY traz arquivos, RUN executa durante a construção e CMD diz o que roda quando o container inicia."
+          - title: "Construção ou execução"
+            content: "Preparar o catálogo acontece uma vez, na construção. A API roda sempre que o container inicia."
+          - title: "Construir"
+            content: "docker build -t NOME:TAG DIRETÓRIO. O diretório é o contexto: só o que está nele pode ser copiado."
+        command: |-
+          cd ~/api
+          cat > Dockerfile <<'EOF'
+          FROM python:3.13-alpine
+          WORKDIR /app
+          COPY . .
+          RUN python preparar.py
+          CMD ["python", "app.py"]
+          EOF
+          docker build -t loja-api:1.0 .
+          docker run -d --name api -p 8080:8080 loja-api:1.0
+          curl -s --retry 5 --retry-all-errors localhost:8080/saude
+        success: "A API agora roda em qualquer máquina com Docker. O LEIAME virou um arquivo que o computador executa."
+        validation:
+          - command: "docker image inspect loja-api:1.0 --format ok 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "A imagem loja-api:1.0 ainda não existe"
+          - command: "docker inspect api --format '{{.Config.Image}} {{.State.Status}}' 2>/dev/null"
+            expectedOutput: "loja-api:1.0 running"
+            errorMessage: "Esperando o container api rodando com loja-api:1.0 (agora: {output})"
+          - command: "curl -s -m 3 localhost:8080/saude | jq -r .status 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "A API não responde em localhost:8080/saude"
+      - name: "Deixe o lixo de fora"
+        description: "O diretório ~/api tem um backup de 40 MB e um .env com senha, e nada disso pode ir para a imagem. Crie um .dockerignore que tire backup/ e .env do contexto e construa a imagem loja-api:1.1."
+        tips:
+          - title: "O que entrou"
+            content: "docker run --rm loja-api:1.0 ls -la mostra o conteúdo do diretório da aplicação dentro da imagem."
+          - title: ".dockerignore"
+            content: "Fica ao lado do Dockerfile, com um caminho por linha. O que está na lista nem chega ao build, mesmo com COPY . ."
+        command: |-
+          cd ~/api
+          docker run --rm loja-api:1.0 ls -la
+          printf 'backup/\n.env\n' > .dockerignore
+          docker build -t loja-api:1.1 .
+          docker images loja-api
+        success: "Compare os tamanhos no mapa. A senha também ficou de fora: quem baixa uma imagem lê tudo o que está nela."
+        validation:
+          - command: "docker image inspect loja-api:1.1 --format ok 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "A imagem loja-api:1.1 ainda não existe"
+          - command: "printf 'FROM scratch\\nCOPY . /\\n' | docker build -q -f - -o type=tar,dest=- ~/api 2>/dev/null | tar -t 2>/dev/null | grep -cE '(^|/)(banco.dump|\\.env)$'"
+            expectedOutput: "0"
+            errorMessage: "O contexto do build ainda leva {output} dos arquivos proibidos. Confira o .dockerignore"
+          - command: "docker run --rm --pull never --network none --entrypoint find loja-api:1.1 / -xdev '(' -name banco.dump -o -name .env ')' | wc -l"
+            expectedOutput: "0"
+            errorMessage: "A imagem loja-api:1.1 ainda tem o backup ou o .env. Construa de novo"
+      - name: "Pare de esperar pelo catálogo"
+        description: "Qualquer mudança em app.py refaz o catálogo, que é lento. Reorganize o Dockerfile e construa a loja-api:1.2. Depois mude VERSAO em app.py para 1.3 e construa a loja-api:1.3: o catálogo precisa vir do cache."
+        tips:
+          - title: "Como o cache funciona"
+            content: "Cada instrução é uma camada. Se os arquivos de um COPY mudam, ele e tudo o que vem depois são refeitos."
+          - title: "O que muda menos vem antes"
+            content: "O catálogo só depende de preparar.py e produtos.csv. Copie esses dois, rode o preparo e só depois copie app.py."
+          - title: "Como saber"
+            content: "No segundo build, a linha do preparo aparece com a palavra CACHED."
+        command: |-
+          cd ~/api
+          cat > Dockerfile <<'EOF'
+          FROM python:3.13-alpine
+          WORKDIR /app
+          COPY preparar.py produtos.csv ./
+          RUN python preparar.py
+          COPY app.py .
+          CMD ["python", "app.py"]
+          EOF
+          docker build -t loja-api:1.2 .
+          sed -i 's/^VERSAO = .*/VERSAO = "1.3"/' app.py
+          time docker build -t loja-api:1.3 .
+        success: "Mudou o código, e o build levou um instante. Em um time que publica várias vezes por dia, a ordem das linhas vira horas."
+        validation:
+          - command: "docker image inspect loja-api:1.2 loja-api:1.3 --format ok 2>/dev/null | wc -l"
+            expectedOutput: "2"
+            errorMessage: "Imagens prontas: {output} de 2 (loja-api:1.2 e loja-api:1.3)"
+          - command: "docker run --rm --pull never --network none --entrypoint find loja-api:1.3 / -xdev -name app.py -exec grep -h '^VERSAO' '{}' ';' | tr -d \"\\\"' \""
+            expectedOutput: "VERSAO=1.3"
+            errorMessage: "A imagem loja-api:1.3 precisa ter VERSAO igual a 1.3 em app.py (agora: {output})"
+          - command: "for t in 1.2 1.3; do docker history --no-trunc --human=false --format '{{.CreatedAt}} {{.CreatedBy}}' loja-api:$t | grep -E 'preparar|catalogo' | md5sum; done | sort -u | wc -l"
+            expectedOutput: "1"
+            errorMessage: "O catálogo foi refeito entre a 1.2 e a 1.3. Corrija a ordem, construa a 1.2, mude app.py e construa a 1.3"
+      - name: "Tire o root"
+        description: "A API roda como root dentro do container. Crie um usuário comum no Dockerfile, faça a imagem loja-api:2.0 usar esse usuário e troque o container api por um novo, dessa imagem, na mesma porta 8080."
+        tips:
+          - title: "Criar o usuário"
+            content: "No Alpine, adduser -D NOME cria um usuário sem senha. Isso é um RUN."
+          - title: "Usar o usuário"
+            content: "A instrução USER vale para o que vem depois dela e para o container. Deixe perto do fim, depois de preparar o catálogo."
+          - title: "Trocar o container"
+            content: "Um container não muda de imagem. Remova o antigo e crie outro. docker exec api id mostra quem está rodando."
+        command: |-
+          cd ~/api
+          cat > Dockerfile <<'EOF'
+          FROM python:3.13-alpine
+          RUN adduser -D app
+          WORKDIR /app
+          COPY preparar.py produtos.csv ./
+          RUN python preparar.py
+          COPY app.py .
+          USER app
+          CMD ["python", "app.py"]
+          EOF
+          docker build -t loja-api:2.0 .
+          docker rm -f api
+          docker run -d --name api -p 8080:8080 loja-api:2.0
+          docker exec api id
+          curl -s --retry 5 --retry-all-errors localhost:8080/saude
+        success: "Se alguém invadir a API, encontra um usuário sem poder. E a regra vai junto com a imagem, sem depender de quem roda."
+        validation:
+          - command: "docker image inspect loja-api:2.0 --format '{{.Config.User}}' 2>/dev/null | grep -vcE '^(root|0)?(:.*)?$'"
+            expectedOutput: "1"
+            errorMessage: "A imagem loja-api:2.0 não existe ou ainda usa root"
+          - command: "docker inspect api --format '{{.Config.Image}} {{.State.Status}}' 2>/dev/null"
+            expectedOutput: "loja-api:2.0 running"
+            errorMessage: "Esperando o container api rodando com loja-api:2.0 (agora: {output})"
+          - command: "[ \"$(docker exec api id -u)\" -gt 0 ] 2>/dev/null && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O container api ainda roda como root"
+          - command: "curl -s -m 3 localhost:8080/saude | jq -r .status 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "A API não responde em localhost:8080/saude. Veja docker logs api"
+      - name: "Leve só o resultado"
+        description: "Em ~/vitrine, python gerar.py lê produtos.csv e cria site/index.html. Construa a imagem vitrine:1.0, que gera a página durante o build e a serve com nginx:1.28-alpine, sem Python nem gerar.py na imagem final. Rode um container chamado vitrine na porta 8081."
+        challenge: true
+        tips:
+          - title: "Dois FROM"
+            content: "Um Dockerfile pode ter vários estágios. Cada FROM começa um novo, e só o último vira a imagem. Dê nome ao primeiro com AS."
+          - title: "Buscar do estágio anterior"
+            content: "COPY --from=NOME ORIGEM DESTINO copia arquivos de outro estágio. O nginx serve o que está em /usr/share/nginx/html."
+        command: |-
+          cd ~/vitrine
+          cat > Dockerfile <<'EOF'
+          FROM python:3.13-alpine AS gerador
+          WORKDIR /gerador
+          COPY gerar.py produtos.csv ./
+          RUN python gerar.py
+
+          FROM nginx:1.28-alpine
+          COPY --from=gerador /gerador/site /usr/share/nginx/html
+          EOF
+          docker build -t vitrine:1.0 .
+          docker run -d --name vitrine -p 8081:80 vitrine:1.0
+          curl -s --retry 5 --retry-all-errors localhost:8081
+        success: "A ferramenta ficou no primeiro estágio, e o resultado foi para produção. Imagem menor baixa mais rápido e tem menos o que atualizar."
+        validation:
+          - command: "docker image inspect vitrine:1.0 --format ok 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "A imagem vitrine:1.0 ainda não existe"
+          - command: "docker run --rm --pull never --network none --entrypoint sh vitrine:1.0 -c 'command -v nginx >/dev/null || echo sem nginx; command -v python3; find / -xdev -name gerar.py' | xargs"
+            expectedOutput: ""
+            errorMessage: "A imagem final não está como pedido: {output}"
+          - command: "docker inspect vitrine --format '{{.Config.Image}} {{.State.Status}}' 2>/dev/null"
+            expectedOutput: "vitrine:1.0 running"
+            errorMessage: "Esperando o container vitrine rodando com vitrine:1.0 (agora: {output})"
+          - command: "curl -s -m 3 localhost:8081 | grep -c 'Vitrine Giropops'"
+            expectedOutput: "1"
+            errorMessage: "A vitrine não aparece em localhost:8081"

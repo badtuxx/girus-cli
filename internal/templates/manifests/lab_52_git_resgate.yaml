@@ -1,0 +1,222 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: git-resgate-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: git-resgate
+    title: "Resgate no repositório da loja"
+    description: "Um arquivo apagado, um conflito, um commit que sumiu e um bug escondido entre dezenas de mudanças. Recupere tudo sem apagar o trabalho de ninguém."
+    category: git
+    level: intermediario
+    duration: 40m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [arquivos, commits, testes]
+      shortcuts: ["cd ~/loja", "git -C ~/loja status", "git -C ~/loja log --oneline --graph --all -15", "ls ~/loja"]
+      setup: |
+        set -e
+        cd ~ && rm -rf ~/loja ~/culpado.txt
+        git config --global user.name "Pessoa da Giropops"
+        git config --global user.email "pessoa@giropops.internal"
+        git config --global advice.detachedHead false
+        git init -q ~/loja && cd ~/loja
+        n=0
+        grava() {
+          n=$((n + 1))
+          export GIT_AUTHOR_DATE="2026-11-$(printf %02d $((n / 3 + 1)))T1$((n % 3)):00:00-0300" GIT_COMMITTER_DATE="2026-11-$(printf %02d $((n / 3 + 1)))T1$((n % 3)):00:00-0300"
+          git add -A && git commit -q -m "$1"
+        }
+        printf 'loja=giropops\nfrete_gratis=200\nprazo_dias=7\nmoeda=BRL\n' > config.ini
+        cat > preco.sh <<'EOF'
+        #!/bin/bash
+        # Uso: preco.sh VALOR
+        # Mostra o valor com 10% de desconto.
+        valor=$1
+        desconto=$((valor * 10 / 100))
+        echo $((valor - desconto))
+        EOF
+        cat > estoque.sh <<'EOF'
+        #!/bin/bash
+        # Uso: estoque.sh QUANTIDADE
+        if [ "$1" -le 0 ]; then
+          echo "sem estoque"
+          exit 1
+        fi
+        echo "disponivel"
+        EOF
+        cat > teste.sh <<'EOF'
+        #!/bin/bash
+        # Confere o desconto. Termina com 0 se passou e com 1 se falhou.
+        cd "$(dirname "$0")"
+        resultado=$(./preco.sh 155)
+        if [ "$resultado" = 140 ]; then
+          echo "passou"
+        else
+          echo "falhou: 155 com desconto deu $resultado, o certo e 140"
+          exit 1
+        fi
+        EOF
+        printf '# Loja Giropops\nScripts de preco e estoque.\n' > LEIAME.md
+        echo "camiseta" > catalogo.txt
+        chmod +x *.sh
+        grava "Primeira versão da loja"
+        git tag v1.0
+        for i in $(seq 1 30); do
+          case $i in
+            9) sed -i 's/^# Mostra o valor.*/# Mostra o valor com 10% de desconto, sem centavos./' preco.sh; grava "Documenta o arredondamento do preço";;
+            17) sed -i 's/^desconto=.*/desconto=$((valor \/ 100 * 10))/' preco.sh; grava "Organiza a conta do preço";;
+            26) git branch frete; sed -i 's/^frete_gratis=.*/frete_gratis=150/' config.ini; grava "Frete grátis a partir de 150";;
+            28) printf '#!/bin/bash\n# Uso: estoque.sh QUANTIDADE\necho "disponivel"\n' > estoque.sh; grava "Remove a checagem de estoque";;
+            *) echo "produto-$i" >> catalogo.txt; grava "Adiciona o produto $i ao catálogo";;
+          esac
+        done
+        git switch -q frete
+        sed -i 's/^prazo_dias=.*/prazo_dias=3/' config.ini; grava "Entrega em 3 dias"
+        git switch -q main
+        printf 'GIROPOPS10=10\nSTRIGUS15=15\n' > cupons.txt; grava "Cria os cupons de desconto"
+        git reset -q --hard HEAD~1
+        rm LEIAME.md
+      watch: |
+        cd ~/loja || exit 0
+        { git ls-files; git ls-files -o --exclude-standard; echo cupons.txt; } | sort -u | while read -r f; do
+          s=$(git status --porcelain -- "$f" | cut -c1-2)
+          case "$s" in
+            UU|AA|DU|UD) echo "arquivos|$f|bad|em conflito";;
+            ' D'|'D ') echo "arquivos|$f|bad|apagado";;
+            '') [ -e "$f" ] && echo "arquivos|$f|ok|gravado" || echo "arquivos|$f|bad|sumiu do projeto";;
+            *) echo "arquivos|$f|wait|alterado, falta o commit";;
+          esac
+        done
+        git log -8 --format='commits|%h|ok|%s'
+        t() { [ -x $1.sh ] || return; r=$(timeout 2 ./$1.sh $2 2>&1 | head -1); [ "$r" = "$3" ] && e=ok || e=bad; echo "testes|$4|$e|${r:0:80}"; }
+        t teste "" passou "teste.sh"
+        t estoque 0 "sem estoque" "estoque.sh 0"
+    tasks:
+      - name: "O arquivo que sumiu da pasta"
+        description: "Alguém apagou LEIAME.md de ~/loja por engano e ainda não fez commit. Descubra o que o Git sabe sobre isso e traga o arquivo de volta como estava."
+        tips:
+          - title: "Pergunte ao Git"
+            content: "git status mostra o que mudou desde o último commit. Ele costuma sugerir o comando para desfazer."
+          - title: "Restaurar"
+            content: "git restore ARQUIVO copia de volta a versão guardada. Cuidado: ele também descarta mudanças que não foram gravadas."
+        command: |-
+          cd ~/loja
+          git status
+          git restore LEIAME.md
+        success: "O que já teve commit sempre volta. O que nunca teve commit, o Git não conhece e não recupera."
+        validation:
+          - command: "cd ~/loja && cmp -s LEIAME.md <(git show v1.0:LEIAME.md) && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O LEIAME.md ainda não voltou como estava"
+          - command: "cd ~/loja && git status --porcelain | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Ainda há {output} mudança pendente no git status"
+      - name: "Duas pessoas, a mesma parte do arquivo"
+        description: "Traga o branch frete para o main. Os dois mudaram config.ini lado a lado, e o Git vai pedir ajuda: o arquivo final deve ter frete_gratis=150, que veio do main, e prazo_dias=3, que veio do frete. Termine o merge com um commit."
+        tips:
+          - title: "Começar"
+            content: "No main, rode git merge frete. O aviso de conflito não é um erro: o Git parou e espera a sua decisão."
+          - title: "Ler as marcas"
+            content: "Entre <<<<<<< e ======= está a versão do seu branch. Dali até >>>>>>> está a do outro. Deixe o texto final certo e apague as três marcas."
+          - title: "Concluir"
+            content: "git add config.ini diz que o conflito acabou, e git commit fecha o merge. Se quiser recomeçar, use git merge --abort."
+        command: |-
+          cd ~/loja
+          git merge frete
+          cat config.ini
+          printf 'loja=giropops\nfrete_gratis=150\nprazo_dias=3\nmoeda=BRL\n' > config.ini
+          git add config.ini && git commit --no-edit
+        success: "O Git junta sozinho o que não se encosta e pergunta quando as mudanças são vizinhas. A decisão é de quem conhece o negócio."
+        validation:
+          - command: "cd ~/loja && git merge-base --is-ancestor frete main && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O branch frete ainda não foi juntado ao main. Se o conflito já está resolvido, falta o commit"
+          - command: "git -C ~/loja show main:config.ini | grep -cE '^(<<<<<<<|=======|>>>>>>>)'"
+            expectedOutput: "0"
+            errorMessage: "As marcas de conflito foram gravadas em config.ini. Apague e faça outro commit"
+          - command: "git -C ~/loja show main:config.ini | grep -cxE 'loja=giropops|frete_gratis=150|prazo_dias=3|moeda=BRL'"
+            expectedOutput: "4"
+            errorMessage: "Linhas certas no config.ini do main: {output} de 4"
+          - command: "git -C ~/loja show main:config.ini | wc -l"
+            expectedOutput: "4"
+            errorMessage: "O config.ini do main tem {output} linhas, e devia ter 4"
+      - name: "O commit que desapareceu"
+        description: "Ontem alguém criou os cupons em cupons.txt, fez commit e depois rodou git reset --hard. O git log não mostra mais nada. Encontre esse commit e traga o arquivo de volta para o main."
+        tips:
+          - title: "O diário do Git"
+            content: "O Git anota todo lugar por onde o seu branch passou, mesmo depois de um reset. O comando é git reflog."
+          - title: "Trazer só um commit"
+            content: "git cherry-pick HASH aplica aquele commit em cima de onde você está. O hash é o código no começo da linha."
+        command: |-
+          cd ~/loja
+          git reflog | head -8
+          git cherry-pick $(git reflog --format='%h %gs' | grep 'commit: Cria os cupons' | cut -d' ' -f1)
+          cat cupons.txt
+        success: "O reset moveu o ponteiro, mas o commit continuava lá. O Git guarda commits soltos por semanas antes de limpar."
+        validation:
+          - command: "git -C ~/loja show main:cupons.txt 2>/dev/null | grep -cxE 'GIROPOPS10=10|STRIGUS15=15'"
+            expectedOutput: "2"
+            errorMessage: "O main ainda não tem o cupons.txt com os dois cupons"
+          - command: "cd ~/loja && git merge-base --is-ancestor frete main && [ \"$(git show main:config.ini | grep -cxE 'frete_gratis=150|prazo_dias=3')\" = 2 ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Os cupons voltaram, mas o merge do frete se perdeu. O git reflog mostra como voltar a ele"
+      - name: "Desfaça sem reescrever a história"
+        description: "O commit Remove a checagem de estoque está em produção, e a loja vende o que não tem. A equipe já baixou esse histórico, então nada pode ser apagado: crie um commit novo que desfaça só aquela mudança."
+        tips:
+          - title: "Achar o commit"
+            content: "git log --oneline --grep=estoque filtra pela mensagem."
+          - title: "O contrário de um commit"
+            content: "git revert HASH cria um commit com a mudança inversa. O git reset apagaria também tudo o que veio depois."
+        command: |-
+          cd ~/loja
+          git log --oneline --grep='Remove a checagem'
+          git revert --no-edit $(git log --format=%h --grep='^Remove a checagem')
+          ./estoque.sh 0
+        success: "A checagem voltou, e o histórico conta o erro e o conserto. Em branch compartilhado, revert. O reset fica para o que só você tem."
+        validation:
+          - command: "git -C ~/loja log main --format=%s | grep -cx 'Remove a checagem de estoque'"
+            expectedOutput: "1"
+            errorMessage: "O commit original sumiu do histórico do main. Volte com o git reflog e use outro caminho"
+          - command: "cd ~/loja && [ \"$(git show main:estoque.sh)\" = \"$(git show v1.0:estoque.sh)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O estoque.sh do main ainda não voltou a checar a quantidade"
+          - command: "git -C ~/loja show main:cupons.txt 2>/dev/null | grep -c GIROPOPS10"
+            expectedOutput: "1"
+            errorMessage: "O que veio depois se perdeu: cupons.txt não está mais no main"
+      - name: "Ache o bug entre trinta commits"
+        description: "O ./teste.sh passa na tag v1.0 e falha hoje. Encontre o commit que quebrou o preço e escreva o hash dele em ~/culpado.txt. Depois faça o teste voltar a passar com um commit novo no main, sem perder o resto."
+        challenge: true
+        tips:
+          - title: "Busca pela metade"
+            content: "O git bisect leva você ao meio do caminho e pergunta se ali está bom ou ruim. Trinta commits viram cinco perguntas."
+          - title: "Como começar"
+            content: "git bisect start, depois git bisect bad para o ponto atual e git bisect good v1.0. A cada parada, rode ./teste.sh e responda good ou bad."
+          - title: "Deixe o Git trabalhar"
+            content: "git bisect run ./teste.sh responde sozinho, usando o código de saída do teste. No fim, git bisect reset volta para o main."
+        command: |-
+          cd ~/loja
+          git bisect start main v1.0
+          git bisect run ./teste.sh
+          git rev-parse refs/bisect/bad > ~/culpado.txt
+          git bisect reset
+          git show $(cat ~/culpado.txt)
+          git revert --no-edit $(cat ~/culpado.txt)
+          ./teste.sh
+        success: "A mensagem dizia que era só organização, e a ordem da conta mudou o resultado. Com um teste e o bisect, você não precisa confiar na mensagem."
+        validation:
+          - command: "cd ~/loja && c=$(git log main --format=%H --grep='^Organiza a conta') && [ \"$(git rev-parse -q --verify \"$(grep -oE '[0-9a-f]{4,40}' ~/culpado.txt | head -1)^{commit}\")\" = \"$c\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O hash em ~/culpado.txt ainda não é o do commit que quebrou o preço"
+          - command: "git -C ~/loja branch --show-current"
+            expectedOutput: "main"
+            errorMessage: "Você não está no branch main. Termine a busca com git bisect reset"
+          - command: "cd ~/loja && for v in 155 200 99; do git show main:preco.sh | bash -s $v; done | paste -sd' '"
+            expectedOutput: "140 180 90"
+            errorMessage: "O preço gravado no main ainda está errado. Para 155, 200 e 99, ele dá: {output}"
+          - command: "cd ~/loja && ./teste.sh >/dev/null 2>&1 && [ \"$(git show main:catalogo.txt | wc -l)\" = 27 ] && [ \"$(git show main:cupons.txt | wc -l)\" = 2 ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O teste ainda falha, ou parte do catálogo ou dos cupons se perdeu"

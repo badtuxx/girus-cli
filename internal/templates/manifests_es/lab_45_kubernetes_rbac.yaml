@@ -1,0 +1,249 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubernetes-rbac-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: kubernetes-rbac
+    title: "Quem pode o quê"
+    description: "Na Giropops, um painel não consegue ler os pods, o pipeline usa a conta de uma pessoa e o estagiário pode apagar a loja inteira. Arrume as permissões com ServiceAccounts, Roles e RoleBindings, sempre dando só o necessário."
+    category: kubernetes
+    level: avancado
+    duration: 35m
+    image: "linuxtips/girus-k8s-lab:1.0"
+    live:
+      namespace: lab-rbac
+      groups: [contas, permissões, pods]
+      shortcuts: ["kubectl get serviceaccounts", "kubectl get roles,rolebindings -o wide", "kubectl logs painel --tail=5", "kubectl get pods"]
+      setup: |
+        set -e
+        kubectl delete namespace lab-rbac --ignore-not-found --wait --timeout=120s
+        kubectl create namespace lab-rbac
+        until kubectl -n lab-rbac get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+        kubectl -n lab-rbac apply -f - <<'EOF'
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: painel
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: estagiario
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        metadata:
+          name: acesso-temporario
+        roleRef:
+          apiGroup: rbac.authorization.k8s.io
+          kind: ClusterRole
+          name: admin
+        subjects:
+          - kind: ServiceAccount
+            name: estagiario
+            namespace: lab-rbac
+        ---
+        apiVersion: v1
+        kind: Secret
+        metadata:
+          name: loja-banco
+        stringData:
+          DB_SENHA: giropops-2026
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: loja
+          labels: {app: loja}
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: {app: loja}
+          template:
+            metadata:
+              labels: {app: loja}
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: web
+                  image: nginx:1.28-alpine
+                  resources:
+                    requests: {cpu: 10m, memory: 16Mi}
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: painel
+          labels: {app: painel}
+        spec:
+          serviceAccountName: painel
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: painel
+              image: busybox:1.37
+              command:
+                - sh
+                - -c
+                - |
+                  sa=/var/run/secrets/kubernetes.io/serviceaccount
+                  url="https://kubernetes.default.svc/api/v1/namespaces/$(cat $sa/namespace)/pods"
+                  echo "painel da loja iniciado, consultando $url"
+                  while true; do
+                    if r=$(wget -q -O- -T 3 --no-check-certificate --header "Authorization: Bearer $(cat $sa/token)" "$url" 2>&1); then
+                      echo "$(date +%T) painel: $(echo "$r" | grep -c '"phase"') pods no ar"
+                    else
+                      echo "$(date +%T) ERRO ao listar pods: $(echo "$r" | grep -i 'error' | tail -1)"
+                    fi
+                    sleep 5
+                  done
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+        EOF
+        kubectl -n lab-rbac rollout status deploy/loja --timeout=240s
+        kubectl -n lab-rbac wait --for=condition=Ready pod/painel --timeout=240s
+      watch: |
+        kubectl -n lab-rbac get serviceaccounts,roles,rolebindings,pods -o json | jq -r '
+          def estado:
+            ([.status.containerStatuses[]?]) as $c
+            | ([$c[] | .state.waiting.reason // .state.terminated.reason // empty] | first // "") as $r
+            | if .metadata.deletionTimestamp then "wait|encerrando"
+              elif ($r | test("BackOff|Err|OOM|Invalid|CannotRun")) then "bad|" + $r
+              elif .status.phase == "Running" and ($c | length > 0) and ($c | all(.ready)) then "ok|pronto"
+              else "wait|" + (if $r == "" then .status.phase else $r end) end;
+          ([.items[] | select(.kind == "RoleBinding") | .roleRef.name as $papel | .subjects[]? | select(.kind == "ServiceAccount") | {conta: .name, papel: $papel}]) as $v
+          | .items[]
+          | if .kind == "ServiceAccount" then
+              select(.metadata.name != "default")
+              | .metadata.name as $n
+              | ([$v[] | select(.conta == $n) | .papel] | unique) as $p
+              | "contas|\($n)|\(if ($p | length) > 0 then "ok|recebe: " + ($p | join(", ")) else "wait|sem nenhuma permissão" end)"
+            elif .kind == "Role" then
+              "permissões|role/\(.metadata.name)|ok|\([.rules[]? | "\(.verbs | join(",")) em \((.resources // []) | join(","))\(if .resourceNames then " (só " + (.resourceNames | join(",")) + ")" else "" end)"] | join("; "))"
+            elif .kind == "RoleBinding" then
+              "permissões|binding/\(.metadata.name)|ok|\(.roleRef.kind) \(.roleRef.name) para \([.subjects[]?.name] | join(", "))"
+            else
+              "pods|\(.metadata.name)|\(estado), conta \(.spec.serviceAccountName // "default")"
+            end'
+    tasks:
+      - name: "O painel não enxerga nada"
+        description: "O pod painel deveria mostrar quantos pods a loja tem no ar, e só registra erro. Leia o log dele e confirme a suspeita perguntando ao cluster se a ServiceAccount painel pode listar pods."
+        tips:
+          - title: "Identidade do pod"
+            content: "Todo pod fala com a API usando uma ServiceAccount. O nome completo dela tem a forma system:serviceaccount:NAMESPACE:NOME, e o seu namespace é lab-rbac."
+          - title: "Perguntar"
+            content: "kubectl auth can-i VERBO RECURSO responde yes ou no. Com a opção --as=IDENTIDADE, a pergunta é feita no lugar de outra conta."
+        command: |-
+          kubectl logs painel --tail=3
+          kubectl auth can-i list pods --as=system:serviceaccount:lab-rbac:painel
+        success: "A resposta é no. Uma ServiceAccount nasce sem permissão nenhuma: tudo o que ela pode fazer precisa ser concedido."
+        validation:
+          - command: "grep -cE 'auth +can-i +.*--as[= ]+system:serviceaccount:lab-rbac:painel' /tmp/.girus-comandos 2>/dev/null | awk '{print ($1>0)?\"ok\":\"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Esperando você perguntar com kubectl auth can-i, usando --as, o que a ServiceAccount painel pode fazer"
+      - name: "Dê ao painel só o que ele precisa"
+        description: "Crie a Role leitor-pods, que permite get, list e watch em pods, e o RoleBinding painel-leitor, que entrega essa Role à ServiceAccount painel. O painel não pode ganhar nenhum outro poder."
+        tips:
+          - title: "Duas peças"
+            content: "A Role diz o que pode ser feito. O RoleBinding diz quem recebe a Role. Uma não funciona sem a outra."
+          - title: "Criar"
+            content: "kubectl create role NOME --verb=VERBOS --resource=RECURSOS cria a Role. kubectl create rolebinding NOME --role=ROLE --serviceaccount=NAMESPACE:CONTA faz a ligação."
+        command: |-
+          kubectl create role leitor-pods --verb=get,list,watch --resource=pods
+          kubectl create rolebinding painel-leitor --role=leitor-pods --serviceaccount=lab-rbac:painel
+          kubectl auth can-i list pods --as=system:serviceaccount:lab-rbac:painel
+          sleep 6
+          kubectl logs painel --tail=2
+        success: "O painel voltou a contar os pods sem reiniciar: a permissão vale na hora. E ele continua sem poder apagar nada, nem ler Secrets."
+        validation:
+          - command: "kubectl -n lab-rbac auth can-i list pods --as=system:serviceaccount:lab-rbac:painel 2>/dev/null"
+            expectedOutput: "yes"
+            errorMessage: "A ServiceAccount painel ainda não pode listar pods"
+          - command: "kubectl -n lab-rbac auth can-i delete pods --as=system:serviceaccount:lab-rbac:painel 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "A ServiceAccount painel consegue apagar pods: ela só deveria ler"
+          - command: "kubectl -n lab-rbac auth can-i get secrets --as=system:serviceaccount:lab-rbac:painel 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "A ServiceAccount painel consegue ler Secrets: ela só deveria ler pods"
+      - name: "Uma identidade para o pipeline"
+        description: "O pipeline de deploy usa hoje a conta pessoal de alguém. Crie a ServiceAccount deploy-bot e permita que ela veja e atualize Deployments (get, list, patch e update) neste namespace. Ela não pode apagar Deployments nem ler Secrets."
+        tips:
+          - title: "Mesma receita"
+            content: "ServiceAccount, Role e RoleBinding, nessa ordem. kubectl create serviceaccount NOME cria a conta."
+          - title: "Testar de verdade"
+            content: "A opção --as funciona em qualquer comando do kubectl, não só no can-i. Dá para tentar um kubectl rollout restart no lugar do deploy-bot."
+        command: |-
+          kubectl create serviceaccount deploy-bot
+          kubectl create role deploy-loja --verb=get,list,patch,update --resource=deployments
+          kubectl create rolebinding deploy-bot-loja --role=deploy-loja --serviceaccount=lab-rbac:deploy-bot
+          kubectl rollout restart deploy/loja --as=system:serviceaccount:lab-rbac:deploy-bot
+          kubectl get secrets --as=system:serviceaccount:lab-rbac:deploy-bot
+        success: "O pipeline agora tem nome próprio e alcance limitado. Se o token dele vazar, o estrago possível é trocar a versão da loja, e não ler a senha do banco."
+        validation:
+          - command: "kubectl -n lab-rbac get serviceaccount deploy-bot -o name 2>/dev/null"
+            expectedOutput: "serviceaccount/deploy-bot"
+            errorMessage: "A ServiceAccount deploy-bot ainda não existe"
+          - command: "echo $(for v in get list patch update; do kubectl -n lab-rbac auth can-i $v deployments --as=system:serviceaccount:lab-rbac:deploy-bot 2>/dev/null; done)"
+            expectedOutput: "yes yes yes yes"
+            errorMessage: "O deploy-bot precisa de get, list, patch e update em Deployments (respostas: {output})"
+          - command: "kubectl -n lab-rbac auth can-i delete deployments --as=system:serviceaccount:lab-rbac:deploy-bot 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "O deploy-bot consegue apagar Deployments, e não deveria"
+          - command: "kubectl -n lab-rbac auth can-i get secrets --as=system:serviceaccount:lab-rbac:deploy-bot 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "O deploy-bot consegue ler Secrets, e não deveria"
+      - name: "O estagiário que pode tudo"
+        description: "Na auditoria apareceu que a ServiceAccount estagiario consegue ler Secrets e apagar Deployments. Descubra de onde vem esse poder e troque por acesso só de leitura, sem Secrets. A ClusterRole view, que já vem no cluster, dá exatamente isso."
+        tips:
+          - title: "Seguir a ligação"
+            content: "kubectl get rolebindings -o wide mostra, para cada binding, qual papel é entregue e para quais contas."
+          - title: "ClusterRole em um namespace"
+            content: "Um RoleBinding pode apontar para uma ClusterRole. O poder continua valendo só no namespace do binding. No kubectl create rolebinding, a opção é --clusterrole."
+        command: |-
+          kubectl get rolebindings -o wide
+          kubectl auth can-i get secrets --as=system:serviceaccount:lab-rbac:estagiario
+          kubectl delete rolebinding acesso-temporario
+          kubectl create rolebinding estagiario-leitura --clusterrole=view --serviceaccount=lab-rbac:estagiario
+          kubectl auth can-i --list --as=system:serviceaccount:lab-rbac:estagiario | head -12
+        success: "Um binding chamado acesso-temporario entregava o papel admin, e temporário ele nunca foi. Revisar quem recebe o quê é rotina, e kubectl auth can-i --list mostra o resultado de uma vez."
+        validation:
+          - command: "kubectl -n lab-rbac auth can-i get secrets --as=system:serviceaccount:lab-rbac:estagiario 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "A ServiceAccount estagiario ainda consegue ler Secrets"
+          - command: "kubectl -n lab-rbac auth can-i delete deployments --as=system:serviceaccount:lab-rbac:estagiario 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "A ServiceAccount estagiario ainda consegue apagar Deployments"
+          - command: "echo $(kubectl -n lab-rbac auth can-i list pods --as=system:serviceaccount:lab-rbac:estagiario 2>/dev/null) $(kubectl -n lab-rbac auth can-i list deployments --as=system:serviceaccount:lab-rbac:estagiario 2>/dev/null)"
+            expectedOutput: "yes yes"
+            errorMessage: "A ServiceAccount estagiario precisa continuar lendo pods e Deployments"
+      - name: "Suporte de plantão"
+        description: "Crie a ServiceAccount suporte para o time de plantão. Ela pode listar pods e ler os logs deles, e pode fazer get e patch somente no Deployment loja, que é o necessário para um rollout restart. Em qualquer outro Deployment, em Secrets e para apagar pods, a resposta tem de ser no."
+        challenge: true
+        tips:
+          - title: "Mais fino que o recurso"
+            content: "O log é um subrecurso, escrito pods/log. E uma regra pode valer para um único objeto, com resourceNames no manifesto ou --resource-name no kubectl create role."
+        command: |-
+          kubectl create serviceaccount suporte
+          kubectl create role suporte-pods --verb=get,list --resource=pods,pods/log
+          kubectl create role suporte-loja --verb=get,patch --resource=deployments --resource-name=loja
+          kubectl create rolebinding suporte-pods --role=suporte-pods --serviceaccount=lab-rbac:suporte
+          kubectl create rolebinding suporte-loja --role=suporte-loja --serviceaccount=lab-rbac:suporte
+          kubectl rollout restart deploy/loja --as=system:serviceaccount:lab-rbac:suporte
+          kubectl auth can-i --list --as=system:serviceaccount:lab-rbac:suporte | head -8
+        success: "O plantão lê logs e reinicia a loja, e só a loja. Permissão por subrecurso e por nome de objeto é o que torna o menor privilégio possível na prática."
+        validation:
+          - command: "echo $(kubectl -n lab-rbac auth can-i list pods --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null) $(kubectl -n lab-rbac auth can-i get pods --subresource=log --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null)"
+            expectedOutput: "yes yes"
+            errorMessage: "A ServiceAccount suporte precisa listar pods e ler os logs deles (respostas: {output})"
+          - command: "echo $(kubectl -n lab-rbac auth can-i get deployments/loja --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null) $(kubectl -n lab-rbac auth can-i patch deployments/loja --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null)"
+            expectedOutput: "yes yes"
+            errorMessage: "A ServiceAccount suporte precisa de get e patch no Deployment loja (respostas: {output})"
+          - command: "kubectl -n lab-rbac auth can-i patch deployments/estoque --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null"
+            expectedOutput: "no"
+            errorMessage: "A ServiceAccount suporte consegue alterar outros Deployments além do loja"
+          - command: "echo $(kubectl -n lab-rbac auth can-i get secrets --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null) $(kubectl -n lab-rbac auth can-i delete pods --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null)"
+            expectedOutput: "no no"
+            errorMessage: "A ServiceAccount suporte consegue ler Secrets ou apagar pods, e não deveria"

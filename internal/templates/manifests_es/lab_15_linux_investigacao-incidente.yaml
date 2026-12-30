@@ -1,0 +1,242 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: linux-investigacao-incidente-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: linux-investigacao-incidente
+    title: "Três da manhã: o servidor está doente"
+    description: "CPU alta, disco cheio e o checkout fora do ar, tudo no mesmo servidor. Investigue cada sintoma até a causa, sem reiniciar a máquina e sem derrubar o que funciona."
+    category: linux
+    level: avancado
+    duration: 45m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [processos, recursos, serviços]
+      shortcuts: ["top", "ps aux", "df -h /var/log/giropops", "ss -tlnp"]
+      setup: |
+        set -e
+        pkill -9 -x cron || true
+        for e in /proc/[0-9]*/exe; do case $(readlink $e || true) in /var/tmp/.fontes/*) p=${e#/proc/}; kill -9 ${p%/exe} || true;; esac; done
+        for p in coletor checkout checkout-1.9 banco; do pkill -9 -x "$p" || true; done
+        rm -rf /var/tmp/.fontes /etc/cron.d/fontes /etc/giropops /opt/giropops ~/suspeito.txt
+        while mountpoint -q /var/log/giropops; do umount -l /var/log/giropops; done
+        mkdir -p /var/log/giropops /etc/giropops /opt/giropops/versao-1.9 /var/tmp/.fontes
+        mount -t tmpfs -o size=40m,mode=755 giropops-logs /var/log/giropops
+
+        cp /usr/bin/perl /var/tmp/.fontes/atualizador
+        cat > /var/tmp/.fontes/dados <<'EOF'
+        $0 = "[kworker/u8:3]";
+        sub cpu { my @t = times; $t[0] + $t[1] }
+        while (1) { my $t = cpu(); 1 while cpu() - $t < 0.2; select(undef, undef, undef, 0.25) }
+        EOF
+        cat > /var/tmp/.fontes/iniciar <<'EOF'
+        #!/bin/bash
+        for e in /proc/[0-9]*/exe; do [ "$(readlink $e)" = /var/tmp/.fontes/atualizador ] && exit 0; done
+        cd /
+        setsid /var/tmp/.fontes/atualizador /var/tmp/.fontes/dados </dev/null >/dev/null 2>&1 &
+        EOF
+        chmod +x /var/tmp/.fontes/iniciar
+        echo '* * * * * root /var/tmp/.fontes/iniciar >/dev/null 2>&1' > /etc/cron.d/fontes
+        chmod 644 /etc/cron.d/fontes
+        /var/tmp/.fontes/iniciar </dev/null >/dev/null 2>&1
+        cron </dev/null >/dev/null 2>&1
+
+        cat > /opt/giropops/coletor <<'EOF'
+        #!/usr/bin/python3
+        # Junta os logs da loja em /var/log/giropops/coletor.log
+        import time
+        with open("/var/log/giropops/coletor.log", "a") as f:
+            while True:
+                try:
+                    f.write(time.strftime("%H:%M:%S") + " logs coletados\n")
+                    f.flush()
+                except OSError:
+                    pass
+                time.sleep(5)
+        EOF
+        cat > /opt/giropops/checkout <<'EOF'
+        #!/usr/bin/python3
+        # Checkout da loja, versao 2.4. Le /etc/giropops/checkout.conf ao iniciar.
+        import socket, sys
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        conf = dict(l.strip().split("=", 1) for l in open("/etc/giropops/checkout.conf") if "=" in l and not l.startswith("#"))
+        host, porta = conf["banco"].split(":")
+        class Web(BaseHTTPRequestHandler):
+            def do_GET(self):
+                codigo, texto = 200, "checkout 2.4"
+                if self.path == "/saude":
+                    try:
+                        socket.create_connection((host, int(porta)), 1).close()
+                        texto = "ok"
+                    except OSError as e:
+                        codigo, texto = 503, f"banco inacessivel em {host}:{porta}: {e.strerror}"
+                self.send_response(codigo)
+                self.end_headers()
+                self.wfile.write((texto + "\n").encode())
+            def log_message(self, *_):
+                pass
+        try:
+            servidor = ThreadingHTTPServer(("0.0.0.0", 8080), Web)
+        except OSError as e:
+            sys.exit(f"checkout 2.4: nao consegui abrir a porta 8080: {e.strerror}")
+        print("checkout 2.4 na porta 8080", flush=True)
+        servidor.serve_forever()
+        EOF
+        cat > /opt/giropops/versao-1.9/checkout-1.9 <<'EOF'
+        #!/usr/bin/python3
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        class Web(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(500)
+                self.end_headers()
+                self.wfile.write(b"checkout 1.9: esta versao foi desativada\n")
+            def log_message(self, *_):
+                pass
+        ThreadingHTTPServer(("0.0.0.0", 8080), Web).serve_forever()
+        EOF
+        cat > /opt/giropops/banco <<'EOF'
+        #!/usr/bin/python3
+        import socket
+        s = socket.create_server(("127.0.0.1", 5433))
+        while True:
+            s.accept()[0].close()
+        EOF
+        chmod +x /opt/giropops/coletor /opt/giropops/checkout /opt/giropops/banco /opt/giropops/versao-1.9/checkout-1.9
+        printf '# Banco de dados da loja\nbanco=127.0.0.1:5432\n' > /etc/giropops/checkout.conf
+        for p in coletor banco versao-1.9/checkout-1.9; do setsid /opt/giropops/$p </dev/null >/dev/null 2>&1 & done
+        for i in $(seq 50); do [ -s /var/log/giropops/coletor.log ] && curl -s -o /dev/null 127.0.0.1:8080 && break; sleep 0.1; done
+        head -c 36M /dev/zero >> /var/log/giropops/coletor.log
+        rm /var/log/giropops/coletor.log
+        echo "12:00:01 GET /produtos 200" > /var/log/giropops/acesso.log
+      watch: |
+        ps -eo pid=,pcpu=,stat=,comm= | awk '
+          $3 ~ /^Z/ {next}
+          $4 == "coletor" {c = 1; print "processos|coletor|ok|PID " $1}
+          $4 == "banco" {print "processos|banco|ok|PID " $1}
+          $4 == "checkout" {print "processos|checkout|ok|PID " $1}
+          $4 == "checkout-1.9" {print "processos|checkout-1.9|wait|PID " $1}
+          $4 ~ /^\[?kworker/ && $2 > 5 {print "processos|kworker/u8:3|bad|PID " $1 ", " $2 "% de CPU"}
+          END {if (!c) print "processos|coletor|bad|parado"}'
+        df -h --output=pcent,avail /var/log/giropops | tail -1 | tr -d '%' | awk '{print "recursos|/var/log/giropops|" ($1 < 50 ? "ok" : "bad") "|" $1 "% usado, " $2 " livres"}'
+        awk '{print "recursos|carga|ok|" $1 " no último minuto"}' /proc/loadavg
+        r=$(curl -s -m 1 127.0.0.1:8080/ | head -1); case $r in "checkout 2.4") e=ok;; *) e=bad;; esac
+        echo "serviços|porta 8080|$e|${r:-ninguém responde}"
+        c=$(curl -s -m 2 -o /dev/null -w '%{http_code}' 127.0.0.1:8080/saude); [ "$c" = 200 ] && e=ok || e=bad
+        echo "serviços|/saude|$e|código $c"
+    tasks:
+      - name: "Desmascare o processo da CPU"
+        description: "Um processo usa quase metade de uma CPU e parece ser do kernel. Descubra qual programa está por trás dele e escreva em ~/suspeito.txt o caminho completo do executável."
+        tips:
+          - title: "Bom demais para ser kernel"
+            content: "Threads do kernel aparecem entre colchetes, têm o PID 2 como pai e memória zero. Compare isso com as colunas do ps -ef e do ps aux."
+          - title: "O nome mente, o /proc não"
+            content: "Um processo pode trocar o próprio nome. Mas /proc/PID/exe é um link para o arquivo que está rodando de verdade."
+        command: |-
+          ps -eo pid,ppid,rss,%cpu,args --sort=-%cpu | head -4
+          PID=$(pgrep -nf 'kworker/u8:[3]')
+          readlink /proc/$PID/exe | tee ~/suspeito.txt
+        success: "Um executável escondido em /var/tmp, com nome de kernel. É o disfarce preferido de mineradores de criptomoeda."
+        validation:
+          - command: "test -s ~/suspeito.txt && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Esperando o caminho do executável em ~/suspeito.txt"
+          - command: "grep -c '/var/tmp/.fontes/atualizador' ~/suspeito.txt | awk '{print ($1 > 0) ? \"ok\" : \"outro\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O caminho em ~/suspeito.txt não é o do programa que usa a CPU"
+      - name: "Elimine e não deixe voltar"
+        description: "Encerre o programa e apague o diretório dele. Se você só encerrar, ele volta em até um minuto: descubra o agendamento que o inicia e remova também."
+        tips:
+          - title: "Quem inicia"
+            content: "O cron roda tarefas a cada minuto. O crontab -l só mostra as suas: o sistema tem outras em /etc/crontab e /etc/cron.d."
+          - title: "Procure pelo rastro"
+            content: "grep -r TEXTO DIRETÓRIO procura dentro de todos os arquivos. Você já sabe um trecho do caminho do programa."
+          - title: "A ordem"
+            content: "Remova primeiro o agendamento, depois encerre o processo e apague os arquivos."
+        command: |-
+          grep -r fontes /etc/cron*
+          rm /etc/cron.d/fontes
+          pkill -f 'kworker/u8:[3]'
+          rm -r /var/tmp/.fontes
+        success: "Agendamento, processo e arquivos: os três precisam sair. Em um caso real, falta ainda descobrir como ele entrou e trocar as senhas."
+        validation:
+          - command: "grep -rhsE '^[^#]*\\.fontes' /etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /var/spool/cron | wc -l"
+            expectedOutput: "0"
+            errorMessage: "Ainda há um agendamento que traz o programa de volta"
+          - command: "ls -l /proc/[0-9]*/exe 2>/dev/null | grep -c '/var/tmp/.fontes/'"
+            expectedOutput: "0"
+            errorMessage: "O programa ainda está rodando"
+          - command: "test -e /var/tmp/.fontes || echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Os arquivos do programa ainda estão no disco"
+      - name: "O espaço que ninguém ocupa"
+        description: "O df mostra /var/log/giropops quase cheio, e o ls mostra um arquivo minúsculo. Descubra o que segura o espaço e libere, até o uso ficar abaixo de 50%. No fim, o /opt/giropops/coletor precisa estar rodando."
+        tips:
+          - title: "Apagado, mas não solto"
+            content: "Um arquivo apagado só libera espaço quando o último processo que o mantém aberto o fecha."
+          - title: "Quem está segurando"
+            content: "lsof +L1 lista arquivos abertos que já não têm nome em nenhum diretório. A coluna SIZE/OFF mostra o tamanho."
+          - title: "Reiniciar um serviço à mão"
+            content: "Encerre o processo e inicie de novo, desligado do terminal: setsid PROGRAMA >/dev/null 2>&1 &"
+        command: |-
+          du -sh /var/log/giropops; df -h /var/log/giropops
+          lsof +L1 /var/log/giropops
+          pkill -x coletor
+          setsid /opt/giropops/coletor </dev/null >/dev/null 2>&1 &
+          sleep 1; df -h /var/log/giropops
+        success: "Alguém apagou o log com o processo ainda escrevendo nele. O jeito certo é esvaziar o arquivo ou usar o logrotate, que avisa o processo."
+        validation:
+          - command: "df --output=pcent /var/log/giropops | tail -1 | tr -dc 0-9 | awk '{print ($1 < 50) ? \"ok\" : $1}'"
+            expectedOutput: "ok"
+            errorMessage: "O disco dos logs está com {output}% de uso. Precisa ficar abaixo de 50%"
+          - command: "ps -C coletor -o stat= | grep -vc Z"
+            expectedOutput: "1"
+            errorMessage: "O coletor precisa estar rodando, uma vez só. Processos agora: {output}"
+      - name: "Alguém está na minha porta"
+        description: "O checkout 2.4 (/opt/giropops/checkout) não inicia, e quem responde na porta 8080 devolve erro. Descubra quem ocupa a porta, encerre e deixe o checkout 2.4 rodando nela, em segundo plano."
+        tips:
+          - title: "Tente e leia"
+            content: "Rode o programa em primeiro plano. A mensagem diz o que faltou."
+          - title: "O dono da porta"
+            content: "ss -tlnp lista as portas em escuta e o processo de cada uma. lsof -i :8080 também mostra."
+          - title: "Em segundo plano"
+            content: "setsid /opt/giropops/checkout >/tmp/checkout.log 2>&1 & inicia e guarda as mensagens em um arquivo."
+        command: |-
+          ss -tlnp 'sport = :8080'
+          pkill -x checkout-1.9
+          sleep 1
+          setsid /opt/giropops/checkout </dev/null >/tmp/checkout.log 2>&1 &
+          sleep 1; curl -s localhost:8080
+        success: "A versão antiga nunca foi encerrada no último deploy. Porta ocupada quase sempre é um processo esquecido."
+        validation:
+          - command: "curl -s -m 3 127.0.0.1:8080/ | head -1"
+            expectedOutput: "checkout 2.4"
+            errorMessage: "Na porta 8080 ainda não responde o checkout 2.4. Resposta: {output}"
+      - name: "A última causa"
+        description: "O checkout está no ar, mas ainda não vende: http://localhost:8080/saude responde 503. Descubra o motivo, corrija a configuração em /etc/giropops e faça /saude responder ok. O banco está funcionando, não mexa nele."
+        challenge: true
+        tips:
+          - title: "Comece pela mensagem"
+            content: "curl localhost:8080/saude diz com quem o checkout tentou falar, e em que endereço."
+          - title: "Confira o outro lado"
+            content: "Se o banco está rodando, em que porta ele escuta? O ss -tlnp responde."
+          - title: "Quando a configuração vale"
+            content: "Este programa lê o arquivo só ao iniciar. Depois de corrigir, encerre e inicie de novo."
+        command: |-
+          curl -s localhost:8080/saude
+          ss -tlnp | grep banco
+          sed -i 's/5432/5433/' /etc/giropops/checkout.conf
+          pkill -x checkout; sleep 1
+          setsid /opt/giropops/checkout </dev/null >/tmp/checkout.log 2>&1 &
+          sleep 1; curl -s localhost:8080/saude
+        success: "Quatro causas diferentes no mesmo servidor, e nenhuma se resolvia reiniciando a máquina. Você seguiu as evidências, uma de cada vez."
+        validation:
+          - command: "ss -tlnpH 'sport = :5433' | grep -c '\"banco\"'"
+            expectedOutput: "1"
+            errorMessage: "O banco parou ou mudou de porta. Inicie de novo com setsid /opt/giropops/banco &"
+          - command: "curl -s -m 3 127.0.0.1:8080/saude | head -1"
+            expectedOutput: "ok"
+            errorMessage: "/saude ainda não responde ok. Resposta: {output}"

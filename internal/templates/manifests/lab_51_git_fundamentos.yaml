@@ -1,0 +1,189 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: git-fundamentos-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: git-fundamentos
+    title: "O site sem histórico"
+    description: "O site da loja vive em uma pasta sem controle de versão, e ninguém sabe quem mudou o quê. Coloque tudo no Git, crie uma promoção em um branch e publique para a equipe."
+    category: git
+    level: iniciante
+    duration: 30m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [arquivos, commits, branches]
+      shortcuts: ["ls -la ~/site", "git -C ~/site status", "git -C ~/site log --oneline --graph --all", "git -C ~/site branch -vv"]
+      setup: |
+        set -e
+        rm -rf ~/site ~/remoto ~/copia ~/.gitconfig
+        mkdir -p ~/site ~/remoto
+        printf '<h1>Loja</h1>\n<p>Camisetas, canecas e adesivos.</p>\n' > ~/site/index.html
+        printf 'body { font-family: sans-serif; }\n' > ~/site/estilo.css
+        printf 'PAGAMENTO_CHAVE=chave-de-teste-nao-publicar\n' > ~/site/.env
+        git init -q --bare ~/remoto/site.git
+      watch: |
+        cd ~/site || exit 0
+        if [ ! -d .git ]; then
+          find . -type f -printf 'arquivos|%P|bad|fora do Git\n'
+        else
+          git ls-files | while read -r f; do [ -e "$f" ] && { git diff --quiet HEAD -- "$f" && echo "arquivos|$f|ok|gravado" || echo "arquivos|$f|wait|preparado ou alterado, falta o commit"; }; done
+          git ls-files --others --exclude-standard | sed 's/.*/arquivos|&|bad|fora do Git/'
+          git ls-files --others --ignored --exclude-standard | sed 's/.*/arquivos|&|ok|ignorado de propósito/'
+          git log --all -15 --format='commits|%h|ok|%s, por %an'
+          atual=$(git branch --show-current)
+          git for-each-ref --format='%(refname:short) %(objectname:short)' refs/heads refs/remotes | while read -r b h; do [ "$b" = "$atual" ] && d="você está aqui, $h" || d=$h; echo "branches|$b|ok|$d"; done
+          git for-each-ref --format='branches|%(refname:short)|ok|tag' refs/tags
+        fi
+    tasks:
+      - name: "Comece o histórico"
+        description: "Transforme ~/site em um repositório Git. Depois diga ao Git quem você é, com nome (user.name) e e-mail (user.email), porque todo commit leva essa assinatura. Pode usar dados inventados."
+        tips:
+          - title: "Criar o repositório"
+            content: "Entre na pasta com cd ~/site e rode git init. Ele cria o diretório oculto .git, onde fica todo o histórico."
+          - title: "Identidade"
+            content: "git config --global user.name \"Seu Nome\" grava para todos os repositórios da sua conta. O e-mail usa user.email."
+        command: |-
+          cd ~/site && git init
+          git config --global user.name "Pessoa da Giropops"
+          git config --global user.email "pessoa@giropops.internal"
+          git status
+        success: "O repositório existe, mas ainda não guarda nada. O git status mostra os arquivos que ele vê e não acompanha."
+        validation:
+          - command: "test -d ~/site/.git && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "A pasta ~/site ainda não é um repositório Git"
+          - command: "[ -n \"$(git -C ~/site config user.name)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta configurar o seu nome (user.name)"
+          - command: "[ -n \"$(git -C ~/site config user.email)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta configurar o seu e-mail (user.email)"
+      - name: "Grave a primeira versão, sem o segredo"
+        description: "Faça o primeiro commit no branch main com index.html e estilo.css. O arquivo .env tem uma chave de pagamento e nunca pode entrar: crie um .gitignore que o ignore e inclua o .gitignore no commit."
+        tips:
+          - title: "Ignorar"
+            content: "O .gitignore é um arquivo de texto com um nome ou padrão por linha. O que está nele some do git status."
+          - title: "Dois passos"
+            content: "git add ARQUIVO prepara a mudança. git commit -m \"mensagem\" grava tudo o que está preparado."
+          - title: "Se o .env já entrou"
+            content: "Antes do commit, git rm --cached .env tira da preparação. Depois do primeiro commit, corrija e use git commit --amend."
+        command: |-
+          cd ~/site
+          echo ".env" > .gitignore
+          git add .gitignore index.html estilo.css
+          git commit -m "Primeira versão do site"
+          git status
+        success: "Segredo que entra no histórico fica lá mesmo depois de apagado. Com o .gitignore pronto antes do primeiro commit, isso não acontece."
+        validation:
+          - command: "git -C ~/site log --all --format=%h -- .env 2>/dev/null | wc -l"
+            expectedOutput: "0"
+            errorMessage: "O .env entrou no histórico. Tire com git rm --cached .env e git commit --amend"
+          - command: "git -C ~/site ls-tree --name-only main 2>/dev/null | grep -cxE 'index.html|estilo.css|.gitignore'"
+            expectedOutput: "3"
+            errorMessage: "Arquivos no commit do branch main: {output} de 3 (index.html, estilo.css e .gitignore)"
+          - command: "git -C ~/site check-ignore -q .env && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O .gitignore ainda não ignora o arquivo .env"
+      - name: "Mude, confira e grave"
+        description: "Troque o título de index.html de Loja para Loja Giropops. Veja a diferença antes de gravar e faça um segundo commit só com essa mudança."
+        tips:
+          - title: "Editar"
+            content: "nano ~/site/index.html abre o arquivo. Ctrl+O grava e Ctrl+X sai."
+          - title: "Ver antes de gravar"
+            content: "git diff mostra as linhas que saíram, com -, e as que entraram, com +."
+        command: |-
+          cd ~/site
+          sed -i 's/<h1>Loja</<h1>Loja Giropops</' index.html
+          git diff
+          git add index.html && git commit -m "Usa o nome completo da loja no título"
+        success: "Um assunto por commit. Quando algo quebrar, o histórico vai dizer qual mudança foi, e não só o dia."
+        validation:
+          - command: "git -C ~/site show main:index.html | grep -c '<h1>Loja Giropops</h1>'"
+            expectedOutput: "1"
+            errorMessage: "O commit mais novo do main ainda não tem o título Loja Giropops"
+          - command: "git -C ~/site rev-list --count main | awk '{print ($1 > 1) ? \"ok\" : $1}'"
+            expectedOutput: "ok"
+            errorMessage: "A mudança precisa de um commit próprio. Commits no main: {output}"
+          - command: "git -C ~/site show --name-only --format= main | sort -u | paste -sd' '"
+            expectedOutput: "index.html"
+            errorMessage: "O último commit devia mudar só index.html. Ele mudou: {output}"
+      - name: "Trabalhe sem atrapalhar"
+        description: "A promoção só pode ir ao ar depois de aprovada. Crie o branch promocao e, nele, grave um commit com o arquivo novo promocao.html, que deve ter a palavra Desconto. O main não pode mudar."
+        tips:
+          - title: "Criar e entrar"
+            content: "git switch -c NOME cria um branch a partir de onde você está e já muda para ele."
+          - title: "Voltar"
+            content: "git switch main volta. O arquivo da promoção some da pasta, porque ele só existe no outro branch."
+        command: |-
+          cd ~/site
+          git switch -c promocao
+          echo '<h1>Desconto de 20% em camisetas</h1>' > promocao.html
+          git add promocao.html && git commit -m "Cria a página da promoção"
+          git switch main && ls
+        success: "Dois estados do mesmo site convivem na mesma pasta. Um branch custa quase nada: é só um nome que aponta para um commit."
+        validation:
+          - command: "git -C ~/site rev-parse -q --verify refs/heads/promocao >/dev/null && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O branch promocao ainda não existe"
+          - command: "git -C ~/site show promocao:promocao.html 2>/dev/null | grep -ci desconto | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Falta um commit no branch promocao com promocao.html e a palavra Desconto"
+          - command: "git -C ~/site ls-tree --name-only main | grep -cx promocao.html"
+            expectedOutput: "0"
+            errorMessage: "O promocao.html foi parar no main. Ele devia estar só no branch promocao"
+      - name: "Aprovada: junte e marque a versão"
+        description: "A promoção foi aprovada. Traga o branch promocao para o main e marque esse ponto com a tag v1.0."
+        tips:
+          - title: "Quem recebe"
+            content: "O merge traz mudanças para o branch em que você está. Vá para o main antes."
+          - title: "Marcar"
+            content: "git tag NOME cria uma marca fixa no commit atual. O branch anda, a tag não."
+        command: |-
+          cd ~/site
+          git switch main
+          git merge promocao
+          git tag v1.0
+          git log --oneline --graph --all
+        success: "Se o main não mudou no meio do caminho, o Git só avança o ponteiro: é o fast-forward. A tag diz exatamente o que foi ao ar."
+        validation:
+          - command: "git -C ~/site merge-base --is-ancestor promocao main && git -C ~/site show main:promocao.html >/dev/null 2>&1 && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O main ainda não tem o que está no branch promocao"
+          - command: "[ \"$(git -C ~/site rev-parse -q --verify 'v1.0^{commit}')\" = \"$(git -C ~/site rev-parse main)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta a tag v1.0 no commit mais novo do main"
+      - name: "Publique para a equipe"
+        description: "O repositório da equipe está em ~/remoto/site.git, ainda vazio. Cadastre esse endereço com o nome origin e envie o branch main e a tag v1.0. Para ter certeza, baixe uma cópia nova em ~/copia e veja se o site está completo."
+        challenge: true
+        tips:
+          - title: "Cadastrar o endereço"
+            content: "git remote add NOME ENDEREÇO. O endereço pode ser uma URL ou um caminho no disco, como aqui."
+          - title: "Enviar"
+            content: "git push -u origin main envia o branch e liga os dois. Tags não vão junto: envie com git push origin v1.0."
+          - title: "Baixar"
+            content: "git clone ENDEREÇO PASTA cria uma cópia completa, com todo o histórico."
+        command: |-
+          cd ~/site
+          git remote add origin ~/remoto/site.git
+          git push -u origin main
+          git push origin v1.0
+          git clone ~/remoto/site.git ~/copia
+          ls -A ~/copia
+        success: "Qualquer pessoa da equipe agora tem o site e o histórico inteiro, e a chave de pagamento ficou só com você. É assim que funciona com GitHub e GitLab."
+        validation:
+          - command: "git -C ~/site remote get-url origin 2>/dev/null | grep -c 'remoto/site.git'"
+            expectedOutput: "1"
+            errorMessage: "Falta cadastrar ~/remoto/site.git com o nome origin"
+          - command: "[ \"$(git -C ~/remoto/site.git rev-parse -q --verify refs/heads/main)\" = \"$(git -C ~/site rev-parse main)\" ] && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "O repositório da equipe ainda não tem o seu main atualizado"
+          - command: "git -C ~/remoto/site.git rev-parse -q --verify refs/tags/v1.0 >/dev/null && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "A tag v1.0 ainda não foi enviada"
+          - command: "ls ~/copia/index.html ~/copia/estilo.css ~/copia/promocao.html ~/copia/.git/HEAD 2>/dev/null | wc -l"
+            expectedOutput: "4"
+            errorMessage: "Falta o clone completo em ~/copia"

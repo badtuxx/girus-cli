@@ -1,0 +1,251 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ansible-primeiro-playbook-lab
+  namespace: girus
+  labels:
+    app: girus-lab-template
+data:
+  lab.yaml: |
+    name: ansible-primeiro-playbook
+    title: "Do comando na mão ao playbook"
+    description: "Cada servidor da Giropops foi montado de um jeito, e ninguém lembra como. Descreva o servidor da loja em um playbook que pode rodar quantas vezes for preciso, sempre com o mesmo resultado."
+    category: ansible
+    level: intermediario
+    duration: 45m
+    image: "linuxtips/girus-linux-lab:1.0"
+    live:
+      groups: [projeto, servidor, site]
+      shortcuts: ["tree ~/automacao", "cat ~/automacao/legado.yml", "cat /etc/giropops/limites.conf", "ansible-doc -s file"]
+      setup: |
+        set -e
+        pkill -9 -x nginx || true
+        rm -rf ~/automacao /srv/loja /etc/giropops /etc/nginx/conf.d/* /run/nginx.pid
+        mkdir -p ~/automacao /etc/giropops
+        cat > ~/automacao/legado.yml <<'EOF'
+        - name: Limites da loja
+          hosts: web
+          tasks:
+            - name: Limite de conexoes
+              ansible.builtin.shell: echo "max_conexoes=500" >> /etc/giropops/limites.conf
+
+            - name: Tempo de espera
+              ansible.builtin.shell: echo "tempo_espera=30" >> /etc/giropops/limites.conf
+        EOF
+        for i in 1 2 3; do printf 'max_conexoes=500\ntempo_espera=30\n'; done > /etc/giropops/limites.conf
+        nginx </dev/null >/dev/null 2>&1
+      watch: |
+        cd ~/automacao || exit 0
+        for f in inventario.ini site.yml templates/index.html.j2 legado.yml; do [ -s $f ] && echo "projeto|$f|ok|$(wc -l < $f) linhas" || echo "projeto|$f|wait|ainda não existe"; done
+        [ -d /srv/loja ] && echo "servidor|/srv/loja|ok|permissão $(stat -c %a /srv/loja)" || echo "servidor|/srv/loja|wait|ainda não existe"
+        [ -f /srv/loja/index.html ] && echo "servidor|index.html|ok|$(stat -c %s /srv/loja/index.html) bytes"
+        ls /etc/nginx/conf.d/*.conf 2>/dev/null | sed 's#.*/\(.*\)#servidor|\1|ok|configuração do nginx#'
+        n=$(wc -l < /etc/giropops/limites.conf); u=$(sort -u /etc/giropops/limites.conf | wc -l); [ "$n" = "$u" ] && e=ok || e=bad; echo "servidor|limites.conf|$e|$n linhas, $u diferentes"
+        c=$(curl -s -m 1 -o /dev/null -w '%{http_code}' 127.0.0.1:8080/); case $c in 200) e=ok;; 000) e=wait; c="sem resposta";; *) e=bad;; esac; echo "site|localhost:8080|$e|$c"
+    tasks:
+      - name: "Diga ao Ansible onde trabalhar"
+        description: "Crie o inventário ~/automacao/inventario.ini com um grupo chamado web e, nele, a máquina localhost. O Ansible deve falar com ela por conexão local, sem SSH, e responder ao módulo ping."
+        tips:
+          - title: "O inventário"
+            content: "É um arquivo de texto. O nome do grupo vai entre colchetes, e embaixo dele vem uma máquina por linha."
+          - title: "Sem SSH"
+            content: "Por padrão, o Ansible conecta por SSH, e aqui não há servidor SSH. A variável ansible_connection=local, na mesma linha da máquina, muda isso."
+          - title: "Testar"
+            content: "ansible GRUPO -i INVENTÁRIO -m ping confere se o Ansible consegue trabalhar na máquina. Não é o ping da rede."
+        command: |-
+          cd ~/automacao
+          printf '[web]\nlocalhost ansible_connection=local\n' > inventario.ini
+          ansible web -i inventario.ini -m ping
+        success: "O inventário separa onde rodar do que fazer. Com cem servidores, muda só este arquivo."
+        validation:
+          - command: "test -s ~/automacao/inventario.ini && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta o arquivo ~/automacao/inventario.ini"
+          - command: "ansible-inventory -i ~/automacao/inventario.ini --list 2>/dev/null | jq -r '.web.hosts // [] | index(\"localhost\") != null'"
+            expectedOutput: "true"
+            errorMessage: "O inventário ainda não tem localhost dentro do grupo web"
+          - command: "ansible web -i ~/automacao/inventario.ini -m ping 2>/dev/null | grep -c 'SUCCESS'"
+            expectedOutput: "1"
+            errorMessage: "O Ansible ainda não consegue falar com a máquina. Rode o módulo ping e leia o erro"
+      - name: "Descreva o resultado, não o comando"
+        description: "Escreva o playbook ~/automacao/site.yml para o grupo web. Ele deve garantir que o diretório /srv/loja exista com permissão 0755. Rode duas vezes: na segunda, nada pode mudar."
+        tips:
+          - title: "A estrutura"
+            content: "Um playbook é uma lista. Cada item tem hosts, com o grupo, e tasks, com a lista de tarefas. Cada tarefa tem um name e um módulo."
+          - title: "O módulo"
+            content: "ansible.builtin.file cuida de arquivos e diretórios. Use path, state: directory e mode: \"0755\", com aspas."
+          - title: "Rodar e ler o resumo"
+            content: "ansible-playbook -i inventario.ini site.yml. No fim, changed conta o que foi alterado. O espaço no começo das linhas importa no YAML."
+        command: |-
+          cd ~/automacao
+          cat > site.yml <<'EOF'
+          - name: Servidor da loja
+            hosts: web
+            tasks:
+              - name: Diretorio do site
+                ansible.builtin.file:
+                  path: /srv/loja
+                  state: directory
+                  mode: "0755"
+          EOF
+          ansible-playbook -i inventario.ini site.yml
+          ansible-playbook -i inventario.ini site.yml
+        success: "A primeira execução criou, e a segunda só conferiu: changed=0. Isso é idempotência, e é o que torna seguro rodar de novo."
+        validation:
+          - command: "test -s ~/automacao/site.yml && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta o playbook ~/automacao/site.yml"
+          - command: "stat -c '%F %a' /srv/loja 2>/dev/null | grep -cE '^directory 755$'"
+            expectedOutput: "1"
+            errorMessage: "O diretório /srv/loja ainda não existe com permissão 0755. Rode o playbook"
+          - command: "grep -v '^ *#' ~/automacao/site.yml | grep -c '/srv/loja' | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O playbook ainda não cuida de /srv/loja"
+          - command: "cd ~/automacao && ansible-playbook -i inventario.ini site.yml --check 2>/dev/null | grep -cE 'ok=[1-9].*changed=0 .*unreachable=0 .*failed=0 .*skipped=0'"
+            expectedOutput: "1"
+            errorMessage: "Rodando de novo, o playbook ainda mudaria algo, pularia uma tarefa ou falharia"
+      - name: "Uma página com variável"
+        description: "Crie o template ~/automacao/templates/index.html.j2, que mostra o valor da variável loja_nome. No site.yml, defina loja_nome como Loja Giropops e gere /srv/loja/index.html a partir do template. Rode o playbook."
+        tips:
+          - title: "O template"
+            content: "É um arquivo comum com espaços para preencher. {{ loja_nome }} vira o valor da variável."
+          - title: "A variável"
+            content: "vars fica no mesmo nível de hosts e tasks. Dentro dele, uma linha nome: valor."
+          - title: "O módulo"
+            content: "ansible.builtin.template recebe src, com o nome do template, e dest, com o destino. Ele procura o src na pasta templates ao lado do playbook."
+        command: |-
+          cd ~/automacao
+          mkdir -p templates
+          echo '<h1>{{ loja_nome }}</h1>' > templates/index.html.j2
+          cat > site.yml <<'EOF'
+          - name: Servidor da loja
+            hosts: web
+            vars:
+              loja_nome: Loja Giropops
+            tasks:
+              - name: Diretorio do site
+                ansible.builtin.file:
+                  path: /srv/loja
+                  state: directory
+                  mode: "0755"
+
+              - name: Pagina inicial
+                ansible.builtin.template:
+                  src: index.html.j2
+                  dest: /srv/loja/index.html
+                  mode: "0644"
+          EOF
+          ansible-playbook -i inventario.ini site.yml
+          cat /srv/loja/index.html
+        success: "O mesmo template serve para dez lojas, e só a variável muda. O Ansible compara o conteúdo e só grava quando há diferença."
+        validation:
+          - command: "grep -cE '\\{\\{.*loja_nome.*\\}\\}' ~/automacao/templates/index.html.j2 2>/dev/null | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Falta o template templates/index.html.j2 usando a variável loja_nome"
+          - command: "grep -c 'Loja Giropops' /srv/loja/index.html 2>/dev/null | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "/srv/loja/index.html ainda não mostra Loja Giropops. Rode o playbook"
+          - command: "cd ~/automacao && ansible-playbook -i inventario.ini site.yml --check --diff -e loja_nome=Teste-do-Girus 2>/dev/null | grep -c '^+.*Teste-do-Girus' | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "Mudar a variável loja_nome não muda a página. Gere o index.html com o módulo template"
+      - name: "Recarregue só quando precisa"
+        description: "O nginx já está rodando, sem nenhum site. Faça o site.yml criar /etc/nginx/conf.d/loja.conf, servindo /srv/loja na porta 8080. Quando esse arquivo mudar, e só nesse caso, um handler acionado por notify deve rodar nginx -s reload."
+        tips:
+          - title: "O que é um handler"
+            content: "É uma tarefa que espera ser chamada. Ela fica em handlers, no mesmo nível de tasks, e roda no fim, uma vez só."
+          - title: "Quem chama"
+            content: "Na tarefa que cria o arquivo, notify: NOME DO HANDLER. Se a tarefa não mudou nada, o handler não roda."
+          - title: "O arquivo do nginx"
+            content: "O módulo ansible.builtin.copy aceita o texto direto em content: |. Basta um bloco server com listen 8080; e root /srv/loja;"
+        command: |-
+          cd ~/automacao
+          cat > site.yml <<'EOF'
+          - name: Servidor da loja
+            hosts: web
+            vars:
+              loja_nome: Loja Giropops
+            tasks:
+              - name: Diretorio do site
+                ansible.builtin.file:
+                  path: /srv/loja
+                  state: directory
+                  mode: "0755"
+
+              - name: Pagina inicial
+                ansible.builtin.template:
+                  src: index.html.j2
+                  dest: /srv/loja/index.html
+                  mode: "0644"
+
+              - name: Site no nginx
+                ansible.builtin.copy:
+                  dest: /etc/nginx/conf.d/loja.conf
+                  mode: "0644"
+                  content: |
+                    server {
+                        listen 8080;
+                        root /srv/loja;
+                    }
+                notify: Recarregar o nginx
+
+            handlers:
+              - name: Recarregar o nginx
+                ansible.builtin.command: nginx -s reload
+          EOF
+          ansible-playbook -i inventario.ini site.yml
+          sleep 1; curl -s localhost:8080
+        success: "O nginx recarregou uma vez, porque o arquivo mudou. Rode de novo e veja que o handler nem aparece."
+        validation:
+          - command: "test -s /etc/nginx/conf.d/loja.conf && echo ok"
+            expectedOutput: "ok"
+            errorMessage: "Falta /etc/nginx/conf.d/loja.conf. Ele deve ser criado pelo playbook"
+          - command: "cd ~/automacao && python3 -c 'import yaml; p = yaml.safe_load(open(\"site.yml\")); print(\"ok\" if any(j.get(\"handlers\") for j in p) and any(t.get(\"notify\") for j in p for t in j.get(\"tasks\", [])) else \"falta\")' 2>/dev/null"
+            expectedOutput: "ok"
+            errorMessage: "O site.yml ainda não tem um handler acionado por notify"
+          - command: "curl -s -m 3 http://127.0.0.1:8080/ | grep -c 'Loja Giropops'"
+            expectedOutput: "1"
+            errorMessage: "O site não abre na porta 8080. Se o arquivo já existia antes do handler, apague e rode o playbook de novo"
+          - command: "cd ~/automacao && ansible-playbook -i inventario.ini site.yml --check 2>/dev/null | grep -cE 'ok=[1-9].*changed=0 .*unreachable=0 .*failed=0'"
+            expectedOutput: "1"
+            errorMessage: "Rodando de novo, o playbook ainda mudaria algo ou falharia"
+      - name: "Conserte o playbook que suja o servidor"
+        description: "O ~/automacao/legado.yml repete as mesmas linhas em /etc/giropops/limites.conf a cada execução. Reescreva para que o arquivo tenha max_conexoes=500 e tempo_espera=30, uma vez cada e nada mais, e para que a segunda execução não mude nada. Troque o shell por um módulo e rode."
+        challenge: true
+        tips:
+          - title: "Veja o estrago"
+            content: "cat /etc/giropops/limites.conf mostra o resultado de três execuções. O módulo shell sempre roda, porque não sabe qual resultado você quer."
+          - title: "Cuidar do arquivo inteiro"
+            content: "Se o arquivo é todo seu, copy com content ou template descreve o conteúdo completo e apaga o que sobra."
+          - title: "Cuidar de uma linha"
+            content: "lineinfile garante uma linha em um arquivo que outros também mudam. Mas ele não remove as repetições que já existem."
+        command: |-
+          cd ~/automacao
+          cat > legado.yml <<'EOF'
+          - name: Limites da loja
+            hosts: web
+            tasks:
+              - name: Arquivo de limites
+                ansible.builtin.copy:
+                  dest: /etc/giropops/limites.conf
+                  mode: "0644"
+                  content: |
+                    max_conexoes=500
+                    tempo_espera=30
+          EOF
+          ansible-playbook -i inventario.ini legado.yml
+          ansible-playbook -i inventario.ini legado.yml
+          cat /etc/giropops/limites.conf
+        success: "Você trocou uma lista de comandos por uma descrição do servidor. Agora qualquer pessoa pode rodar, em qualquer dia, sem medo."
+        validation:
+          - command: "sed 's/ *$//' /etc/giropops/limites.conf | grep . | sort | paste -sd' '"
+            expectedOutput: "max_conexoes=500 tempo_espera=30"
+            errorMessage: "O limites.conf deve ter só as duas linhas, uma vez cada. Agora: {output}"
+          - command: "grep -v '^ *#' ~/automacao/legado.yml | grep -cE '^ *-? *(ansible\\.builtin\\.)?(shell|command|raw):'"
+            expectedOutput: "0"
+            errorMessage: "O legado.yml ainda usa shell ou command"
+          - command: "grep -v '^ *#' ~/automacao/legado.yml | grep -c 'limites.conf' | awk '{print ($1 > 0) ? \"ok\" : \"falta\"}'"
+            expectedOutput: "ok"
+            errorMessage: "O legado.yml precisa cuidar de /etc/giropops/limites.conf"
+          - command: "cd ~/automacao && ansible-playbook -i inventario.ini legado.yml --check 2>/dev/null | grep -cE 'ok=[1-9].*changed=0 .*unreachable=0 .*failed=0'"
+            expectedOutput: "1"
+            errorMessage: "Rodando de novo, o legado.yml ainda mudaria algo ou falharia"
