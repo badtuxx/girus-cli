@@ -426,5 +426,29 @@
   {
     "in": "export DB_PASSWORD=***",
     "out": "export DB_PASSWORD=***"
+  },
+  {
+    "in": "login KEY=| -p abc=| ",
+    "out": "login KEY=*** -p ***| "
+  },
+  {
+    "in": "redis-cli KEY=| -a ?key=S3nha",
+    "out": "redis-cli KEY=*** -a ***"
+  },
+  {
+    "in": "admin:Senha9@echo KEY=| | passwd ",
+    "out": "admin:Senha9@echo *** | passwd "
+  },
+  {
+    "in": "curl -u 'admin:***' https://x.io",
+    "out": "curl -u 'admin:***' https://x.io"
+  },
+  {
+    "in": "redis-cli -a*senha ping",
+    "out": "redis-cli -a*** ping"
+  },
+  {
+    "in": "echo $DOCKER_PASSWORD | docker login -u fulano --password-stdin",
+    "out": "echo $DOCKER_PASSWORD | docker login -u fulano --password-stdin"
   }
 ]

@@ -19,14 +19,19 @@ import (
 // e o servidor, que mascara de novo, guarda o mesmo texto que o cliente enviou.
 func Redact(command string) string {
 	for pass := 0; pass < redactPasses; pass++ {
-		next := command
-		for _, rule := range redactRules {
-			next = rule(next)
-		}
+		next := redactOnce(command)
 		if next == command {
 			break
 		}
 		command = next
+	}
+	return command
+}
+
+// redactOnce aplica todas as regras uma vez, na ordem
+func redactOnce(command string) string {
+	for _, rule := range redactRules {
+		command = rule(command)
 	}
 	return command
 }

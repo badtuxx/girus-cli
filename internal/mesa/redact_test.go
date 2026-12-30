@@ -73,3 +73,22 @@ func TestRedactTwiceChangesNothingOnRandomCommands(t *testing.T) {
 		}
 	}
 }
+
+// Estes três só chegam ao resultado final com mais de uma volta das regras: o que
+// uma volta mascara muda o que a seguinte enxerga. Sem o laço de Redact, o servidor,
+// que mascara de novo, guardaria um texto diferente do que o cliente enviou.
+func TestRedactNeedsMoreThanOnePass(t *testing.T) {
+	for _, command := range []string{
+		"login KEY=| -p abc=| ",
+		"redis-cli KEY=| -a ?key=S3nha",
+		"admin:Senha9@echo KEY=| | passwd ",
+	} {
+		once, final := redactOnce(command), Redact(command)
+		if once == final {
+			t.Errorf("%q: uma volta já basta (%q); o caso não testa mais o laço", command, once)
+		}
+		if again := Redact(final); again != final {
+			t.Errorf("%q: mascarar de novo mudou %q para %q", command, final, again)
+		}
+	}
+}
