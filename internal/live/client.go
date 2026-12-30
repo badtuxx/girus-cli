@@ -293,3 +293,36 @@ func Report(inc *Incident, marks []Mark) string {
 
 // NewSession cria uma sessão com um estado inicial, útil para desenhar sem conexão
 func NewSession(v View) *Session { return &Session{view: v} }
+
+// Done é um laboratório concluído, como o backend guarda
+type Done struct {
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	Category        string `json:"category"`
+	CompletedAt     string `json:"completedAt"`
+	DurationSeconds int64  `json:"durationSeconds"`
+	Tasks           int    `json:"tasks"`
+	Hints           int    `json:"hints"`
+}
+
+// Progress lista os laboratórios concluídos neste cluster
+func Progress(ctx context.Context) ([]Done, error) {
+	var out struct {
+		Labs []Done `json:"labs"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/progress", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Labs, nil
+}
+
+// ShowProfile faz a interface web mostrar quem está logado. Só dados públicos: o
+// token da MESA nunca vai para o cluster. Com profile nil, a interface esquece a conta.
+func ShowProfile(ctx context.Context, profile any) error {
+	method := http.MethodPut
+	if profile == nil {
+		method = http.MethodDelete
+	}
+	_, err := call(ctx, method, "/api/v1/profile", profile, nil)
+	return err
+}

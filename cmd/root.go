@@ -37,7 +37,7 @@ func runHome(cmd *cobra.Command, _ []string) error {
 	if version == "" {
 		version = "dev"
 	}
-	choice, err := tui.Home(ctx, version)
+	choice, err := tui.Home(ctx, version, refreshAccount(ctx))
 	if err != nil {
 		return err
 	}

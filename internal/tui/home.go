@@ -39,6 +39,7 @@ type item struct {
 
 type home struct {
 	version       string
+	account       string // conta da MESA ligada, ou vazio
 	width, height int
 	ticks         int
 	cursor        int
@@ -49,8 +50,8 @@ type home struct {
 }
 
 // Home abre o painel inicial e devolve a escolha
-func Home(ctx context.Context, version string) (Choice, error) {
-	m := home{version: version, check: func() []doctor.Check { return doctor.Run(ctx) }}
+func Home(ctx context.Context, version, account string) (Choice, error) {
+	m := home{version: version, account: account, check: func() []doctor.Check { return doctor.Run(ctx) }}
 	final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	if err != nil {
 		return ChoiceNone, err
@@ -126,7 +127,11 @@ func (m home) View() tea.View {
 		header = accent.Render("GIRUS")
 	}
 	var b strings.Builder
-	b.WriteString(header + "\n" + muted.Render("LINUXtips  "+m.version) + "\n\n")
+	b.WriteString(header + "\n" + muted.Render("LINUXtips  "+m.version) + "\n")
+	if m.account != "" {
+		b.WriteString(led(good, true) + " " + title.Render(m.account) + "\n")
+	}
+	b.WriteString("\n")
 
 	if !m.checked {
 		b.WriteString(led(warn, m.ticks%12 < 6) + " " + muted.Render(t("Conferindo o ambiente", "Verificando el entorno")) + "\n\n")
