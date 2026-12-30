@@ -42,6 +42,15 @@ Você precisa ter o Docker instalado em seu computador para poder instalar o Gir
   ```
   Este comando verifica se há uma versão mais recente do GIRUS CLI disponível, baixa e instala a atualização, oferecendo a opção de recriar o cluster após a atualização para garantir compatibilidade.
 
+### Plantão no terminal
+
+- **`girus`**: abre o painel com o estado do ambiente e os atalhos. Em scripts e pipes, continua mostrando a ajuda.
+- **`girus plantao`**: coloca você de plantão em uma loja que roda de verdade no cluster. Algo quebra sem aviso, o pager toca e você assume, investiga, conserta e escreve o post mortem. Quem diz se a loja voltou é a medição.
+- **`girus terminal`**: abre o terminal do laboratório em outra janela, ao lado do plantão.
+- **`girus doctor`**: confere Docker, kind, kubectl, cluster, backend, interface e lab de plantão, e diz como resolver o primeiro problema.
+
+O plantão exige um cluster criado com a versão 1.0. Para usar um backend em outro endereço, defina `GIRUS_BACKEND_URL`.
+
 ### Acesso pela rede
 
 Por padrão, o GIRUS só aceita conexões da própria máquina (`localhost`), porque a API não tem autenticação e dá acesso a pods privilegiados. Para expor em outro endereço, por exemplo em uma VM de uma rede confiável, defina o IP e libere a origem no backend:
