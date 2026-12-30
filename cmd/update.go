@@ -86,26 +86,28 @@ compatibilidad con las nuevas funciones.`),
 		fmt.Printf("%s %s %s %s!\n",
 			green(common.T("SUCESSO:", "ÉXITO:")), common.T("CLI atualizada com sucesso para a versão", "CLI actualizada con éxito a la versión"), magenta(latestCliVersion), "")
 
-		// Perguntar se deseja recriar o cluster
-		fmt.Print("\n" + yellow(common.T("Deseja recriar o cluster para garantir compatibilidade com as novas features? (S/n): ", "¿Desea recrear el cluster para garantizar compatibilidad con las nuevas funcionalidades? (S/n): ")))
+		// Perguntar se deseja recriar o cluster. Recriar apaga tudo o que existe nele,
+		// então o padrão é não.
+		fmt.Print("\n" + yellow(common.T("Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ", "¿Desea recrear el cluster para garantizar compatibilidad con las nuevas funcionalidades? Se perderán los labs en curso y las plantillas añadidas. (s/N): ")))
+		response = ""
 		fmt.Scanln(&response)
-		if strings.ToLower(response) == "s" || response == "" {
+		if strings.ToLower(response) == "s" {
 			fmt.Println("\n" + headerColor(common.T("Recriando o cluster...", "Recreando el cluster...")))
 
-			// Executar o comando delete
-			deleteCmd := exec.Command("girus", "delete")
-			deleteCmd.Stdout = os.Stdout
-			deleteCmd.Stderr = os.Stderr
-			if err := deleteCmd.Run(); err != nil {
-				return fmt.Errorf("%s %s: %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao deletar o cluster", "error al eliminar el cluster"), err)
+			// O binário atual já foi substituído, então este caminho é o da nova versão
+			binary, err := os.Executable()
+			if err != nil {
+				return err
 			}
-
-			// Executar o comando create
-			createCmd := exec.Command("girus", "create")
-			createCmd.Stdout = os.Stdout
-			createCmd.Stderr = os.Stderr
-			if err := createCmd.Run(); err != nil {
-				return fmt.Errorf("%s %s: %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao criar o cluster", "error al crear el cluster"), err)
+			clusterExists, _ := checkClusterExists()
+			for _, step := range recreateClusterSteps(clusterExists) {
+				stepCmd := exec.Command(binary, step...)
+				stepCmd.Stdin = os.Stdin
+				stepCmd.Stdout = os.Stdout
+				stepCmd.Stderr = os.Stderr
+				if err := stepCmd.Run(); err != nil {
+					return fmt.Errorf("%s %s 'girus %s': %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao executar", "error al ejecutar"), strings.Join(step, " "), err)
+				}
 			}
 
 			fmt.Println("\n" + green(common.T("Cluster recriado com sucesso!", "¡Cluster recreado con éxito!")))
@@ -119,6 +121,16 @@ compatibilidad con las nuevas funciones.`),
 
 func init() {
 	rootCmd.AddCommand(updateCmd)
+}
+
+// recreateClusterSteps retorna os comandos do girus que recriam o cluster.
+// O delete usa --force porque o usuário já confirmou a recriação.
+func recreateClusterSteps(clusterExists bool) [][]string {
+	var steps [][]string
+	if clusterExists {
+		steps = append(steps, []string{"delete", "cluster", "--force"})
+	}
+	return append(steps, []string{"create", "cluster"})
 }
 
 // GetLatestGitHubVersion obtém a última versão do GitHub

@@ -42,6 +42,15 @@ Você precisa ter o Docker instalado em seu computador para poder instalar o Gir
   ```
   Este comando verifica se há uma versão mais recente do GIRUS CLI disponível, baixa e instala a atualização, oferecendo a opção de recriar o cluster após a atualização para garantir compatibilidade.
 
+### Acesso pela rede
+
+Por padrão, o GIRUS só aceita conexões da própria máquina (`localhost`), porque a API não tem autenticação e dá acesso a pods privilegiados. Para expor em outro endereço, por exemplo em uma VM de uma rede confiável, defina o IP e libere a origem no backend:
+
+```bash
+GIRUS_BIND_ADDRESS=192.168.0.10 girus create cluster
+kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://192.168.0.10:8000
+```
+
 ### Repositórios
 
 - **Adicionar Repositórios**: 

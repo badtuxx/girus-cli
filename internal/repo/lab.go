@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -64,43 +65,50 @@ func (lm *LabManager) GetLab(repoName, labName, version string) (*LabEntry, erro
 	return nil, fmt.Errorf("laboratório '%s' não encontrado no repositório '%s'", labName, repoName)
 }
 
-// DownloadLab baixa um laboratório específico
-func (lm *LabManager) DownloadLab(repoName, labName, version string) error {
+// DownloadLab baixa um laboratório específico para o cache e retorna o caminho do arquivo
+func (lm *LabManager) DownloadLab(repoName, labName, version string) (string, error) {
 	lab, err := lm.GetLab(repoName, labName, version)
 	if err != nil {
-		return err
+		return "", err
+	}
+
+	// Os nomes vêm do índice remoto: não podem apontar para fora do cache
+	for _, part := range []string{repoName, labName, lab.Version} {
+		if part == ".." || strings.ContainsAny(part, `/\`) {
+			return "", fmt.Errorf("nome ou versão de laboratório inválido: %q", part)
+		}
 	}
 
 	// Cria o diretório do laboratório
 	labPath := filepath.Join(lm.cachePath, repoName, labName, lab.Version)
 	if err := os.MkdirAll(labPath, 0755); err != nil {
-		return fmt.Errorf("erro ao criar diretório do laboratório: %v", err)
+		return "", fmt.Errorf("erro ao criar diretório do laboratório: %v", err)
 	}
 
 	// Baixa o arquivo do laboratório
 	resp, err := http.Get(lab.URL)
 	if err != nil {
-		return fmt.Errorf("erro ao baixar laboratório: %v", err)
+		return "", fmt.Errorf("erro ao baixar laboratório: %v", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("erro ao baixar laboratório (status: %d)", resp.StatusCode)
+		return "", fmt.Errorf("erro ao baixar laboratório (status: %d)", resp.StatusCode)
 	}
 
 	// Salva o arquivo
 	labFile := filepath.Join(labPath, "lab.yaml")
 	out, err := os.Create(labFile)
 	if err != nil {
-		return fmt.Errorf("erro ao criar arquivo do laboratório: %v", err)
+		return "", fmt.Errorf("erro ao criar arquivo do laboratório: %v", err)
 	}
 	defer out.Close()
 
 	if _, err := io.Copy(out, resp.Body); err != nil {
-		return fmt.Errorf("erro ao salvar laboratório: %v", err)
+		return "", fmt.Errorf("erro ao salvar laboratório: %v", err)
 	}
 
-	return nil
+	return labFile, nil
 }
 
 // getIndex obtém o índice de um repositório

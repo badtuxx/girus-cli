@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -527,11 +528,41 @@ func checkHealthEndpoint() (bool, error) {
 	return statusCode == "200", nil
 }
 
+// portForwardBindAddress retorna o endereço em que os port-forwards escutam.
+// O padrão é só a máquina local: a API do Girus não tem autenticação e dá acesso
+// a pods privilegiados. GIRUS_BIND_ADDRESS permite expor em outro IP de propósito.
+func portForwardBindAddress() (string, error) {
+	address := strings.TrimSpace(os.Getenv("GIRUS_BIND_ADDRESS"))
+	if address == "" || address == "localhost" {
+		return "localhost", nil
+	}
+	// O valor entra em um comando de shell, então só aceitamos um IP válido
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Zone() != "" {
+		return "", fmt.Errorf("GIRUS_BIND_ADDRESS inválido: %q (use um endereço IP)", address)
+	}
+	if ip.IsUnspecified() {
+		return ip.String(), nil
+	}
+	// Mantém localhost junto, porque é por ele que o CLI verifica a conectividade
+	return "localhost," + ip.String(), nil
+}
+
+// portForwardCommand monta o comando de port-forward que roda em background
+func portForwardCommand(namespace, service, ports, address string) string {
+	return fmt.Sprintf("kubectl port-forward -n %s svc/%s %s --address %s > /dev/null 2>&1 &", namespace, service, ports, address)
+}
+
 // setupPortForward configura port-forward para os serviços do Girus
 func SetupPortForward(namespace string) error {
 	// Criar formatador de cores
 	green := color.New(color.FgGreen).SprintFunc()
 	magenta := color.New(color.FgMagenta).SprintFunc()
+
+	bindAddress, err := portForwardBindAddress()
+	if err != nil {
+		return err
+	}
 
 	// Matar todos os processos de port-forward relacionados ao Girus para começar limpo
 	fmt.Println("   Limpando port-forwards existentes...")
@@ -540,8 +571,8 @@ func SetupPortForward(namespace string) error {
 
 	// Port-forward do backend em background
 	fmt.Println("   Configurando port-forward para o backend (" + magenta("8080") + ")...")
-	backendCmd := fmt.Sprintf("kubectl port-forward -n %s svc/girus-backend 8080:8080 --address 0.0.0.0 > /dev/null 2>&1 &", namespace)
-	err := exec.Command("bash", "-c", backendCmd).Run()
+	backendCmd := portForwardCommand(namespace, "girus-backend", "8080:8080", bindAddress)
+	err = exec.Command("bash", "-c", backendCmd).Run()
 	if err != nil {
 		return fmt.Errorf("erro ao iniciar port-forward do backend: %v", err)
 	}
@@ -589,7 +620,7 @@ func SetupPortForward(namespace string) error {
 		}
 	} else {
 		// Usar abordagem direta com kubectl
-		frontendCmd := fmt.Sprintf("kubectl port-forward -n %s svc/girus-frontend 8000:80 --address 0.0.0.0 > /dev/null 2>&1 &", namespace)
+		frontendCmd := portForwardCommand(namespace, "girus-frontend", "8000:80", bindAddress)
 		err = exec.Command("bash", "-c", frontendCmd).Run()
 		if err != nil {
 			return fmt.Errorf("erro ao iniciar port-forward do frontend: %v", err)
