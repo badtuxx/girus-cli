@@ -64,8 +64,8 @@
     "out": "docker login -u fulano -p ***"
   },
   {
-    "in": "echo \"MinhaSenha123\" | docker login -u jeferson --password-stdin",
-    "out": "echo *** | docker login -u jeferson --password-stdin"
+    "in": "echo \"MinhaSenha123\" | docker login -u fulano --password-stdin",
+    "out": "echo *** | docker login -u fulano --password-stdin"
   },
   {
     "in": "echo 'joao:Abc12345' | chpasswd",
@@ -168,7 +168,7 @@
     "out": "ls /home/***/projetos"
   },
   {
-    "in": "ls /Users/jeferson/REPOS",
+    "in": "ls /Users/fulano/REPOS",
     "out": "ls /Users/***/REPOS"
   },
   {
