@@ -253,7 +253,7 @@ func TestLoginOnlyOpensAddressesOfTheSameMesa(t *testing.T) {
 	} {
 		server, done := answer(c.uri, c.complete, c.code, 9223372037)
 		t.Setenv("GIRUS_MESA_URL", server.URL)
-		_, device, err := Start(context.Background(), "1.0.1")
+		_, device, err := Start(context.Background(), "1.0.0")
 		done()
 		if (err == nil) != c.ok {
 			t.Errorf("%s: aceito = %v", name, err == nil)

@@ -9,10 +9,10 @@ import (
 	"github.com/badtuxx/girus-cli/internal/common"
 )
 
-// ImageTag é a versão das imagens do Girus que esta versão do CLI instala. Uma tag
-// fixa por release: o que roda no cluster do aluno é o que foi testado com este CLI,
-// e não o que estiver publicado como latest no dia.
-const ImageTag = "1.0.1"
+// ImageTag é a linha de versão das imagens do Girus que este CLI instala, a mesma
+// das imagens dos laboratórios. O cluster do aluno roda a linha 1.0, e não o que
+// estiver publicado como latest no dia.
+const ImageTag = "1.0"
 
 //go:embed manifests/*.yaml manifests_es/*.yaml
 var ManifestFS embed.FS
