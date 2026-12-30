@@ -172,7 +172,8 @@ func (s *parsedSource) messages(t *testing.T) []message {
 				return true
 			}
 			m := message{where: where, kind: kind}
-			var okPT, okES = false, true
+			okES := true
+			var okPT bool
 			m.pt, okPT = stringLiteral(call.Args[0])
 			if kind == "T" {
 				m.es, okES = stringLiteral(call.Args[1])

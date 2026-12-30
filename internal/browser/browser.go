@@ -111,7 +111,7 @@ func page(address, code string) []byte {
 // writePage grava a página em uma pasta nova, que só o próprio usuário abre (0700),
 // em um arquivo que só ele lê (0600). Devolve o caminho do arquivo.
 func writePage(address, code string) (string, error) {
-	var last error = errors.New(common.Tr("nenhuma pasta disponível"))
+	last := errors.New(common.Tr("nenhuma pasta disponível"))
 	for _, root := range roots() {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			last = err

@@ -437,7 +437,8 @@ func (s *Session) connect(ctx context.Context) {
 	defer conn.Close()
 
 	s.mu.Lock()
-	s.conn, s.view.Connected = conn, true
+	// Conectou: o aviso de uma tentativa anterior recusada não vale mais
+	s.conn, s.view.Connected, s.view.Notice = conn, true, ""
 	s.mu.Unlock()
 	for {
 		var m message
