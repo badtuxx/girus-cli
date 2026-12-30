@@ -49,13 +49,13 @@ func GetLabsIndex(indexURL string) (*IndexFile, error) {
 	// Só por HTTPS, ou de um arquivo local
 	data, err := fetch(indexURL)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao acessar o repositório: %w", err)
+		return nil, fmt.Errorf(common.Tr("erro ao acessar o repositório: %w"), err)
 	}
 
 	// Parsear o YAML
 	var index IndexFile
 	if err := yaml.Unmarshal(data, &index); err != nil {
-		return nil, fmt.Errorf("erro ao parsear o arquivo index.yaml: %w", err)
+		return nil, fmt.Errorf(common.Tr("erro ao parsear o arquivo index.yaml: %w"), err)
 	}
 
 	// Filtrar labs de acordo com o idioma selecionado
@@ -93,26 +93,26 @@ func FindLabByID(id string, indexURL string) (*Lab, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("laboratório com ID '%s' não encontrado no repositório", id)
+	return nil, fmt.Errorf(common.Tr("laboratório com ID '%s' não encontrado no repositório"), id)
 }
 
 // DownloadLabYAML baixa o arquivo lab.yaml para um arquivo temporário
 func DownloadLabYAML(url, digest string) (string, error) {
 	data, err := fetch(url)
 	if err != nil {
-		return "", fmt.Errorf("erro ao baixar o arquivo lab.yaml: %w", err)
+		return "", fmt.Errorf(common.Tr("erro ao baixar o arquivo lab.yaml: %w"), err)
 	}
 	if err := verifyDigest(data, digest); err != nil {
 		return "", err
 	}
 	tempFile, err := os.CreateTemp("", "girus-lab-*.yaml")
 	if err != nil {
-		return "", fmt.Errorf("erro ao criar arquivo temporário: %w", err)
+		return "", fmt.Errorf(common.Tr("erro ao criar arquivo temporário: %w"), err)
 	}
 	defer tempFile.Close()
 	if _, err := tempFile.Write(data); err != nil {
 		os.Remove(tempFile.Name())
-		return "", fmt.Errorf("erro ao salvar o arquivo lab.yaml: %w", err)
+		return "", fmt.Errorf(common.Tr("erro ao salvar o arquivo lab.yaml: %w"), err)
 	}
 	return tempFile.Name(), nil
 }
@@ -120,7 +120,7 @@ func DownloadLabYAML(url, digest string) (string, error) {
 // FormatTags retorna as tags formatadas como string
 func FormatTags(tags []string) string {
 	if len(tags) == 0 {
-		return "Nenhuma"
+		return common.Tr("Nenhuma")
 	}
 	return strings.Join(tags, ", ")
 }

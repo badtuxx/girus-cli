@@ -3,6 +3,8 @@ package lab
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const validLab = `apiVersion: v1
@@ -57,5 +59,45 @@ func TestParseManifestRefusesAnythingThatIsNotOneLab(t *testing.T) {
 	}
 	if _, err := ParseManifest([]byte(validLab + strings.Repeat("#", maxManifestSize))); err == nil {
 		t.Error("arquivo grande demais foi aceito")
+	}
+}
+
+// As traduções de um laboratório vêm no mesmo ConfigMap, nas chaves i18n.<idioma>. A
+// reescrita mantém cada uma como chegou, com acentos, ideogramas e quebras de linha.
+func TestParseManifestKeepsTheTranslations(t *testing.T) {
+	translations := map[string]string{
+		"i18n.en": "title: \"My lab\"\ntasks:\n  - name: \"First task\"\n    description: |\n      Line one.\n      Line two: with a colon.\n",
+		"i18n.es": "title: \"Mi laboratorio\"\ntasks:\n  - name: \"Primera tarea\"\n",
+		"i18n.fr": "title: \"Mon lab\"\ntasks:\n  - name: \"Première tâche : l'indice\"\n",
+		"i18n.zh": "title: \"我的实验\"\ntasks:\n  - name: \"第 1 个任务\"\n",
+	}
+	content := validLab
+	for key, text := range translations {
+		content += "  " + key + ": |\n"
+		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			content += "    " + line + "\n"
+		}
+	}
+	manifest, err := ParseManifest([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean, err := manifest.YAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rewritten struct {
+		Data map[string]string `yaml:"data"`
+	}
+	if err := yaml.Unmarshal(clean, &rewritten); err != nil {
+		t.Fatalf("o ConfigMap reescrito não abre: %v\n%s", err, clean)
+	}
+	if len(rewritten.Data) != len(translations)+1 || !strings.Contains(rewritten.Data["lab.yaml"], "name: meu-lab") {
+		t.Fatalf("chaves inesperadas no ConfigMap reescrito: %v", rewritten.Data)
+	}
+	for key, want := range translations {
+		if got := rewritten.Data[key]; got != want {
+			t.Errorf("%s mudou na reescrita:\n%q\nvirou\n%q", key, want, got)
+		}
 	}
 }

@@ -87,6 +87,24 @@ const (
 	codePath      = "/api/v1/session/code"
 )
 
+// localized acrescenta ao caminho o idioma do terminal, para o backend responder
+// nele: os textos dos laboratórios e o que a sessão ao vivo escreve. Em português,
+// que é o idioma do backend, nada é acrescentado. Um backend que não conhece o idioma
+// responde em português.
+//
+// O caminho devolvido é o que precisa ser assinado: a assinatura cobre a query.
+func localized(path string) string {
+	lang := common.Lang()
+	if lang == common.DefaultLanguage {
+		return path
+	}
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "lang=" + url.QueryEscape(lang)
+}
+
 var nonceFormat = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 
 // challenge pede ao backend o desafio que entra na próxima assinatura. Devolve vazio
@@ -150,7 +168,7 @@ func BaseURL() string {
 }
 
 // ErrNoLab indica que nenhum laboratório está aberto
-var ErrNoLab = errors.New("nenhum laboratório aberto")
+var ErrNoLab = errors.New(common.Tr("nenhum laboratório aberto"))
 
 // Lab é o laboratório aberto no momento
 type Lab struct {
@@ -326,7 +344,7 @@ func Supported(ctx context.Context) bool {
 	var template struct {
 		Live *struct{} `json:"live"`
 	}
-	_, err := call(ctx, http.MethodGet, "/api/v1/templates/"+LabID, nil, &template)
+	_, err := call(ctx, http.MethodGet, localized("/api/v1/templates/"+LabID), nil, &template)
 	return err == nil && template.Live != nil
 }
 
@@ -389,7 +407,8 @@ func (s *Session) Run(ctx context.Context) {
 }
 
 func (s *Session) connect(ctx context.Context) {
-	const path = "/ws/cluster"
+	// O idioma vai na query, e a query faz parte do caminho assinado
+	path := localized("/ws/cluster")
 	url := "ws" + strings.TrimPrefix(BaseURL(), "http") + path
 	// O handshake é assinado como qualquer outra requisição, com o corpo vazio
 	var header http.Header
@@ -403,13 +422,13 @@ func (s *Session) connect(ctx context.Context) {
 		switch {
 		case resp == nil:
 		case resp.StatusCode == http.StatusNotFound:
-			s.SetNotice("O laboratório foi encerrado.")
+			s.SetNotice(common.Tr("O laboratório foi encerrado."))
 		case resp.StatusCode == http.StatusUnauthorized:
 			// O token guardado pode não servir mais: a próxima tentativa lê o Secret de novo
 			if Local() {
 				forgetClusterToken()
 			}
-			s.SetNotice("Este Girus exige o token do cluster. Confira com girus doctor.")
+			s.SetNotice(common.Tr("Este Girus exige o token do cluster. Confira com girus doctor."))
 		}
 		return
 	}
@@ -494,12 +513,12 @@ func (s *Session) Send(a Action) {
 	defer s.mu.Unlock()
 	s.view.Notice = ""
 	if s.conn == nil {
-		s.view.Notice = "Reconectando. Tente de novo em instantes."
+		s.view.Notice = common.Tr("Reconectando. Tente de novo em instantes.")
 		return
 	}
 	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err := s.conn.WriteJSON(a); err != nil {
-		s.view.Notice = "Não foi possível enviar. Tente de novo."
+		s.view.Notice = common.Tr("Não foi possível enviar. Tente de novo.")
 	}
 }
 
@@ -523,7 +542,7 @@ func IncidentMarks(marks []Mark, inc *Incident) []Mark {
 func Report(inc *Incident, marks []Mark) string {
 	since := func(t int64) string {
 		if t == 0 {
-			return "não registrado"
+			return common.Tr("não registrado")
 		}
 		return Clock(t - inc.OpenedAt)
 	}
@@ -532,14 +551,14 @@ func Report(inc *Incident, marks []Mark) string {
 		pm = &Postmortem{}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Post mortem: %s\n\n## Números\n\n- Tempo até assumir: %s\n- Tempo até mitigar: %s\n- Tempo até resolver: %s\n- Medições com erro: %d\n",
+	fmt.Fprintf(&b, common.Tr("# Post mortem: %s\n\n## Números\n\n- Tempo até assumir: %s\n- Tempo até mitigar: %s\n- Tempo até resolver: %s\n- Medições com erro: %d\n"),
 		inc.Alert, since(inc.AckAt), since(inc.MitigatedAt), since(inc.ResolvedAt), inc.Failed)
 	for _, section := range [][2]string{
-		{"Impacto", pm.Impact}, {"Causa", pm.RootCause}, {"Como evitar que volte", pm.Prevention}, {"O que realmente foi quebrado", inc.Cause},
+		{common.T("Impacto", "Impacto"), pm.Impact}, {common.T("Causa", "Causa"), pm.RootCause}, {common.Tr("Como evitar que volte"), pm.Prevention}, {common.Tr("O que realmente foi quebrado"), inc.Cause},
 	} {
 		fmt.Fprintf(&b, "\n## %s\n\n%s\n", section[0], section[1])
 	}
-	b.WriteString("\n## Linha do tempo\n\n")
+	b.WriteString(common.Tr("\n## Linha do tempo\n\n"))
 	for _, m := range IncidentMarks(marks, inc) {
 		text := strings.Join(strings.Fields(m.Text), " ")
 		if m.Kind == "command" {
@@ -607,7 +626,7 @@ func Labs(ctx context.Context) ([]LabInfo, error) {
 	var out struct {
 		Templates []LabInfo `json:"templates"`
 	}
-	if _, err := call(ctx, http.MethodGet, "/api/v1/templates", nil, &out); err != nil {
+	if _, err := call(ctx, http.MethodGet, localized("/api/v1/templates"), nil, &out); err != nil {
 		return nil, err
 	}
 	return out.Templates, nil

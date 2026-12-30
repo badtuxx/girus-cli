@@ -321,3 +321,338 @@ data:
           - command: "sort -u ~/lojas/inventario.txt 2>/dev/null | xargs"
             expectedOutput: "giropops-loja-ba giropops-loja-mg giropops-loja-pe giropops-loja-rj giropops-loja-sp"
             errorMessage: "O inventário precisa ter as cinco lojas. Hoje tem: {output}"
+  i18n.en: |
+    title: "Five stores, one module"
+    description: "Every new Giropops store starts as a copy and paste in Terraform, and the Rio store already came out different from the São Paulo store. Turn the store into a module, move the old stores into it without destroying anything, and use provisioners for what Terraform does not do on its own."
+    groups:
+      arquivos: files
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Get to know the project"
+        description: "The project in ~/lojas creates the buckets for the São Paulo and Rio stores. Read main.tf, initialize and apply. Notice what runs right after the São Paulo bucket is ready."
+        success: "The São Paulo bucket was created and got the catalog through the provisioner. The map shows the difference: the Rio one has no versioning, because someone forgot a block when copying."
+        tips:
+          - title: "Provisioner"
+            content: "It is a block that runs a command when the resource that contains it is created. local-exec runs the command on the machine where Terraform is running."
+          - title: "The commands"
+            content: "terraform init, which takes about 15 seconds, and then terraform apply. In the apply output, look for the lines with local-exec."
+        errors:
+          - "Terraform has not created the buckets giropops-loja-sp and giropops-loja-rj yet"
+          - "The catalog has not reached the bucket giropops-loja-sp yet"
+      - name: "Write the store module"
+        description: "Create the module ~/lojas/modules/loja: it takes the variable nome, creates the bucket giropops-loja-NOME with versioning enabled and returns the bucket name in an output called bucket. Use the module to open the Minas store, in a module block called mg."
+        success: "The Minas store came out complete with four lines of code. The versioning rule now lives in one place, and nobody forgets it anymore."
+        tips:
+          - title: "Module"
+            content: "It is a directory with .tf files. Variables are its inputs, outputs are what it returns, and whoever uses it does not need to know what is inside."
+          - title: "Calling it"
+            content: "In the root: module \"mg\" { source = \"./modules/loja\" } and, inside it, one argument for each variable of the module."
+          - title: "Init again"
+            content: "Whenever you add a module block to the project, Terraform asks for another terraform init to register the module. This time it is fast."
+        errors:
+          - "The state does not have the bucket giropops-loja-mg created by the module block called mg yet"
+          - "The bucket giropops-loja-mg must be created with versioning enabled"
+          - "The module must return the bucket name in an output called bucket"
+      - name: "Move the old stores to a new address"
+        description: "Move São Paulo and Rio into the module, in module blocks called sp and rj, without destroying the buckets: the São Paulo catalog must not be lost. Rio must end up with versioning enabled."
+        success: "The buckets are the same; only their address in the state changed. The only creation in the plan was the versioning for Rio, which came free with the module."
+        tips:
+          - title: "The problem"
+            content: "For Terraform, aws_s3_bucket.sp and the bucket inside module.sp are different resources. If you only change the code, the plan will propose destroying one and creating the other."
+          - title: "The moved block"
+            content: "moved { from = OLD_ADDRESS  to = NEW_ADDRESS } tells Terraform that the resource changed its name. The new address has the form module.sp.aws_s3_bucket.NAME_INSIDE_THE_MODULE: the name of the resource in the module code, not the value of nome."
+          - title: "Check the plan"
+            content: "In the correct plan, the old resources appear with the message has moved to, and no bucket is destroyed. Any code that still uses aws_s3_bucket.sp must now use the module output: module.sp.bucket."
+        errors:
+          - "The three buckets must be in the modules mg, rj and sp. Now they are in: {output}"
+          - "The catalog is gone from the bucket giropops-loja-sp: the bucket was recreated. Upload ~/lojas/catalogo.csv to the bucket again"
+          - "The bucket giropops-loja-rj still has no versioning"
+      - name: "Record each store in the inventory"
+        description: "The operations team keeps the list of stores in ~/lojas/inventario.txt. Make the loja module add one line to this file for each store, with the bucket name. The three current stores must appear."
+        success: "One change in the module reached every store. A provisioner is a last resort: use it only when no resource type does the job, and remember that Terraform cannot undo what a provisioner did."
+        tips:
+          - title: "Where to put it"
+            content: "A provisioner only runs when the resource that contains it is created. Inside aws_s3_bucket it would not run for the stores that the lojas project already has."
+          - title: "A new resource"
+            content: "Put the provisioner in a new null_resource inside the loja module. Since it does not exist in any store yet, it will be created in all three, and the command runs in each one."
+          - title: "The command"
+            content: "In local-exec, use echo with >> to append a line: echo ${aws_s3_bucket.NAME.id} >> ~/lojas/inventario.txt"
+        errors:
+          - "The inventory must have the three buckets, one per line. Now it has: {output}"
+          - "The inventory entry must be written by a provisioner inside the module"
+      - name: "Open two more stores"
+        description: "Bahia and Pernambuco join the chain. In the lojas project, replace the separate blocks of each store with a single module block called loja that iterates over the list sp, rj, mg, ba and pe. No bucket that already exists may be destroyed, and the new stores must be added to the inventory."
+        success: "Opening a store now means adding one abbreviation to the list. Only the two new ones were created, which is why only those two were added to the inventory in this run."
+        tips:
+          - title: "for_each"
+            content: "A module block accepts for_each = toset([\"sp\", \"rj\"]). Inside it, each.key is the current item, and each copy gets an address like module.loja[\"sp\"]."
+          - title: "moved again"
+            content: "You can move a whole module: moved { from = module.sp  to = module.loja[\"sp\"] }. You need three, one for each old store that joins loja."
+          - title: "Code that used the module"
+            content: "The catalog upload must now read module.loja[\"sp\"].bucket."
+        errors:
+          - "The five buckets must come from a module block called loja with for_each. Now they are in: {output}"
+          - "The buckets of the five stores should exist in the cloud, but these exist: {output}"
+          - "The catalog is gone from the bucket giropops-loja-sp: the bucket was recreated. Upload ~/lojas/catalogo.csv to the bucket again"
+          - "The inventory must have the five stores. Now it has: {output}"
+    outputs:
+      "# linhas": "lines: #"
+      "dentro de módulo": "inside a module"
+      "solto na raiz": "loose in the root module"
+      "versionamento": "versioning"
+      "ligado": "enabled"
+      "desligado": "disabled"
+      "objetos: #": "objects: #"
+      "raiz": "root"
+  i18n.es: |
+    title: "Cinco tiendas, un módulo"
+    description: "Cada tienda nueva de Giropops nace de un copiar y pegar en Terraform, y la de Río ya salió distinta de la de São Paulo. Convierta la tienda en un módulo, lleve las tiendas antiguas a él sin destruir nada y use provisioners para lo que Terraform no hace por sí solo."
+    groups:
+      arquivos: archivos
+      state: state
+      nuvem: nube
+    tasks:
+      - name: "Conozca el terreno"
+        description: "El proyecto en ~/lojas crea los buckets de las tiendas de São Paulo y de Río. Lea el main.tf, inicialice y aplique. Fíjese en lo que se ejecuta justo después de que el bucket de São Paulo quede listo."
+        success: "El bucket de São Paulo nació y recibió el catálogo mediante el provisioner. En el mapa se ve la diferencia: el de Río quedó sin versionado, porque alguien olvidó un bloque al copiar."
+        tips:
+          - title: "Provisioner"
+            content: "Es un bloque que ejecuta un comando cuando se crea el recurso en el que está. El local-exec ejecuta el comando en la máquina donde corre Terraform."
+          - title: "Los comandos"
+            content: "terraform init, que tarda unos 15 segundos, y después terraform apply. En la salida del apply, busque las líneas con local-exec."
+        errors:
+          - "Terraform todavía no ha creado los buckets giropops-loja-sp y giropops-loja-rj"
+          - "El catálogo todavía no ha llegado al bucket giropops-loja-sp"
+      - name: "Escriba el módulo de la tienda"
+        description: "Cree el módulo ~/lojas/modules/loja: recibe la variable nome, crea el bucket giropops-loja-NOME con el versionado activado y devuelve el nombre del bucket en un output llamado bucket. Use el módulo para abrir la tienda de Minas, en un bloque module llamado mg."
+        success: "La tienda de Minas nació completa con cuatro líneas. La regla del versionado ahora vive en un solo lugar, y ya nadie la olvida."
+        tips:
+          - title: "Módulo"
+            content: "Es un directorio con archivos .tf. Las variables son la entrada, los outputs son la salida, y quien lo usa no necesita saber qué hay adentro."
+          - title: "Llamarlo"
+            content: "En la raíz: module \"mg\" { source = \"./modules/loja\" } y, dentro, un argumento para cada variable del módulo."
+          - title: "Init de nuevo"
+            content: "Cada vez que un bloque module entra al proyecto, Terraform pide otro terraform init para registrar el módulo. Esta vez es rápido."
+        errors:
+          - "El state todavía no tiene el bucket giropops-loja-mg creado por el bloque module llamado mg"
+          - "El bucket giropops-loja-mg debe nacer con el versionado activado"
+          - "El módulo debe devolver el nombre del bucket en un output llamado bucket"
+      - name: "Cambie de dirección las tiendas antiguas"
+        description: "Pase São Paulo y Río al módulo, en bloques module llamados sp y rj, sin destruir los buckets: el catálogo de São Paulo no se puede perder. Río debe terminar con el versionado activado."
+        success: "Los buckets son los mismos, solo cambió su dirección en el state. La única creación del plan fue el versionado de Río, que el módulo trajo de regalo."
+        tips:
+          - title: "El problema"
+            content: "Para Terraform, aws_s3_bucket.sp y el bucket dentro de module.sp son recursos distintos. Si solo cambia el código, el plan va a proponer destruir uno y crear otro."
+          - title: "El bloque moved"
+            content: "moved { from = DIRECCIÓN_ANTERIOR  to = DIRECCIÓN_NUEVA } avisa que el recurso cambió de nombre. La dirección nueva tiene la forma module.sp.aws_s3_bucket.NOMBRE_DENTRO_DEL_MÓDULO: el nombre del recurso en el código del módulo, no el valor de nome."
+          - title: "Revise el plan"
+            content: "El plan correcto muestra has moved to para los recursos antiguos y ningún destroy de bucket. Lo que todavía usaba aws_s3_bucket.sp pasa a usar el output del módulo: module.sp.bucket."
+        errors:
+          - "Los tres buckets deben estar en los módulos mg, rj y sp. Ahora están en: {output}"
+          - "El catálogo desapareció del bucket giropops-loja-sp: el bucket fue recreado. Envíe ~/lojas/catalogo.csv de nuevo al bucket"
+          - "El bucket giropops-loja-rj todavía no tiene versionado"
+      - name: "Registre cada tienda en el inventario"
+        description: "El equipo de operaciones mantiene la lista de tiendas en ~/lojas/inventario.txt. Haga que el módulo loja agregue a ese archivo una línea con el nombre del bucket de cada tienda. Las tres tiendas actuales deben aparecer."
+        success: "Un cambio en el módulo llegó a todas las tiendas. El provisioner es el último recurso: sirve para lo que no tiene un recurso propio, y Terraform no sabe deshacer lo que el provisioner hizo."
+        tips:
+          - title: "Dónde ponerlo"
+            content: "Un provisioner solo se ejecuta al crear el recurso en el que está. Dentro del aws_s3_bucket no se ejecutaría para las tiendas que el proyecto lojas ya tiene."
+          - title: "Recurso nuevo"
+            content: "Ponga el provisioner en un null_resource nuevo dentro del módulo loja. Como todavía no existe en ninguna tienda, se creará en las tres, y el comando se ejecutará en cada una."
+          - title: "El comando"
+            content: "En el local-exec, use echo con >> para agregar una línea: echo ${aws_s3_bucket.NOMBRE.id} >> ~/lojas/inventario.txt"
+        errors:
+          - "El inventario debe tener los tres buckets, uno por línea. Ahora tiene: {output}"
+          - "El registro en el inventario debe hacerlo un provisioner dentro del módulo"
+      - name: "Abra dos tiendas más"
+        description: "Bahía y Pernambuco entran a la cadena. En el proyecto lojas, reemplace los bloques de cada tienda por un único bloque module llamado loja, que recorra la lista sp, rj, mg, ba y pe. No se puede destruir ningún bucket que ya exista, y las tiendas nuevas tienen que entrar al inventario."
+        success: "Abrir una tienda ahora es agregar una sigla a la lista. Solo se crearon las dos nuevas, y por eso solo ellas entraron al inventario en esta ronda."
+        tips:
+          - title: "for_each"
+            content: "Un bloque module acepta for_each = toset([\"sp\", \"rj\"]). Dentro de él, each.key es el elemento actual, y cada copia recibe una dirección como module.loja[\"sp\"]."
+          - title: "Otra vez el moved"
+            content: "Se puede mover un módulo entero: moved { from = module.sp  to = module.loja[\"sp\"] }. Son tres, uno por cada tienda antigua que pasa a loja."
+          - title: "Lo que usaba el módulo"
+            content: "El envío del catálogo pasa a leer module.loja[\"sp\"].bucket."
+        errors:
+          - "Los cinco buckets deben venir de un bloque module llamado loja con for_each. Ahora están en: {output}"
+          - "En la nube deberían existir los buckets de las cinco tiendas, y existen: {output}"
+          - "El catálogo desapareció del bucket giropops-loja-sp: el bucket fue recreado. Envíe ~/lojas/catalogo.csv de nuevo al bucket"
+          - "El inventario debe tener las cinco tiendas. Ahora tiene: {output}"
+    outputs:
+      "# linhas": "líneas: #"
+      "dentro de módulo": "dentro de un módulo"
+      "solto na raiz": "suelto en la raíz"
+      "versionamento": "versionado"
+      "ligado": "activado"
+      "desligado": "desactivado"
+      "raiz": "raíz"
+  i18n.fr: |
+    title: "Cinq boutiques, un module"
+    description: "Chaque nouvelle boutique de Giropops naît d'un copier-coller dans Terraform, et celle de Rio est déjà différente de celle de São Paulo. Transformez la boutique en module, faites-y entrer les anciennes boutiques sans rien détruire et utilisez des provisioners pour ce que Terraform ne fait pas tout seul."
+    groups:
+      arquivos: fichiers
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Prenez vos repères"
+        description: "Le projet situé dans ~/lojas crée les buckets des boutiques de São Paulo et de Rio. Lisez main.tf, initialisez et appliquez. Observez ce qui s'exécute juste après la création du bucket de São Paulo."
+        success: "Le bucket de São Paulo a été créé et a reçu le catalogue grâce au provisioner. La carte montre la différence : celui de Rio n'a pas de versioning, parce que quelqu'un a oublié un bloc en copiant."
+        tips:
+          - title: "Provisioner"
+            content: "C'est un bloc qui exécute une commande quand la ressource qui le contient est créée. local-exec exécute la commande sur la machine où tourne Terraform."
+          - title: "Les commandes"
+            content: "terraform init, qui prend environ 15 secondes, puis terraform apply. Dans la sortie de l'apply, cherchez les lignes avec local-exec."
+        errors:
+          - "Terraform n'a pas encore créé les buckets giropops-loja-sp et giropops-loja-rj"
+          - "Le catalogue n'est pas encore arrivé dans le bucket giropops-loja-sp"
+      - name: "Écrivez le module de la boutique"
+        description: "Créez le module ~/lojas/modules/loja : il reçoit la variable nome, crée le bucket giropops-loja-NOME avec le versioning activé et renvoie le nom du bucket dans un output nommé bucket. Utilisez le module pour ouvrir la boutique de Minas, dans un bloc module nommé mg."
+        success: "La boutique de Minas est née complète en quatre lignes. La règle du versioning se trouve maintenant à un seul endroit, et plus personne ne l'oublie."
+        tips:
+          - title: "Module"
+            content: "C'est un répertoire contenant des fichiers .tf. Les variables sont l'entrée, les outputs sont la sortie, et celui qui l'utilise n'a pas besoin de savoir ce qu'il y a dedans."
+          - title: "L'appeler"
+            content: "À la racine : module \"mg\" { source = \"./modules/loja\" } avec, à l'intérieur, un argument pour chaque variable du module."
+          - title: "Init à nouveau"
+            content: "Chaque fois qu'un bloc module entre dans le projet, Terraform demande un nouveau terraform init pour enregistrer le module. Cette fois, c'est rapide."
+        errors:
+          - "Le state ne contient pas encore le bucket giropops-loja-mg créé par le bloc module nommé mg"
+          - "Le bucket giropops-loja-mg doit être créé avec le versioning activé"
+          - "Le module doit renvoyer le nom du bucket dans un output nommé bucket"
+      - name: "Changez l'adresse des anciennes boutiques"
+        description: "Faites passer São Paulo et Rio dans le module, dans des blocs module nommés sp et rj, sans détruire les buckets : le catalogue de São Paulo ne doit pas être perdu. À la fin, Rio doit avoir le versioning activé."
+        success: "Les buckets sont les mêmes, seule leur adresse dans le state a changé. La seule création du plan est le versioning de Rio, offert par le module."
+        tips:
+          - title: "Le problème"
+            content: "Pour Terraform, aws_s3_bucket.sp et le bucket à l'intérieur de module.sp sont des ressources différentes. Si vous changez seulement le code, le plan proposera d'en détruire une et d'en créer une autre."
+          - title: "Le bloc moved"
+            content: "moved { from = ANCIENNE_ADRESSE  to = NOUVELLE_ADRESSE } signale que la ressource a changé de nom. La nouvelle adresse a la forme module.sp.aws_s3_bucket.NOM_DANS_LE_MODULE : le nom de la ressource dans le code du module, pas la valeur de nome."
+          - title: "Vérifiez dans le plan"
+            content: "Un plan correct affiche has moved to pour les anciennes ressources et aucun destroy de bucket. Ce qui utilisait encore aws_s3_bucket.sp utilise désormais l'output du module : module.sp.bucket."
+        errors:
+          - "Les trois buckets doivent se trouver dans les modules mg, rj et sp. Ils sont actuellement dans : {output}"
+          - "Le catalogue a disparu du bucket giropops-loja-sp : le bucket a été recréé. Renvoyez ~/lojas/catalogo.csv dans le bucket"
+          - "Le bucket giropops-loja-rj n'a pas encore de versioning"
+      - name: "Inscrivez chaque boutique à l'inventaire"
+        description: "L'équipe des opérations tient la liste des boutiques dans ~/lojas/inventario.txt. Faites en sorte que le module loja ajoute à ce fichier une ligne avec le nom du bucket de chaque boutique. Les trois boutiques actuelles doivent y figurer."
+        success: "Un changement dans le module a atteint toutes les boutiques. Le provisioner est un dernier recours : il sert à ce qui n'a pas de ressource dédiée, et Terraform ne sait pas défaire ce qu'il a fait."
+        tips:
+          - title: "Où le placer"
+            content: "Un provisioner ne s'exécute qu'à la création de la ressource qui le contient. Dans aws_s3_bucket, il ne s'exécuterait pas pour les boutiques que le projet lojas possède déjà."
+          - title: "Nouvelle ressource"
+            content: "Placez le provisioner dans un nouveau null_resource à l'intérieur du module loja. Comme il n'existe encore dans aucune boutique, il sera créé dans les trois, et la commande s'exécutera dans chacune."
+          - title: "La commande"
+            content: "Dans local-exec, utilisez echo avec >> pour ajouter une ligne : echo ${aws_s3_bucket.NOM.id} >> ~/lojas/inventario.txt"
+        errors:
+          - "L'inventaire doit contenir les trois buckets, un par ligne. Il contient actuellement : {output}"
+          - "L'inscription à l'inventaire doit être faite par un provisioner à l'intérieur du module"
+      - name: "Ouvrez deux boutiques de plus"
+        description: "Bahia et Pernambuco rejoignent le réseau. Dans le projet lojas, remplacez les blocs de chaque boutique par un seul bloc module nommé loja, qui parcourt la liste sp, rj, mg, ba et pe. Aucun bucket existant ne doit être détruit, et les nouvelles boutiques doivent entrer dans l'inventaire."
+        success: "Ouvrir une boutique revient maintenant à ajouter un code à la liste. Seules les deux nouvelles ont été créées, et c'est pourquoi elles seules sont entrées dans l'inventaire cette fois-ci."
+        tips:
+          - title: "for_each"
+            content: "Un bloc module accepte for_each = toset([\"sp\", \"rj\"]). À l'intérieur, each.key est l'élément courant, et chaque copie reçoit une adresse comme module.loja[\"sp\"]."
+          - title: "Encore moved"
+            content: "On peut déplacer un module entier : moved { from = module.sp  to = module.loja[\"sp\"] }. Il en faut trois, un pour chaque ancienne boutique qui passe dans loja."
+          - title: "Ce qui utilisait le module"
+            content: "L'envoi du catalogue lit désormais module.loja[\"sp\"].bucket."
+        errors:
+          - "Les cinq buckets doivent venir d'un bloc module nommé loja avec for_each. Ils sont actuellement dans : {output}"
+          - "Dans le cloud, les buckets des cinq boutiques devraient exister, or on trouve : {output}"
+          - "Le catalogue a disparu du bucket giropops-loja-sp : le bucket a été recréé. Renvoyez ~/lojas/catalogo.csv dans le bucket"
+          - "L'inventaire doit contenir les cinq boutiques. Il contient actuellement : {output}"
+    outputs:
+      "# linhas": "lignes : #"
+      "dentro de módulo": "dans un module"
+      "solto na raiz": "à la racine, hors module"
+      "versionamento": "versioning"
+      "ligado": "activé"
+      "desligado": "désactivé"
+      "objetos: #": "objets : #"
+      "raiz": "racine"
+  i18n.zh: |
+    title: "五家门店，一个模块"
+    description: "Giropops 每开一家新门店，都是在 Terraform 里复制粘贴出来的，结果里约门店已经和圣保罗门店不一样了。把门店做成一个模块，在不销毁任何资源的前提下把老门店迁进去，并用 provisioner 处理 Terraform 自己做不了的事。"
+    groups:
+      arquivos: 文件
+      state: 状态文件
+      nuvem: 云端
+    tasks:
+      - name: "熟悉环境"
+        description: "项目 ~/lojas 负责创建圣保罗和里约两家门店的存储桶。阅读 main.tf，初始化并 apply。留意圣保罗的存储桶创建好之后紧接着运行了什么。"
+        success: "圣保罗的存储桶创建好了，并通过 provisioner 收到了商品目录。在地图上可以看出区别：里约的存储桶没有开版本控制，因为有人复制时漏掉了一个块。"
+        tips:
+          - title: "Provisioner"
+            content: "provisioner 是一种块，在所属资源被创建时执行一条命令。local-exec 会在运行 Terraform 的机器上执行这条命令。"
+          - title: "命令"
+            content: "先运行 terraform init，大约需要 15 秒，然后运行 terraform apply。在 apply 的输出中找到带 local-exec 的那几行。"
+        errors:
+          - "Terraform 还没有创建存储桶 giropops-loja-sp 和 giropops-loja-rj"
+          - "商品目录还没有上传到存储桶 giropops-loja-sp"
+      - name: "编写门店模块"
+        description: "创建模块 ~/lojas/modules/loja：它接收变量 nome，创建开启了版本控制的存储桶 giropops-loja-NOME，并通过 output bucket 返回存储桶的名称。用一个名为 mg 的 module 块调用这个模块，开设米纳斯门店。"
+        success: "米纳斯门店只用四行代码就完整地建好了。版本控制的规则现在只写在一个地方，再也不会有人漏掉。"
+        tips:
+          - title: "模块"
+            content: "模块就是一个放着 .tf 文件的目录。变量是输入，output 是输出，使用者不需要知道里面有什么。"
+          - title: "调用"
+            content: "在根目录中写：module \"mg\" { source = \"./modules/loja\" }，并在块里为模块的每个变量提供一个参数。"
+          - title: "再次 init"
+            content: "每当项目里新增一个 module 块，Terraform 都会要求再运行一次 terraform init 来注册模块。这次很快。"
+        errors:
+          - "状态文件中还没有由名为 mg 的 module 块创建的存储桶 giropops-loja-mg"
+          - "存储桶 giropops-loja-mg 必须在创建时就开启版本控制"
+          - "模块必须通过名为 bucket 的 output 返回存储桶的名称"
+      - name: "给老门店换个地址"
+        description: "把圣保罗和里约迁入模块，使用名为 sp 和 rj 的 module 块，而且不能销毁存储桶：圣保罗的商品目录不能丢。里约最后必须开启版本控制。"
+        success: "存储桶还是原来那些，只是它们在状态文件中的地址变了。plan 中唯一新建的是里约的版本控制，这是模块顺带补上的。"
+        tips:
+          - title: "问题所在"
+            content: "对 Terraform 来说，aws_s3_bucket.sp 和 module.sp 里的存储桶是两个不同的资源。如果只改代码，plan 会提议销毁一个、再创建另一个。"
+          - title: "moved 块"
+            content: "moved { from = 旧地址  to = 新地址 } 告诉 Terraform 资源只是改了名字。新地址的形式是 module.sp.aws_s3_bucket.模块内的资源名。最后一段是模块代码里的资源名，不是 nome 的值。"
+          - title: "在 plan 中确认"
+            content: "正确的 plan 会对旧资源显示 has moved to，并且不会 destroy 任何存储桶。原来使用 aws_s3_bucket.sp 的地方要改用模块的 output：module.sp.bucket。"
+        errors:
+          - "三个存储桶必须位于模块 mg、rj 和 sp 中。现在位于：{output}"
+          - "商品目录从存储桶 giropops-loja-sp 中消失了：存储桶被重建了。把 ~/lojas/catalogo.csv 重新上传到这个存储桶"
+          - "存储桶 giropops-loja-rj 还没有开启版本控制"
+      - name: "把每家门店登记到清单"
+        description: "运维团队在 ~/lojas/inventario.txt 中维护门店清单。让模块在这个文件中为每家门店追加一行，内容是该门店存储桶的名称。现有的三家门店都要出现在里面。"
+        success: "对模块的一处修改就覆盖了所有门店。provisioner 是最后的手段：只用于没有对应资源类型的操作，而且 Terraform 不知道怎么撤销它做过的事。"
+        tips:
+          - title: "放在哪里"
+            content: "provisioner 只在所属资源创建时运行。如果放在 aws_s3_bucket 里，它不会对 ~/lojas 中已经存在的门店运行。"
+          - title: "新资源"
+            content: "把 provisioner 放进 loja 模块里一个新的 null_resource 中。因为它在任何一家门店里都还不存在，所以三家门店都会创建它，命令也会在每家门店各运行一次。"
+          - title: "命令"
+            content: "在 local-exec 中用 echo 和 >> 追加一行：echo ${aws_s3_bucket.名称.id} >> ~/lojas/inventario.txt"
+        errors:
+          - "清单中必须有三个存储桶，每行一个。现在的内容：{output}"
+          - "清单的登记必须由模块里的 provisioner 完成"
+      - name: "再开两家门店"
+        description: "巴伊亚和伯南布哥也要开店了。把每家门店各自的块换成一个名为 loja 的 module 块，让它遍历列表 sp、rj、mg、ba 和 pe。已有的存储桶（bucket）一个都不能被销毁，新门店也要登记到清单 ~/lojas/inventario.txt 中。"
+        success: "现在开一家门店，只需要在列表里加一个缩写。这次只创建了两家新门店，所以也只有它们被登记到了清单里。"
+        tips:
+          - title: "for_each"
+            content: "module 块支持 for_each = toset([\"sp\", \"rj\"])。在块内部，each.key 是当前的元素，每个副本都有一个类似 module.loja[\"sp\"] 的地址。"
+          - title: "再用一次 moved"
+            content: "可以移动整个模块：moved { from = module.sp  to = module.loja[\"sp\"] }。一共要写三个，每家老门店一个。"
+          - title: "原来使用模块的地方"
+            content: "上传商品目录的命令要改为读取 module.loja[\"sp\"].bucket。"
+        errors:
+          - "五个存储桶必须来自一个名为 loja 且使用 for_each 的 module 块。现在位于：{output}"
+          - "云上应该有五家门店的存储桶，现在有：{output}"
+          - "商品目录从存储桶 giropops-loja-sp 中消失了：存储桶被重建了。把 ~/lojas/catalogo.csv 重新上传到这个存储桶"
+          - "清单中必须有五家门店。现在的内容：{output}"
+    outputs:
+      "# linhas": "# 行"
+      "dentro de módulo": "在模块内"
+      "solto na raiz": "直接在根模块中"
+      "versionamento ": "版本控制"
+      "ligado": "已开启"
+      "desligado": "未开启"
+      ", objetos: #": "，对象数：#"
+      "raiz": "根模块"

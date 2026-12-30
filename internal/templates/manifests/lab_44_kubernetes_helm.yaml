@@ -133,7 +133,7 @@ data:
             expectedOutput: "nginx:1.28-alpine 3 3"
             errorMessage: "Esperando a loja de volta com 3 pods prontos na imagem nginx:1.28-alpine"
       - name: "Escreva o seu template"
-        description: "Acrescente ao chart um template que crie um ConfigMap chamado NOME-DA-RELEASE-config, com a chave MENSAGEM vindo de um valor novo chamado mensagem. Mude a versão do chart para 0.2.0 e atualize a release loja com mensagem=Giropops."
+        description: "Acrescente ao chart um template que crie um ConfigMap chamado NOME-DA-RELEASE-config, com a chave MENSAGEM vinda de um valor novo chamado mensagem. Mude a versão do chart para 0.2.0 e atualize a release loja com mensagem=Giropops."
         challenge: true
         tips:
           - title: "Template"
@@ -164,3 +164,295 @@ data:
           - command: "kubectl -n lab-helm get configmap loja-config -o jsonpath='{.data.MENSAGEM} {.metadata.labels.app\\.kubernetes\\.io/managed-by}' 2>/dev/null"
             expectedOutput: "Giropops Helm"
             errorMessage: "Esperando o ConfigMap loja-config, criado pelo Helm, com MENSAGEM=Giropops"
+  i18n.en: |
+    title: "The store in a package"
+    description: "Giropops is tired of applying loose manifests. Package the store as a Helm chart, install it, upgrade it with production values, roll back a bad version and write your first template."
+    groups:
+      releases: releases
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "Create the chart"
+        description: "Create a chart named loja in the ~/loja directory. The example chart that Helm generates uses an old nginx version: set the chart's default values to use the nginx image at version 1.28-alpine, and check with helm lint."
+        success: "The chart separates what is fixed, in the templates, from what changes, in the values. helm template shows the combined result before anything reaches the cluster."
+        tips:
+          - title: "Chart"
+            content: "A chart is a directory with Chart.yaml, values.yaml and a templates folder. The helm create NAME command generates a complete example chart."
+          - title: "Values"
+            content: "The templates read from values.yaml. Look for the image block in it: that is where the image version is set."
+          - title: "Look before you install"
+            content: "helm template NAME DIRECTORY shows the manifests the chart would generate, without touching the cluster."
+        errors:
+          - "Waiting for a chart in ~/loja that passes helm lint"
+          - "The chart in ~/loja does not yet generate a Deployment with the nginx:1.28-alpine image"
+      - name: "Install the store"
+        description: "Install the chart in the cluster as a release named loja, and wait for the pod to be ready."
+        success: "One command created a Deployment, a Service and a ServiceAccount, and Helm recorded it all as revision 1 of the loja release."
+        tips:
+          - title: "Release"
+            content: "Each installation of a chart is a release, with its own name and history. The command is helm install RELEASE DIRECTORY."
+          - title: "What was created"
+            content: "helm list shows the releases, and kubectl get all shows the objects the chart created."
+        errors:
+          - "There is no installed release named loja yet"
+          - "The pod of the loja release is not ready yet"
+      - name: "Production values"
+        description: "In production the store runs with 3 replicas. Create the ~/loja/values-producao.yaml file with that value and upgrade the loja release using the file."
+        success: "The same chart serves every environment: only the values file changes. The release is at revision 2, and revision 1 is still stored."
+        tips:
+          - title: "Overriding values"
+            content: "An extra file only needs the keys that change. The name of the replicas key is in the chart's values.yaml."
+          - title: "Upgrading"
+            content: "helm upgrade RELEASE DIRECTORY -f FILE applies the chart again, with the values from the file on top of the defaults."
+        errors:
+          - "The loja release has not received the value of 3 replicas through Helm yet"
+          - "Almost there: {output} of 3 pods ready"
+      - name: "The version that does not exist"
+        description: "The team asked for nginx 9.99. Upgrade the loja release with image.tag=9.99, keeping the production values, see what happens to the pods and use Helm to go back to the previous revision."
+        success: "The rollback became a new revision, identical to the last one that worked. Without the --wait option, Helm does not check whether the pods came up: you were the one who noticed the problem."
+        tips:
+          - title: "A single value"
+            content: "The --set KEY=VALUE option changes one value on the command line and can be combined with -f."
+          - title: "History"
+            content: "helm history loja lists the revisions. Notice that Helm considers the upgrade complete even with the new pods broken."
+          - title: "Rolling back"
+            content: "helm rollback RELEASE goes back to the previous revision. With a number at the end, it goes back to the revision you choose."
+        errors:
+          - "Waiting for the upgrade of the loja release with image.tag=9.99"
+          - "The loja release has not gone through a helm rollback yet"
+          - "Waiting for the store to be back with 3 pods ready on the nginx:1.28-alpine image"
+      - name: "Write your own template"
+        description: "Add to the chart a template that creates a ConfigMap named RELEASE-NAME-config, with the MENSAGEM key coming from a new value named mensagem. Change the chart version to 0.2.0 and upgrade the loja release with mensagem=Giropops."
+        success: "The chart now creates an object you designed, with its name and content decided at install time. Increasing the chart version with every change is what lets you know what is installed in each place."
+        tips:
+          - title: "Template"
+            content: "A template is a manifest with parts between double curly braces. The release name is in .Release.Name, and the values are in .Values. The files in ~/loja/templates are good examples."
+        errors:
+          - "The chart does not yet generate the RELEASE-NAME-config ConfigMap with the MENSAGEM key coming from the mensagem value"
+          - "The loja release uses the chart {output}, and the expected one is loja-0.2.0"
+          - "Waiting for the loja-config ConfigMap, created by Helm, with MENSAGEM=Giropops"
+    outputs:
+      "revisão #": "revision #"
+      "# de # prontos": "# of # ready"
+      "pronto": "ready"
+      "terminou": "finished"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "La tienda en un paquete"
+    description: "Giropops se cansó de aplicar manifiestos sueltos. Empaquete la tienda en un chart de Helm, instálelo, actualícelo con valores de producción, revierta una versión mala y escriba su primer template."
+    groups:
+      releases: releases
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "Cree el chart"
+        description: "Cree un chart llamado loja en el directorio ~/loja. El chart de ejemplo que genera Helm usa una versión antigua de nginx: ajuste los valores por defecto del chart a la imagen nginx en la versión 1.28-alpine y verifique con helm lint."
+        success: "El chart separa lo fijo, en los templates, de lo que cambia, en los valores. helm template muestra el resultado de la mezcla antes de que algo llegue al clúster."
+        tips:
+          - title: "Chart"
+            content: "Un chart es un directorio con Chart.yaml, values.yaml y una carpeta templates. El comando helm create NOMBRE genera un chart de ejemplo completo."
+          - title: "Valores"
+            content: "Los templates leen de values.yaml. Busque allí el bloque image: ahí se define la versión de la imagen."
+          - title: "Ver antes de instalar"
+            content: "helm template NOMBRE DIRECTORIO muestra los manifiestos que generaría el chart, sin tocar el clúster."
+        errors:
+          - "Se espera un chart en ~/loja que pase helm lint"
+          - "El chart en ~/loja todavía no genera un Deployment con la imagen nginx:1.28-alpine"
+      - name: "Instale la tienda"
+        description: "Instale el chart en el clúster, en un release llamado loja, y espere a que el pod esté listo."
+        success: "Un solo comando creó Deployment, Service y ServiceAccount, y Helm registró todo como la revisión 1 del release loja."
+        tips:
+          - title: "Release"
+            content: "Cada instalación de un chart es un release, con nombre e historial propios. El comando es helm install RELEASE DIRECTORIO."
+          - title: "Qué se creó"
+            content: "helm list muestra los releases, y kubectl get all muestra los objetos que creó el chart."
+        errors:
+          - "Todavía no hay un release llamado loja instalado"
+          - "El pod del release loja todavía no está listo"
+      - name: "Valores de producción"
+        description: "En producción la tienda funciona con 3 réplicas. Cree el archivo ~/loja/values-producao.yaml con ese valor y actualice el release loja usando el archivo."
+        success: "El mismo chart sirve para todos los entornos: solo cambia el archivo de valores. El release está en la revisión 2, y la revisión 1 sigue guardada."
+        tips:
+          - title: "Sobrescribir valores"
+            content: "Un archivo adicional solo necesita las claves que cambian. El nombre de la clave de las réplicas está en el values.yaml del chart."
+          - title: "Actualizar"
+            content: "helm upgrade RELEASE DIRECTORIO -f ARCHIVO aplica el chart de nuevo, con los valores del archivo por encima de los valores por defecto."
+        errors:
+          - "El release loja todavía no recibió el valor de 3 réplicas a través de Helm"
+          - "Casi: {output} de 3 pods listos"
+      - name: "La versión que no existe"
+        description: "El equipo pidió nginx 9.99. Actualice el release loja con image.tag=9.99, manteniendo los valores de producción, vea qué pasa con los pods y use Helm para volver a la revisión anterior."
+        success: "El rollback se convirtió en una revisión nueva, igual a la última que funcionaba. Sin la opción --wait, Helm no verifica si los pods arrancaron: quien notó el problema fue usted."
+        tips:
+          - title: "Un solo valor"
+            content: "La opción --set CLAVE=VALOR cambia un valor en la línea de comandos y se puede combinar con -f."
+          - title: "Historial"
+            content: "helm history loja lista las revisiones. Note que Helm da el upgrade por terminado aunque los pods nuevos estén rotos."
+          - title: "Volver atrás"
+            content: "helm rollback RELEASE vuelve a la revisión anterior. Con un número al final, vuelve a la revisión elegida."
+        errors:
+          - "Se espera el upgrade del release loja con image.tag=9.99"
+          - "El release loja todavía no pasó por un helm rollback"
+          - "Se espera la tienda de vuelta con 3 pods listos en la imagen nginx:1.28-alpine"
+      - name: "Escriba su propio template"
+        description: "Agregue al chart un template que cree un ConfigMap llamado NOMBRE-DEL-RELEASE-config, con la clave MENSAGEM tomada de un valor nuevo llamado mensagem. Cambie la versión del chart a 0.2.0 y actualice el release loja con mensagem=Giropops."
+        success: "Ahora el chart crea un objeto que usted diseñó, con nombre y contenido decididos en la instalación. Subir la versión del chart en cada cambio es lo que permite saber qué está instalado en cada lugar."
+        tips:
+          - title: "Template"
+            content: "Un template es un manifiesto con partes entre llaves dobles. El nombre del release está en .Release.Name, y los valores están en .Values. Los archivos en ~/loja/templates sirven de ejemplo."
+        errors:
+          - "El chart todavía no genera el ConfigMap NOMBRE-DEL-RELEASE-config con la clave MENSAGEM tomada del valor mensagem"
+          - "El release loja usa el chart {output}, y se espera loja-0.2.0"
+          - "Se espera el ConfigMap loja-config, creado por Helm, con MENSAGEM=Giropops"
+    outputs:
+      "revisão #": "revisión #"
+      "# de # prontos": "listos: # de #"
+      "pronto": "listo"
+      "terminou": "terminó"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "La boutique dans un paquet"
+    description: "Giropops en a assez d'appliquer des manifestes épars. Empaquetez la boutique dans un chart Helm, installez-le, mettez-le à jour avec les valeurs de production, annulez une mauvaise version et écrivez votre premier template."
+    groups:
+      releases: releases
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "Créez le chart"
+        description: "Créez un chart nommé loja dans le répertoire ~/loja. Le chart d'exemple généré par Helm utilise une ancienne version de nginx : réglez les valeurs par défaut du chart sur l'image nginx en version 1.28-alpine et vérifiez avec helm lint."
+        success: "Le chart sépare ce qui est fixe, dans les templates, de ce qui change, dans les valeurs. helm template montre le résultat du mélange avant que quoi que ce soit n'arrive sur le cluster."
+        tips:
+          - title: "Chart"
+            content: "Un chart est un répertoire avec Chart.yaml, values.yaml et un dossier templates. La commande helm create NOM génère un chart d'exemple complet."
+          - title: "Valeurs"
+            content: "Les templates lisent values.yaml. Cherchez-y le bloc image : c'est là que la version de l'image est définie."
+          - title: "Voir avant d'installer"
+            content: "helm template NOM RÉPERTOIRE affiche les manifestes que le chart générerait, sans toucher au cluster."
+        errors:
+          - "En attente d'un chart dans ~/loja qui passe helm lint"
+          - "Le chart dans ~/loja ne génère pas encore de Deployment avec l'image nginx:1.28-alpine"
+      - name: "Installez la boutique"
+        description: "Installez le chart sur le cluster, dans une release nommée loja, et attendez que le pod soit prêt."
+        success: "Une seule commande a créé le Deployment, le Service et le ServiceAccount, et Helm a tout enregistré comme la révision 1 de la release loja."
+        tips:
+          - title: "Release"
+            content: "Chaque installation d'un chart est une release, avec son propre nom et son propre historique. La commande est helm install RELEASE RÉPERTOIRE."
+          - title: "Ce qui a été créé"
+            content: "helm list affiche les releases, et kubectl get all affiche les objets créés par le chart."
+        errors:
+          - "Il n'y a pas encore de release nommée loja installée"
+          - "Le pod de la release loja n'est pas encore prêt"
+      - name: "Valeurs de production"
+        description: "En production, la boutique tourne avec 3 réplicas. Créez le fichier ~/loja/values-producao.yaml avec cette valeur et mettez à jour la release loja à l'aide de ce fichier."
+        success: "Le même chart sert tous les environnements : seul le fichier de valeurs change. La release en est à la révision 2, et la révision 1 reste conservée."
+        tips:
+          - title: "Surcharger des valeurs"
+            content: "Un fichier supplémentaire n'a besoin que des clés qui changent. Le nom de la clé des réplicas se trouve dans le values.yaml du chart."
+          - title: "Mettre à jour"
+            content: "helm upgrade RELEASE RÉPERTOIRE -f FICHIER applique de nouveau le chart, avec les valeurs du fichier par-dessus les valeurs par défaut."
+        errors:
+          - "La release loja n'a pas encore reçu la valeur de 3 réplicas via Helm"
+          - "Presque : {output} pods prêts sur 3"
+      - name: "La version qui n'existe pas"
+        description: "L'équipe a demandé nginx 9.99. Mettez à jour la release loja avec image.tag=9.99, en gardant les valeurs de production, regardez ce qui arrive aux pods et utilisez Helm pour revenir à la révision précédente."
+        success: "Le rollback est devenu une nouvelle révision, identique à la dernière qui fonctionnait. Sans l'option --wait, Helm ne vérifie pas si les pods ont démarré : c'est vous qui avez remarqué le problème."
+        tips:
+          - title: "Une seule valeur"
+            content: "L'option --set CLÉ=VALEUR change une valeur sur la ligne de commande et peut se combiner avec -f."
+          - title: "Historique"
+            content: "helm history loja liste les révisions. Remarquez que Helm considère l'upgrade comme terminé alors que les nouveaux pods sont cassés."
+          - title: "Revenir en arrière"
+            content: "helm rollback RELEASE revient à la révision précédente. Avec un numéro à la fin, il revient à la révision choisie."
+        errors:
+          - "En attente de l'upgrade de la release loja avec image.tag=9.99"
+          - "La release loja n'est pas encore passée par un helm rollback"
+          - "En attente du retour de la boutique avec 3 pods prêts sur l'image nginx:1.28-alpine"
+      - name: "Écrivez votre propre template"
+        description: "Ajoutez au chart un template qui crée un ConfigMap nommé NOM-DE-LA-RELEASE-config, avec la clé MENSAGEM issue d'une nouvelle valeur nommée mensagem. Passez la version du chart à 0.2.0 et mettez à jour la release loja avec mensagem=Giropops."
+        success: "Le chart crée maintenant un objet que vous avez conçu, avec un nom et un contenu décidés à l'installation. Augmenter la version du chart à chaque changement, c'est ce qui permet de savoir ce qui est installé à chaque endroit."
+        tips:
+          - title: "Template"
+            content: "Un template est un manifeste avec des passages entre doubles accolades. Le nom de la release se trouve dans .Release.Name, et les valeurs dans .Values. Les fichiers de ~/loja/templates servent d'exemple."
+        errors:
+          - "Le chart ne génère pas encore le ConfigMap NOM-DE-LA-RELEASE-config avec la clé MENSAGEM issue de la valeur mensagem"
+          - "La release loja utilise le chart {output}, et on attend loja-0.2.0"
+          - "En attente du ConfigMap loja-config, créé par Helm, avec MENSAGEM=Giropops"
+    outputs:
+      "revisão #": "révision #"
+      "# de # prontos": "prêts : # sur #"
+      "pronto": "prêt"
+      "terminou": "terminé"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "把商店打成一个包"
+    description: "Giropops 不想再零散地应用一份份清单了。把商店打包成一个 Helm chart，安装它，用生产环境的值升级，回滚一个有问题的版本，再写出你的第一个 template。"
+    groups:
+      releases: releases
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "创建 chart"
+        description: "在 ~/loja 目录下创建一个名为 loja 的 chart。Helm 生成的示例 chart 用的是旧版本的 nginx：把 chart 的默认值改成 nginx 镜像的 1.28-alpine 版本，并用 helm lint 检查。"
+        success: "chart 把固定的部分放在 template 里，把会变的部分放在值里。在任何东西到达集群之前，helm template 就能让你看到两者合并后的结果。"
+        tips:
+          - title: "Chart"
+            content: "chart 是一个目录，里面有 Chart.yaml、values.yaml 和一个 templates 文件夹。helm create NAME 命令会生成一个完整的示例 chart。"
+          - title: "值"
+            content: "template 从 values.yaml 读取值。在里面找到 image 这一段：镜像的版本就是在那里定义的。"
+          - title: "先看再装"
+            content: "helm template NAME DIRECTORY 会显示 chart 将生成的清单，不会碰集群。"
+        errors:
+          - "等待 ~/loja 中有一个能通过 helm lint 的 chart"
+          - "~/loja 中的 chart 还没有生成使用 nginx:1.28-alpine 镜像的 Deployment"
+      - name: "安装商店"
+        description: "把 chart 安装到集群，release 命名为 loja，然后等 pod 就绪。"
+        success: "一条命令就创建了 Deployment、Service 和 ServiceAccount，Helm 把这一切记为 release loja 的修订版本 1。"
+        tips:
+          - title: "Release"
+            content: "chart 的每次安装都是一个 release，有自己的名称和历史。命令是 helm install RELEASE DIRECTORY。"
+          - title: "创建了什么"
+            content: "helm list 显示所有 release，kubectl get all 显示 chart 创建的对象。"
+        errors:
+          - "还没有安装名为 loja 的 release"
+          - "release loja 的 pod 还没有就绪"
+      - name: "生产环境的值"
+        description: "在生产环境，商店以 3 个副本运行。创建文件 ~/loja/values-producao.yaml，写入这个值，并用这个文件升级 release loja。"
+        success: "同一个 chart 适用于所有环境：变的只是值文件。release 现在是修订版本 2，修订版本 1 仍然保留着。"
+        tips:
+          - title: "覆盖值"
+            content: "额外的文件只需要写有变化的键。副本数那个键的名字在 chart 的 values.yaml 里。"
+          - title: "升级"
+            content: "helm upgrade RELEASE DIRECTORY -f FILE 会重新应用 chart，文件里的值会覆盖默认值。"
+        errors:
+          - "release loja 还没有通过 Helm 拿到 3 个副本的值"
+          - "快了：3 个 pod 中有 {output} 个就绪"
+      - name: "不存在的版本"
+        description: "团队要求用 nginx 9.99。用 image.tag=9.99 升级 release loja，同时保留生产环境的值，看看 pod 会怎样，然后用 Helm 回到上一个修订版本。"
+        success: "回滚本身成了一个新的修订版本，内容和上一个能用的版本相同。不加 --wait 选项，Helm 不会检查 pod 是否启动成功：发现问题的是你。"
+        tips:
+          - title: "只改一个值"
+            content: "--set KEY=VALUE 选项在命令行上修改一个值，可以和 -f 一起用。"
+          - title: "历史"
+            content: "helm history loja 列出各个修订版本。注意：即使新的 pod 是坏的，Helm 也认为这次 upgrade 已经完成。"
+          - title: "回滚"
+            content: "helm rollback RELEASE 回到上一个修订版本。在末尾加一个数字，就回到指定的修订版本。"
+        errors:
+          - "等待用 image.tag=9.99 升级 release loja"
+          - "release loja 还没有执行过 helm rollback"
+          - "等待商店恢复：3 个 pod 就绪，镜像为 nginx:1.28-alpine"
+      - name: "写你自己的 template"
+        description: "给 chart 加一个 template，创建名为 RELEASE-NAME-config 的 ConfigMap，其中 MENSAGEM 键的内容来自一个名为 mensagem 的新值。把 chart 的版本改为 0.2.0，并用 mensagem=Giropops 升级 release loja。"
+        success: "现在 chart 会创建一个由你设计的对象，名称和内容在安装时才确定。每次改动都提升 chart 的版本，才能知道每个地方装的是什么。"
+        tips:
+          - title: "Template"
+            content: "template 就是带有双花括号片段的清单。release 的名称在 .Release.Name 里，值在 .Values 里。~/loja/templates 下的文件可以当作例子。"
+        errors:
+          - "chart 还没有生成带 MENSAGEM 键（取自 mensagem 值）的 ConfigMap RELEASE-NAME-config"
+          - "release loja 使用的 chart 是 {output}，应该是 loja-0.2.0"
+          - "等待由 Helm 创建的 ConfigMap loja-config：MENSAGEM=Giropops"
+    outputs:
+      "revisão #": "修订版本 #"
+      "# de # prontos": "#/# 就绪"
+      "pronto": "就绪"
+      "terminou": "已结束"
+      "encerrando": "正在终止"

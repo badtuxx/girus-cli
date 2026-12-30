@@ -1,11 +1,20 @@
 package doctor
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/live"
 )
+
+// Os nomes conferidos aqui são os do português, qualquer que seja o idioma de quem
+// roda os testes
+func TestMain(m *testing.M) {
+	common.SetLanguage("pt")
+	os.Exit(m.Run())
+}
 
 func TestTokenCheck(t *testing.T) {
 	// A API exige o token e aceita o do CLI: tudo certo, sem observação

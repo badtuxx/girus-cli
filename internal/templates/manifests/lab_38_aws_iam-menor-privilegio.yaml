@@ -286,3 +286,335 @@ data:
           - command: "aws iam list-access-keys --user-name robo-deploy --query \"length(AccessKeyMetadata[?Status=='Active'])\" --output text 2>/dev/null | awk '{print ($1>=1)?\"ok\":\"falta\"}'"
             expectedOutput: "ok"
             errorMessage: "O robô ficou sem chave ativa, e o pipeline parou. Crie uma chave nova para ele"
+  i18n.en: |
+    title: "The bot that could do everything"
+    description: "The audit flagged the Giropops deploy user: it only publishes the site, but its policy opens up the whole account. Prove the risk, tighten the policy, organize access for finance and find a key that leaked."
+    groups:
+      usuários: users
+      políticas: policies
+      buckets: buckets
+    tasks:
+      - name: "Prove the risk"
+        description: "The user robo-deploy should only publish the site. Show that right now it can go much further: using its identity, download s3://giropops-financeiro/folha.csv to ~/prova.csv. In this lab, como USER COMMAND runs a command with the credentials and permissions of a user."
+        success: "The payroll left the bucket with the credentials of a deploy bot. Action and Resource with an asterisk mean the whole account, and whoever steals this key takes everything."
+        tips:
+          - title: "Look at the policy"
+            content: "aws iam get-user-policy --user-name robo-deploy --policy-name deploy shows what the bot can do. Look at Action and Resource."
+          - title: "Acting as the bot"
+            content: "Put como robo-deploy in front of a regular AWS CLI command, such as aws s3 cp SOURCE DESTINATION. To list a bucket this way, use aws s3 ls s3://BUCKET --recursive."
+        errors:
+          - "There is no copy of the payroll in ~/prova.csv yet"
+      - name: "Tighten the bot's policy"
+        description: "Replace the policy of robo-deploy with the minimum the job needs: list the bucket giropops-site and upload, download and delete its objects. Nothing in the finance bucket, nothing in IAM, and it must not be able to delete the bucket either."
+        success: "The deploy still works, and a request for the payroll returns 403, access denied. If the bot's key leaks, the damage is limited to the site."
+        tips:
+          - title: "Least privilege"
+            content: "Start from zero and allow only what the task uses. For S3, the actions are s3:ListBucket, s3:PutObject, s3:GetObject and s3:DeleteObject."
+          - title: "Bucket and object are different resources"
+            content: "s3:ListBucket applies to the bucket: arn:aws:s3:::giropops-site. The object actions apply to what is inside: arn:aws:s3:::giropops-site/*. That is why the policy needs two blocks in Statement."
+          - title: "Saving and testing"
+            content: "Write the JSON to a file and overwrite the policy with aws iam put-user-policy and --policy-document file://FILE. Then repeat the test from the previous task: now it must fail with error 403, access denied."
+        errors:
+          - "The bot must be able to list the bucket giropops-site and upload, download and delete its objects. Result in the same order: {output}"
+          - "The bot can still reach the bucket giropops-financeiro"
+          - "The policy still allows more than the deploy uses: IAM, deleting the bucket or listing all buckets"
+      - name: "Give finance read access"
+        description: "Ana, an analyst, needs to look at the payroll. Create the user ana and the managed policy financeiro-leitura, which allows listing the bucket giropops-financeiro and downloading its objects, and attach the policy to the user."
+        success: "Ana can read the payroll and cannot change or delete it. The policy is separate from the person, ready to be reused."
+        tips:
+          - title: "Managed policy"
+            content: "The bot's policy is inline: it lives inside the user. A managed policy exists on its own, has its own ARN and can be attached to several users. Create it with aws iam create-policy."
+          - title: "Attaching"
+            content: "aws iam attach-user-policy links the policy to the user by its ARN, which has the form arn:aws:iam::123456789012:policy/NAME and appears in the output of create-policy."
+        errors:
+          - "The managed policy financeiro-leitura does not exist yet"
+          - "The user ana still cannot list the bucket giropops-financeiro and download the payroll. Result in the same order: {output}"
+          - "The user ana should only read the finance bucket, but can do more than that now"
+      - name: "From person to group"
+        description: "Beto has joined finance, and others will follow. Create the group financeiro, attach the policy financeiro-leitura to the group, create the user beto and put ana and beto in the group. The user ana must no longer have a policy attached directly."
+        success: "Beto can read the payroll, and nobody attached anything to the user beto. When someone leaves the team, just remove them from the group."
+        tips:
+          - title: "Why a group"
+            content: "Per-person permissions turn into a mess: every arrival and departure means remembering what to attach and what to remove. With a group, joining the team means joining the group."
+          - title: "The commands"
+            content: "create-group, attach-group-policy and add-user-to-group. To remove the policy from ana, detach-user-policy."
+        errors:
+          - "The group financeiro must have ana and beto as members"
+          - "The user ana still has a policy attached directly"
+          - "Through the group, ana and beto must be able to read the payroll, and only read. Result for ana, then for beto: {output}"
+      - name: "Find the leaked key"
+        description: "The security alert says an access key of robo-deploy is written in a file under ~/site, which goes to the repository. Find the key, delete or deactivate it in IAM and remove it from the file. The bot's other key, used by the pipeline, must stay active."
+        success: "A key in a file ends up in the repository, and repositories leak. The order matters: first invalidate the key, then clean the file, because the repository history keeps what was already written."
+        tips:
+          - title: "How to search"
+            content: "Every user access key starts with AKIA. A recursive grep in ~/site finds the file."
+          - title: "Which of the two"
+            content: "aws iam list-access-keys --user-name robo-deploy shows the bot's keys. Compare the IDs with what you found in the file."
+          - title: "Invalidating"
+            content: "delete-access-key deletes the key, and update-access-key with --status Inactive deactivates it. Both take --access-key-id."
+        errors:
+          - "The key in the file is still active in IAM"
+          - "There is still an access key written in a file under ~/site"
+          - "The bot has no active key left, and the pipeline stopped. Create a new key for it"
+    outputs:
+      "pode tudo": "can do everything"
+      "políticas:": "policies:"
+      "grupos:": "groups:"
+      "chaves ativas: #": "active keys: #"
+      "anexada a": "attached to"
+      "sem ninguém": "not attached to anyone"
+      "membros:": "members:"
+      "vazio": "no members"
+      "objetos: #": "objects: #"
+      "sim": "yes"
+      "nao": "no"
+      "sem-usuario": "user-not-found"
+  i18n.es: |
+    title: "El robot que lo podía todo"
+    description: "La auditoría señaló al usuario de deploy de Giropops: solo publica el sitio, pero su policy abre la cuenta entera. Demuestre el riesgo, restrinja la policy, organice el acceso de finanzas y encuentre una clave que se filtró."
+    groups:
+      usuários: usuarios
+      políticas: policies
+      buckets: buckets
+    tasks:
+      - name: "Demuestre el riesgo"
+        description: "El robo-deploy solo debería publicar el sitio. Muestre que hoy llega mucho más lejos: con la identidad del robot, descargue s3://giropops-financeiro/folha.csv en ~/prova.csv. En este lab, el comando como USUARIO COMANDO ejecuta un comando con las credenciales y los permisos de un usuario."
+        success: "La nómina salió con la credencial de un robot de deploy. Action y Resource con asterisco significan la cuenta entera, y quien robe esa clave se lleva todo."
+        tips:
+          - title: "Mire la policy"
+            content: "aws iam get-user-policy --user-name robo-deploy --policy-name deploy muestra lo que el robot puede hacer. Fíjese en Action y en Resource."
+          - title: "Actuar como el robot"
+            content: "Escriba el prefijo como robo-deploy delante de un comando común de la AWS CLI, por ejemplo aws s3 cp ORIGEN DESTINO. Para listar un bucket de esta forma, use aws s3 ls s3://BUCKET --recursive."
+        errors:
+          - "Todavía no hay una copia de la nómina en ~/prova.csv"
+      - name: "Restrinja la policy del robot"
+        description: "Cambie la policy del robo-deploy por lo mínimo que el trabajo exige: listar el bucket giropops-site y enviar, descargar y borrar sus objetos. Nada en el bucket de finanzas, nada en IAM, y tampoco puede borrar el bucket."
+        success: "El deploy sigue funcionando y la nómina responde 403, acceso denegado. Si la clave del robot se filtra, el daño queda del tamaño del sitio."
+        tips:
+          - title: "Menor privilegio"
+            content: "Empiece de cero y permita solo lo que la tarea usa. Para S3, las acciones son s3:ListBucket, s3:PutObject, s3:GetObject y s3:DeleteObject."
+          - title: "Bucket y objeto son recursos distintos"
+            content: "s3:ListBucket vale para el bucket: arn:aws:s3:::giropops-site. Las acciones de objeto valen para lo que está adentro: arn:aws:s3:::giropops-site/*. Por eso la policy necesita dos bloques en Statement."
+          - title: "Guardar y probar"
+            content: "Escriba el JSON en un archivo y sobrescriba la policy con aws iam put-user-policy y --policy-document file://ARCHIVO. Después repita la prueba de la tarea anterior: ahora tiene que fallar con error 403, acceso denegado."
+        errors:
+          - "El robot debe poder listar el bucket giropops-site y enviar, descargar y borrar sus objetos. Resultado en el mismo orden: {output}"
+          - "El robot todavía tiene acceso al bucket giropops-financeiro"
+          - "La policy todavía permite más de lo que el deploy usa: IAM, borrar el bucket o listar todos los buckets"
+      - name: "Dé acceso de lectura a finanzas"
+        description: "La analista Ana necesita consultar la nómina. Cree la usuaria ana y la managed policy financeiro-leitura, que permite listar el bucket giropops-financeiro y descargar sus objetos, y adjunte la policy a la usuaria."
+        success: "Ana lee la nómina y no puede modificarla ni borrarla. La policy quedó separada de la persona, lista para reutilizarse."
+        tips:
+          - title: "Managed policy"
+            content: "La policy del robot es inline: vive dentro del usuario. Una managed policy existe por sí sola, tiene su propio ARN y se puede adjuntar a varias personas. Créela con aws iam create-policy."
+          - title: "Adjuntar"
+            content: "aws iam attach-user-policy vincula la policy al usuario mediante el ARN, que tiene la forma arn:aws:iam::123456789012:policy/NOMBRE y aparece en la salida del create-policy."
+        errors:
+          - "Todavía no existe la managed policy financeiro-leitura"
+          - "La usuaria ana todavía no puede listar el bucket giropops-financeiro y descargar la nómina. Resultado en el mismo orden: {output}"
+          - "La usuaria ana solo debería leer el bucket de finanzas, y ahora puede hacer más que eso"
+      - name: "Cambie persona por grupo"
+        description: "Beto entró a finanzas, y vendrán otros. Cree el grupo financeiro, adjunte la policy financeiro-leitura al grupo, cree el usuario beto y ponga a ana y a beto en el grupo. La usuaria ana ya no debe tener ninguna policy adjunta directamente."
+        success: "Beto lee la nómina sin que nadie le haya adjuntado nada. Cuando alguien salga del equipo, basta con sacarlo del grupo."
+        tips:
+          - title: "Por qué un grupo"
+            content: "El permiso por persona se vuelve un desorden: cada ingreso y cada salida exige recordar qué adjuntar y qué quitar. Con el grupo, entrar al equipo es entrar al grupo."
+          - title: "Los comandos"
+            content: "create-group, attach-group-policy y add-user-to-group. Para quitarle la policy a ana, detach-user-policy."
+        errors:
+          - "El grupo financeiro debe tener a ana y a beto como miembros"
+          - "La usuaria ana todavía tiene una policy adjunta directamente"
+          - "A través del grupo, ana y beto deben poder leer la nómina, y solo leer. Resultado de ana y después de beto: {output}"
+      - name: "Encuentre la clave que se filtró"
+        description: "La alerta de seguridad dice que una clave de acceso del robo-deploy está escrita en un archivo de ~/site, que va al repositorio. Encuentre la clave, bórrela o desactívela en IAM y quítela del archivo. La otra clave del robot, la que usa el pipeline, tiene que seguir activa."
+        success: "Una clave en un archivo termina en el repositorio, y los repositorios se filtran. El orden importa: primero invalidar la clave, después limpiar el archivo, porque el historial del repositorio guarda lo que ya se escribió."
+        tips:
+          - title: "Cómo buscar"
+            content: "Toda clave de acceso de usuario empieza con AKIA. Un grep recursivo en ~/site encuentra el archivo."
+          - title: "Cuál de las dos"
+            content: "aws iam list-access-keys --user-name robo-deploy muestra las claves del robot. Compare los identificadores con lo que encontró en el archivo."
+          - title: "Invalidar"
+            content: "delete-access-key borra la clave y update-access-key con --status Inactive la desactiva. Los dos piden --access-key-id."
+        errors:
+          - "La clave que está en el archivo sigue activa en IAM"
+          - "Todavía hay una clave de acceso escrita en un archivo de ~/site"
+          - "El robot se quedó sin clave activa, y el pipeline se detuvo. Cree una clave nueva para él"
+    outputs:
+      "pode tudo": "lo puede todo"
+      "políticas:": "policies:"
+      "chaves ativas: #": "claves activas: #"
+      "anexada a": "adjunta a"
+      "sem ninguém": "no adjunta a nadie"
+      "membros:": "miembros:"
+      "vazio": "sin miembros"
+      "sim": "sí"
+      "nao": "no"
+      "sem-usuario": "usuario-no-encontrado"
+  i18n.fr: |
+    title: "Le robot qui pouvait tout faire"
+    description: "L'audit a signalé l'utilisateur de déploiement de Giropops : il ne fait que publier le site, mais sa policy ouvre le compte entier. Prouvez le risque, resserrez la policy, organisez l'accès du service financier et retrouvez une clé qui a fuité."
+    groups:
+      usuários: utilisateurs
+      políticas: policies
+      buckets: buckets
+    tasks:
+      - name: "Prouvez le risque"
+        description: "L'utilisateur robo-deploy ne devrait que publier le site. Montrez qu'il peut aujourd'hui aller bien plus loin : avec son identité, téléchargez s3://giropops-financeiro/folha.csv vers ~/prova.csv. Dans ce lab, como UTILISATEUR COMMANDE exécute la commande indiquée avec les identifiants et les permissions de cet utilisateur."
+        success: "Le fichier de paie est sorti avec les identifiants d'un robot de déploiement. Action et Resource avec un astérisque signifient le compte entier, et celui qui vole cette clé emporte tout."
+        tips:
+          - title: "Regardez la policy"
+            content: "aws iam get-user-policy --user-name robo-deploy --policy-name deploy montre ce que le robot peut faire. Regardez Action et Resource."
+          - title: "Agir sous l'identité du robot"
+            content: "Placez como robo-deploy devant une commande ordinaire de l'AWS CLI, par exemple aws s3 cp SOURCE DESTINATION. Pour lister un bucket de cette façon, utilisez aws s3 ls s3://BUCKET --recursive."
+        errors:
+          - "Il n'y a pas encore de copie du fichier de paie dans ~/prova.csv"
+      - name: "Resserrez la policy du robot"
+        description: "Remplacez la policy de robo-deploy par le minimum nécessaire au travail : lister le bucket giropops-site et y envoyer, télécharger et supprimer des objets. Rien dans le bucket du service financier, rien dans IAM, et il ne doit pas non plus pouvoir supprimer le bucket."
+        success: "Le déploiement fonctionne toujours et le fichier de paie répond 403, accès refusé. Si la clé du robot fuite, les dégâts se limitent au site."
+        tips:
+          - title: "Moindre privilège"
+            content: "Partez de zéro et n'autorisez que ce que la tâche utilise. Pour S3, les actions sont s3:ListBucket, s3:PutObject, s3:GetObject et s3:DeleteObject."
+          - title: "Bucket et objet sont des ressources différentes"
+            content: "s3:ListBucket s'applique au bucket : arn:aws:s3:::giropops-site. Les actions sur les objets s'appliquent à ce qu'il contient : arn:aws:s3:::giropops-site/*. C'est pourquoi la policy a besoin de deux blocs dans Statement."
+          - title: "Enregistrer et tester"
+            content: "Écrivez le JSON dans un fichier et écrasez la policy avec aws iam put-user-policy et --policy-document file://FICHIER. Refaites ensuite le test de la tâche précédente : il doit maintenant échouer avec l'erreur 403, accès refusé."
+        errors:
+          - "Le robot doit pouvoir lister le bucket giropops-site et y envoyer, télécharger et supprimer des objets. Résultat dans le même ordre : {output}"
+          - "Le robot a encore accès au bucket giropops-financeiro"
+          - "La policy autorise toujours plus que ce que le déploiement utilise : IAM, la suppression du bucket ou le listage de tous les buckets"
+      - name: "Donnez un accès en lecture au service financier"
+        description: "L'analyste Ana doit consulter le fichier de paie. Créez l'utilisatrice ana et la managed policy financeiro-leitura, qui permet de lister le bucket giropops-financeiro et de télécharger ses objets, puis attachez la policy à l'utilisatrice."
+        success: "Ana lit le fichier de paie et ne peut ni le modifier ni le supprimer. La policy est séparée de la personne, prête à être réutilisée."
+        tips:
+          - title: "Managed policy"
+            content: "La policy du robot est inline : elle vit à l'intérieur de l'utilisateur. Une managed policy existe par elle-même, possède son propre ARN et peut être attachée à plusieurs personnes. Créez-la avec aws iam create-policy."
+          - title: "Attacher"
+            content: "aws iam attach-user-policy relie la policy à l'utilisateur par son ARN, qui a la forme arn:aws:iam::123456789012:policy/NOM et apparaît dans la sortie de create-policy."
+        errors:
+          - "La managed policy financeiro-leitura n'existe pas encore"
+          - "L'utilisatrice ana ne peut pas encore lister le bucket giropops-financeiro et télécharger le fichier de paie. Résultat dans le même ordre : {output}"
+          - "L'utilisatrice ana ne devrait que lire le bucket du service financier, et elle peut actuellement faire plus que cela"
+      - name: "Remplacez la personne par un groupe"
+        description: "Beto a rejoint le service financier, et d'autres suivront. Créez le groupe financeiro, attachez la policy financeiro-leitura au groupe, créez l'utilisateur beto et placez ana et beto dans le groupe. L'utilisatrice ana ne doit plus avoir de policy attachée directement."
+        success: "Beto lit le fichier de paie sans que personne ne lui ait rien attaché. Quand quelqu'un quittera l'équipe, il suffira de le retirer du groupe."
+        tips:
+          - title: "Pourquoi un groupe ?"
+            content: "Les permissions par personne tournent vite au désordre : à chaque arrivée et à chaque départ, il faut se rappeler quoi attacher et quoi retirer. Avec un groupe, rejoindre l'équipe, c'est rejoindre le groupe."
+          - title: "Les commandes"
+            content: "create-group, attach-group-policy et add-user-to-group. Pour retirer la policy de l'utilisatrice ana, detach-user-policy."
+        errors:
+          - "Le groupe financeiro doit avoir ana et beto comme membres"
+          - "L'utilisatrice ana a encore une policy attachée directement"
+          - "Grâce au groupe, ana et beto doivent pouvoir lire le fichier de paie, et seulement le lire. Résultat pour ana puis pour beto : {output}"
+      - name: "Retrouvez la clé qui a fuité"
+        description: "L'alerte de sécurité indique qu'une clé d'accès de robo-deploy est écrite dans un fichier de ~/site, qui part dans le dépôt. Trouvez la clé, supprimez-la ou désactivez-la dans IAM et retirez-la du fichier. L'autre clé du robot, utilisée par le pipeline, doit rester active."
+        success: "Une clé dans un fichier finit dans le dépôt, et un dépôt, ça fuite. L'ordre compte : d'abord invalider la clé, ensuite nettoyer le fichier, car l'historique du dépôt conserve ce qui a déjà été écrit."
+        tips:
+          - title: "Comment chercher"
+            content: "Toute clé d'accès d'utilisateur commence par AKIA. Un grep récursif dans ~/site trouve le fichier."
+          - title: "Laquelle des deux ?"
+            content: "aws iam list-access-keys --user-name robo-deploy affiche les clés du robot. Comparez leurs ID (AccessKeyId) avec ce que vous avez trouvé dans le fichier."
+          - title: "Invalider"
+            content: "delete-access-key supprime la clé, et update-access-key avec --status Inactive la désactive. Les deux attendent --access-key-id."
+        errors:
+          - "La clé présente dans le fichier est toujours active dans IAM"
+          - "Il y a encore une clé d'accès écrite dans un fichier de ~/site"
+          - "Le robot n'a plus de clé active, et le pipeline s'est arrêté. Créez-lui une nouvelle clé"
+    outputs:
+      "pode tudo": "peut tout faire"
+      "políticas:": "policies :"
+      "grupos:": "groupes :"
+      "chaves ativas: #": "clés actives : #"
+      "anexada a": "attachée à"
+      "sem ninguém": "non attachée"
+      "membros:": "membres :"
+      "vazio": "aucun membre"
+      "objetos: #": "objets : #"
+      "sim": "oui"
+      "nao": "non"
+      "sem-usuario": "utilisateur-introuvable"
+      "; ": " ; "
+  i18n.zh: |
+    title: "无所不能的机器人"
+    description: "审计点名了 Giropops 的部署用户：它只负责发布网站，可它的权限策略却放开了整个账号。证明这个风险，收紧权限策略，理顺财务的访问权限，并找出一个泄露的密钥。"
+    groups:
+      usuários: 用户
+      políticas: 权限策略
+      buckets: 存储桶
+    tasks:
+      - name: "证明风险"
+        description: "robo-deploy 本来只应该发布网站。证明它现在能做的远不止这些：用它的身份把 s3://giropops-financeiro/folha.csv 下载到 ~/prova.csv。在本实验中，在命令前面加上 como 和用户名（格式为 como 用户名 命令），就可以用该用户的凭证和权限运行这条命令。"
+        success: "工资表就这样被一个部署机器人的凭证拿走了。Action 和 Resource 都是星号，意味着整个账号都放开了，谁偷到这个密钥，谁就能拿走一切。"
+        tips:
+          - title: "查看权限策略"
+            content: "aws iam get-user-policy --user-name robo-deploy --policy-name deploy 会显示这个机器人能做什么。注意其中的 Action 和 Resource。"
+          - title: "以机器人的身份操作"
+            content: "在普通的 AWS CLI 命令前面加上 como robo-deploy，例如 aws s3 cp 源 目标。要用这种方式列出存储桶的内容，使用 aws s3 ls s3://BUCKET --recursive。"
+        errors:
+          - "还没有把工资表下载到 ~/prova.csv"
+      - name: "收紧机器人的权限策略"
+        description: "把 robo-deploy 的权限策略换成这份工作所需的最小权限：列出存储桶 giropops-site，以及上传、下载和删除其中的对象。不能访问财务的存储桶，不能操作 IAM，也不能删除存储桶。"
+        success: "部署照常工作，而访问工资表会返回 403（拒绝访问）。就算机器人的密钥泄露，损失也只限于网站。"
+        tips:
+          - title: "最小权限"
+            content: "从零开始，只放开任务用到的操作。对 S3 来说，这些操作是 s3:ListBucket、s3:PutObject、s3:GetObject 和 s3:DeleteObject。"
+          - title: "存储桶和对象是不同的资源"
+            content: "s3:ListBucket 作用于存储桶本身：arn:aws:s3:::giropops-site。对象级的操作则作用于桶里的对象：arn:aws:s3:::giropops-site/*。所以权限策略的 Statement 中需要两条语句。"
+          - title: "保存并测试"
+            content: "把 JSON 写进一个文件，用 aws iam put-user-policy 和 --policy-document file://文件 覆盖原来的权限策略。然后重复上一个任务的测试：这次应该失败，并返回 403（拒绝访问）。"
+        errors:
+          - "机器人必须能列出存储桶 giropops-site，并上传、下载和删除其中的对象。以下结果按上述顺序排列：{output}"
+          - "机器人仍然能访问存储桶 giropops-financeiro"
+          - "权限策略放开的仍然比部署需要的多：IAM、删除存储桶或列出所有存储桶"
+      - name: "给财务只读权限"
+        description: "分析师 Ana 需要查看工资表。创建用户 ana 和托管策略 financeiro-leitura，该策略允许列出存储桶 giropops-financeiro 并下载其中的对象，然后把策略附加到这个用户上。"
+        success: "Ana 可以读取工资表，但不能修改或删除。权限策略和人分开了，随时可以复用。"
+        tips:
+          - title: "托管策略"
+            content: "机器人的权限策略是内联策略：它直接嵌在用户里。托管策略独立存在，有自己的 ARN，可以附加给多个人。用 aws iam create-policy 创建。"
+          - title: "附加"
+            content: "aws iam attach-user-policy 通过 ARN 把策略附加到用户。ARN 的形式是 arn:aws:iam::123456789012:policy/名称，create-policy 的输出中会显示它。"
+        errors:
+          - "还没有托管策略 financeiro-leitura"
+          - "用户 ana 还不能列出存储桶 giropops-financeiro 并下载工资表。以下结果按上述顺序排列：{output}"
+          - "ana 应该只能读取财务的存储桶，但现在的权限不止这些"
+      - name: "用组代替个人"
+        description: "Beto 加入了财务团队，以后还会有更多人。创建组 financeiro，把策略 financeiro-leitura 附加到这个组，创建用户 beto，再把 ana 和 beto 加入组。ana 身上不应该再有直接附加的策略。"
+        success: "没有人给 Beto 单独附加过策略，Beto 照样能读取工资表。以后有人离开团队，把人移出组就行。"
+        tips:
+          - title: "为什么用组"
+            content: "按人授权很快就会乱：每次有人加入或离开，都得记住该附加什么、该移除什么。有了组，加入团队就是加入组。"
+          - title: "命令"
+            content: "create-group、attach-group-policy 和 add-user-to-group。要移除 ana 身上的策略，使用 detach-user-policy。"
+        errors:
+          - "组 financeiro 必须包含成员 ana 和 beto"
+          - "ana 身上仍然有直接附加的策略"
+          - "ana 和 beto 必须通过组获得读取工资表的权限，而且只能读取。先是 ana 的结果，然后是 beto 的：{output}"
+      - name: "找出泄露的密钥"
+        description: "安全告警显示，robo-deploy 的一个访问密钥被写在 ~/site 的某个文件里，而这个目录会被提交到代码仓库。找到这个密钥，在 IAM 中删除或停用它，并把它从文件中移除。机器人的另一个密钥正被流水线使用，必须保持有效。"
+        success: "写在文件里的密钥迟早会进仓库，而仓库是会泄露的。顺序很重要：先让密钥失效，再清理文件，因为仓库的历史记录会保留写过的内容。"
+        tips:
+          - title: "如何查找"
+            content: "IAM 用户的访问密钥都以 AKIA 开头。在 ~/site 中递归执行 grep 就能找到那个文件。"
+          - title: "是哪一个密钥"
+            content: "aws iam list-access-keys --user-name robo-deploy 会列出机器人的密钥。把其中的 ID 和你在文件里找到的对比一下。"
+          - title: "让密钥失效"
+            content: "delete-access-key 删除密钥，update-access-key 加上 --status Inactive 则是停用密钥。两者都需要 --access-key-id。"
+        errors:
+          - "文件中的那个密钥在 IAM 中仍然有效"
+          - "~/site 的文件中仍然写着访问密钥"
+          - "机器人已经没有有效的密钥，流水线停了。给它创建一个新密钥"
+    outputs:
+      "pode tudo": "无所不能"
+      "políticas: ": "策略："
+      "grupos: ": "组："
+      "chaves ativas: #": "有效密钥：#"
+      "anexada a": "已附加到"
+      "sem ninguém": "未附加给任何人"
+      "membros: ": "成员："
+      "vazio": "没有成员"
+      "objetos: #": "对象数：#"
+      "sim": "是"
+      "nao": "否"
+      "sem-usuario": "用户不存在"
+      "; ": "；"

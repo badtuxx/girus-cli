@@ -176,3 +176,335 @@ data:
               grep -qx "hora=$hora *" ~/relatorio/incidente.txt && echo ok
             expectedOutput: "ok"
             errorMessage: "A linha hora= ainda não aponta a hora em que essa rota mais falhou"
+  i18n.en: |
+    title: "What took down Black Friday"
+    description: "The store failed on the most important night of the year, and all that is left are the files. Use grep, sort, awk and sed to find the errors, add up the sales and explain what happened."
+    groups:
+      dados: data
+      relatório: report
+      configuração: configuration
+    outputs:
+      "# linhas não são erro 500": "# lines are not 500 errors"
+      "faltam # erros": "# errors are missing"
+      "entraram pedidos que não foram pagos": "unpaid orders were included"
+      "a soma não confere": "the sum does not add up"
+      "# linhas": "# lines"
+      "ainda não foi escrito": "not written yet"
+      "usa o banco antigo": "uses the old database"
+      "usa o banco novo": "uses the new database"
+      "cópia de segurança": "backup copy"
+    tasks:
+      - name: "Separate the real errors"
+        description: "The access log is at ~/dados/acesso.log. Save the full lines of the requests that ended with status code 500 to ~/relatorio/erros.txt. Careful: there is a product number 500, and some responses are 500 bytes long."
+        success: "Only the real errors are left. A pattern that describes the context avoids the false positives a bare word brings."
+        tips:
+          - title: "Read one line first"
+            content: "The status code comes right after the request in quotes. The last number is the size in bytes."
+          - title: "Be specific"
+            content: "Searching for 500 alone returns too many lines. Include in the pattern what comes before the code: the quote that closes the request and a space. Put single quotes around the pattern."
+          - title: "Another way"
+            content: "awk splits the line on spaces. The code is the ninth field, $9."
+        errors:
+          - "The ~/relatorio/erros.txt file is missing"
+          - "The file is not right yet: {output}"
+      - name: "Find out who made the most requests"
+        description: "Write the 3 IP addresses with the most requests in the whole log to ~/relatorio/top-ips.txt, from highest to lowest. Each line must have the count and the IP."
+        success: "A single IP made a quarter of the requests. The sequence sort, uniq -c, sort -rn answers any question of the kind: who shows up the most?"
+        tips:
+          - title: "One field per line"
+            content: "The IP is the first field. awk '{print $1}' shows only that field."
+          - title: "Counting repeats"
+            content: "uniq -c counts repeated lines, but only when they are next to each other. That is why sort comes first."
+          - title: "Largest first"
+            content: "A second sort, with -r and -n, orders by number, highest first. head cuts off the rest."
+        errors:
+          - "The top-ips.txt file must have 3 lines. Now: {output}"
+          - "The lines are not the top 3, with count and IP, from highest to lowest"
+      - name: "Add up what was sold"
+        description: "Finance wants the revenue for the night: quantity times price, adding up only the orders with status pago in ~/dados/vendas.csv. Write only the number to ~/relatorio/faturamento.txt."
+        success: "One line of awk did the work of a spreadsheet. Filtering by status kept you from counting money that never came in."
+        tips:
+          - title: "A different separator"
+            content: "The file uses semicolons. The -F ';' option tells awk that. Quantity is $3, price is $4 and status is $5."
+          - title: "Filter and accumulate"
+            content: "The form is awk 'condition {action} END {print total}'. The condition picks the lines, and the END block runs after the last one."
+        errors:
+          - "The ~/relatorio/faturamento.txt file is missing"
+          - "The value is not right: {output}"
+      - name: "Change the database in every configuration"
+        description: "The database (banco, in the files) moved from banco-antigo.giropops.internal to banco-novo.giropops.internal. Update the three .conf files in ~/config and leave the original next to each one, with the .bak ending (loja.conf.bak). The banco-antigo-relatorios server has not changed and must stay as it is."
+        success: "Three files fixed at once, with a way back. The escaped dot protected the reports server."
+        tips:
+          - title: "Replacing text"
+            content: "sed 's/before/after/g' FILE shows the changed text on the screen, without altering anything. Check it this way first."
+          - title: "Writing with a copy"
+            content: "sed -i.bak changes the file and keeps the original with .bak in the name. If you run it twice, the second copy overwrites the first."
+          - title: "Leave the neighbor alone"
+            content: "Put the dot that comes after antigo in the pattern. In sed, a literal dot is written with a backslash: \\."
+        errors:
+          - "Files still using the old database: {output}"
+          - "The banco-antigo-relatorios address in busca.conf was changed, and it should not have been"
+          - ".bak copies with the original content: {output} of 3"
+          - "Something other than the database address changed in: {output}"
+      - name: "Explain what happened"
+        description: "One thing is left to finish the report: which route returned the most 500 errors, and at what hour of the day did it fail the most? Write two lines to ~/relatorio/incidente.txt, rota=/path and hora=HH, with the hour in two digits. Keep the words rota and hora as they are."
+        success: "The checkout went down at 20:00, at the peak. With four commands you went from 900 lines to one sentence the whole team understands."
+        tips:
+          - title: "You are already halfway there"
+            content: "~/relatorio/erros.txt has only the errors. The count-and-sort recipe from the second task works with any field."
+          - title: "The hour is inside the date"
+            content: "Field $4 is [27/Nov/2026:20:14:05. Split it on colons, with awk -F: or cut -d: -f2, and the second piece is the hour, the value for hora."
+          - title: "One question at a time"
+            content: "First find the route ($7), the value for rota. Then filter only its lines and count the hours."
+        errors:
+          - "The rota= line does not yet point to the route with the most 500 errors"
+          - "The hora= line does not yet point to the hour when that route failed the most"
+  i18n.es: |
+    title: "Lo que tumbó el Black Friday"
+    description: "La tienda falló en la noche más importante del año, y solo quedaron los archivos. Use grep, sort, awk y sed para encontrar los errores, sumar las ventas y contar qué pasó."
+    groups:
+      dados: datos
+      relatório: informe
+      configuração: configuración
+    outputs:
+      "# linhas não são erro 500": "# líneas no son errores 500"
+      "faltam # erros": "faltan # errores"
+      "entraram pedidos que não foram pagos": "se incluyeron pedidos que no se pagaron"
+      "a soma não confere": "la suma no cuadra"
+      "# linhas": "# líneas"
+      "ainda não foi escrito": "todavía no se ha escrito"
+      "usa o banco antigo": "usa la base de datos antigua"
+      "usa o banco novo": "usa la base de datos nueva"
+      "cópia de segurança": "copia de seguridad"
+    tasks:
+      - name: "Separe los errores de verdad"
+        description: "El log de acceso está en ~/dados/acesso.log. Guarde en ~/relatorio/erros.txt las líneas completas de las solicitudes que terminaron con el código 500. Cuidado: existe un producto con el número 500 y hay respuestas de 500 bytes."
+        success: "Solo quedaron los errores reales. Un patrón que describe el contexto evita los falsos positivos que trae una palabra suelta."
+        tips:
+          - title: "Lea primero una línea"
+            content: "El código de la respuesta viene justo después de la solicitud entre comillas. El último número es el tamaño en bytes."
+          - title: "Sea específico"
+            content: "Buscar solo 500 trae demasiadas líneas. Incluya en el patrón lo que viene antes del código: la comilla que cierra la solicitud y un espacio. Use comillas simples alrededor del patrón."
+          - title: "Otro camino"
+            content: "awk separa la línea por espacios. El código es el noveno campo, $9."
+        errors:
+          - "Falta el archivo ~/relatorio/erros.txt"
+          - "El archivo todavía no está bien: {output}"
+      - name: "Descubra quién accedió más"
+        description: "Escriba en ~/relatorio/top-ips.txt las 3 direcciones IP con más accesos en todo el log, de mayor a menor. Cada línea debe tener la cantidad y la IP."
+        success: "Una sola IP hizo la cuarta parte de los accesos. La secuencia sort, uniq -c, sort -rn responde cualquier pregunta del tipo: ¿quién aparece más?"
+        tips:
+          - title: "Un campo por línea"
+            content: "La IP es el primer campo. awk '{print $1}' muestra solo ese campo."
+          - title: "Contar repetidos"
+            content: "uniq -c cuenta líneas repetidas, pero solo cuando están juntas. Por eso sort va antes."
+          - title: "Los mayores primero"
+            content: "Un segundo sort, con -r y -n, ordena por número de mayor a menor. head corta el resto."
+        errors:
+          - "El archivo top-ips.txt debe tener 3 líneas. Ahora: {output}"
+          - "Las líneas no son las 3 mayores, con cantidad e IP, de mayor a menor"
+      - name: "Sume lo que se vendió"
+        description: "Finanzas quiere la facturación de la noche: cantidad por precio, sumando solo los pedidos cuya situación es pago en ~/dados/vendas.csv. Escriba solo el número en ~/relatorio/faturamento.txt."
+        success: "Una línea de awk hizo el trabajo de una hoja de cálculo. Filtrar por situación evitó contar dinero que nunca entró."
+        tips:
+          - title: "Otro separador"
+            content: "El archivo usa punto y coma. La opción -F ';' se lo indica a awk. Cantidad es $3, precio es $4 y situación es $5."
+          - title: "Filtrar y acumular"
+            content: "La forma es awk 'condición {acción} END {print total}'. La condición elige las líneas, y el bloque END se ejecuta después de la última."
+        errors:
+          - "Falta el archivo ~/relatorio/faturamento.txt"
+          - "El valor no es correcto: {output}"
+      - name: "Cambie la base de datos en todas las configuraciones"
+        description: "La base de datos (banco, en los archivos) pasó de banco-antigo.giropops.internal a banco-novo.giropops.internal. Actualice los tres archivos .conf de ~/config y deje al lado de cada uno el original, con la terminación .bak (loja.conf.bak). El servidor banco-antigo-relatorios no cambió y debe seguir igual."
+        success: "Tres archivos corregidos de una vez, con camino de vuelta. El punto escapado protegió al servidor de informes."
+        tips:
+          - title: "Reemplazar texto"
+            content: "sed 's/antes/después/g' ARCHIVO muestra el texto cambiado en la pantalla, sin modificar nada. Revise así primero."
+          - title: "Guardar con copia"
+            content: "sed -i.bak modifica el archivo y guarda el original con .bak en el nombre. Si lo ejecuta dos veces, la segunda copia sobrescribe la primera."
+          - title: "No tocar al vecino"
+            content: "Incluya en el patrón el punto que viene después de antigo. En sed, un punto literal se escribe con barra invertida: \\."
+        errors:
+          - "Archivos que todavía usan la base de datos antigua: {output}"
+          - "La dirección de banco-antigo-relatorios en busca.conf cambió, y no debía"
+          - "Copias .bak con el contenido original: {output} de 3"
+          - "Cambió algo más que la dirección de la base de datos en: {output}"
+      - name: "Cuente qué pasó"
+        description: "Falta cerrar el informe: ¿qué ruta devolvió más errores 500, y a qué hora del día falló más? Escriba en ~/relatorio/incidente.txt dos líneas, rota=/ruta y hora=HH, con la hora en dos dígitos. Las palabras rota y hora van tal cual."
+        success: "El checkout se cayó a las 20 h, en plena hora pico. Con cuatro comandos pasó de 900 líneas a una frase que todo el equipo entiende."
+        tips:
+          - title: "Ya tiene la mitad"
+            content: "~/relatorio/erros.txt solo tiene los errores. La receta de contar y ordenar de la segunda tarea sirve con cualquier campo."
+          - title: "La hora está dentro de la fecha"
+            content: "El campo $4 es [27/Nov/2026:20:14:05. Al separar por dos puntos, con awk -F: o cut -d: -f2, la hora es el segundo pedazo."
+          - title: "Una pregunta a la vez"
+            content: "Descubra primero la ruta ($7), el valor de rota. Después filtre solo sus líneas y cuente las horas."
+        errors:
+          - "La línea rota= todavía no apunta a la ruta con más errores 500"
+          - "La línea hora= todavía no apunta a la hora en que esa ruta falló más"
+  i18n.fr: |
+    title: "Ce qui a fait tomber le Black Friday"
+    description: "La boutique est tombée en panne la nuit la plus importante de l'année, et il ne reste que les fichiers. Utilisez grep, sort, awk et sed pour trouver les erreurs, additionner les ventes et raconter ce qui s'est passé."
+    groups:
+      dados: données
+      relatório: rapport
+      configuração: configuration
+    outputs:
+      "# linhas não são erro 500": "# lignes ne sont pas des erreurs 500"
+      "faltam # erros": "il manque # erreurs"
+      "entraram pedidos que não foram pagos": "des commandes clients non payées ont été comptées"
+      "a soma não confere": "la somme ne tombe pas juste"
+      "# linhas": "# lignes"
+      "ainda não foi escrito": "pas encore écrit"
+      "usa o banco antigo": "utilise l'ancienne base de données"
+      "usa o banco novo": "utilise la nouvelle base de données"
+      "cópia de segurança": "copie de sauvegarde"
+    tasks:
+      - name: "Isolez les vraies erreurs"
+        description: "Le log d'accès se trouve dans ~/dados/acesso.log. Enregistrez dans ~/relatorio/erros.txt les lignes entières des requêtes qui se sont terminées avec le code 500. Attention : il existe un produit numéro 500, et certaines réponses font 500 octets."
+        success: "Seules les vraies erreurs sont restées. Un motif qui décrit le contexte évite les faux positifs qu'un mot isolé ramène."
+        tips:
+          - title: "Lisez d'abord une ligne"
+            content: "Le code de la réponse vient juste après la requête entre guillemets. Le dernier nombre est la taille en octets."
+          - title: "Soyez précis"
+            content: "Chercher seulement 500 ramène trop de lignes. Ajoutez au motif ce qui précède le code : le guillemet qui ferme la requête et un espace. Entourez le motif de guillemets simples."
+          - title: "Une autre méthode"
+            content: "awk découpe la ligne selon les espaces. Le code est le neuvième champ, $9."
+        errors:
+          - "Il manque le fichier ~/relatorio/erros.txt"
+          - "Le fichier n'est pas encore correct : {output}"
+      - name: "Trouvez qui a fait le plus d'accès"
+        description: "Écrivez dans ~/relatorio/top-ips.txt les 3 adresses IP qui ont fait le plus d'accès dans tout le log, par ordre décroissant. Chaque ligne doit contenir le nombre d'accès et l'IP."
+        success: "Une seule IP a fait un quart des accès. La séquence sort, uniq -c, sort -rn répond à toute question du type : qui apparaît le plus ?"
+        tips:
+          - title: "Un champ par ligne"
+            content: "L'IP est le premier champ. awk '{print $1}' n'affiche que ce champ."
+          - title: "Compter les répétitions"
+            content: "uniq -c compte les lignes répétées, mais seulement quand elles se suivent. C'est pour cela que sort passe avant."
+          - title: "Les plus grands d'abord"
+            content: "Un second sort, avec -r et -n, trie par nombre, par ordre décroissant. head coupe le reste."
+        errors:
+          - "Le fichier top-ips.txt doit contenir 3 lignes. Actuellement : {output}"
+          - "Ce ne sont pas les 3 IP les plus actives, avec nombre et IP, par ordre décroissant"
+      - name: "Additionnez ce qui a été vendu"
+        description: "Le service financier veut le chiffre d'affaires de la nuit : quantité fois prix, en ne comptant que les commandes clients dont la situation est pago dans ~/dados/vendas.csv. Écrivez uniquement le nombre dans ~/relatorio/faturamento.txt."
+        success: "Une ligne d'awk a fait le travail d'un tableur. Filtrer sur la situation a évité de compter de l'argent qui n'est jamais entré."
+        tips:
+          - title: "Un autre séparateur"
+            content: "Le fichier utilise le point-virgule. L'option -F ';' l'indique à awk. La quantité est $3, le prix est $4 et la situation est $5."
+          - title: "Filtrer et cumuler"
+            content: "La forme est awk 'condition {action} END {print total}'. La condition choisit les lignes, et le bloc END s'exécute après la dernière."
+        errors:
+          - "Il manque le fichier ~/relatorio/faturamento.txt"
+          - "La valeur n'est pas correcte : {output}"
+      - name: "Changez la base de données dans toutes les configurations"
+        description: "La base de données (banco, dans les fichiers) a quitté banco-antigo.giropops.internal pour banco-novo.giropops.internal. Mettez à jour les trois fichiers .conf de ~/config et laissez à côté de chacun l'original, avec la terminaison .bak (loja.conf.bak). Le serveur banco-antigo-relatorios n'a pas changé et doit rester tel quel."
+        success: "Trois fichiers corrigés d'un coup, avec un retour en arrière possible. Le point échappé a protégé le serveur de rapports."
+        tips:
+          - title: "Remplacer du texte"
+            content: "sed 's/avant/après/g' FICHIER affiche le texte modifié à l'écran, sans rien changer. Vérifiez d'abord de cette façon."
+          - title: "Écrire avec une copie"
+            content: "sed -i.bak modifie le fichier et garde l'original avec .bak dans le nom. Si vous le lancez deux fois, la seconde copie écrase la première."
+          - title: "Ne pas toucher au voisin"
+            content: "Mettez dans le motif le point qui suit antigo. Dans sed, un point littéral s'écrit avec une barre oblique inversée : \\."
+        errors:
+          - "Fichiers qui utilisent encore l'ancienne base de données : {output}"
+          - "L'adresse de banco-antigo-relatorios dans busca.conf a été modifiée, et elle ne devait pas l'être"
+          - "Copies .bak avec le contenu d'origine : {output} sur 3"
+          - "Autre chose que l'adresse de la base de données a changé dans : {output}"
+      - name: "Racontez ce qui s'est passé"
+        description: "Il reste à boucler le rapport : quelle route a renvoyé le plus d'erreurs 500, et à quelle heure de la journée a-t-elle le plus échoué ? Écrivez dans ~/relatorio/incidente.txt deux lignes, rota=/chemin et hora=HH, avec l'heure sur deux chiffres. Gardez les mots rota et hora tels quels."
+        success: "Le checkout est tombé à 20 h, en plein pic. En quatre commandes, vous êtes passé de 900 lignes à une phrase que toute l'équipe comprend."
+        tips:
+          - title: "Vous avez déjà fait la moitié du chemin"
+            content: "~/relatorio/erros.txt ne contient que les erreurs. La recette de la deuxième tâche, compter puis trier, fonctionne avec n'importe quel champ."
+          - title: "L'heure est dans la date"
+            content: "Le champ $4 est [27/Nov/2026:20:14:05. En découpant sur les deux-points, avec awk -F: ou cut -d: -f2, le deuxième morceau est l'heure, la valeur de hora."
+          - title: "Une question à la fois"
+            content: "Trouvez d'abord la route ($7), la valeur de rota. Ensuite, filtrez uniquement ses lignes et comptez les heures."
+        errors:
+          - "La ligne rota= n'indique pas encore la route avec le plus d'erreurs 500"
+          - "La ligne hora= n'indique pas encore l'heure où cette route a le plus échoué"
+  i18n.zh: |
+    title: "是什么搞垮了黑色星期五"
+    description: "商店在一年中最重要的夜晚出了故障，只剩下一堆文件。用 grep、sort、awk 和 sed 找出错误，算出销售额，把事情的经过讲清楚。"
+    groups:
+      dados: 数据
+      relatório: 报告
+      configuração: 配置
+    outputs:
+      "# linhas não são erro 500": "有 # 行不是 500 错误"
+      "faltam # erros": "还缺 # 条错误"
+      "entraram pedidos que não foram pagos": "把未付款的订单也算进去了"
+      "a soma não confere": "总和对不上"
+      "# linhas": "# 行"
+      "ainda não foi escrito": "还没有写入"
+      "usa o banco antigo": "使用旧数据库"
+      "usa o banco novo": "使用新数据库"
+      "cópia de segurança": "备份副本"
+    tasks:
+      - name: "筛出真正的错误"
+        description: "访问日志在 ~/dados/acesso.log。把返回状态码 500 的请求所在的整行保存到 ~/relatorio/erros.txt。注意：有一个编号为 500 的商品，还有大小为 500 字节的响应。"
+        success: "只留下了真正的错误。能描述上下文的模式，可以避免单个词带来的误报。"
+        tips:
+          - title: "先读一行"
+            content: "响应状态码紧跟在引号里的请求后面。最后一个数字是响应大小，单位是字节。"
+          - title: "写得具体一些"
+            content: "只搜 500 会匹配到太多行。把状态码前面的内容也写进模式：结束请求的引号和一个空格。模式两边用单引号括起来。"
+          - title: "另一种方法"
+            content: "awk 按空格拆分每一行。状态码是第九个字段，$9。"
+        errors:
+          - "缺少文件 ~/relatorio/erros.txt"
+          - "文件还不对：{output}"
+      - name: "找出谁访问得最多"
+        description: "把整个日志中访问次数最多的 3 个 IP 地址写入 ~/relatorio/top-ips.txt，从多到少排列。每行要有次数和 IP。"
+        success: "单单一个 IP 就占了四分之一的访问量。sort、uniq -c、sort -rn 这个组合能回答所有“谁出现得最多”这类问题。"
+        tips:
+          - title: "每行取一个字段"
+            content: "IP 是第一个字段。awk '{print $1}' 只显示这个字段。"
+          - title: "统计重复行"
+            content: "uniq -c 统计重复的行，但只有相邻的重复行才会算在一起。所以要先用 sort。"
+          - title: "大的排前面"
+            content: "第二个 sort 加上 -r 和 -n，按数字从大到小排序。head 把其余的截掉。"
+        errors:
+          - "top-ips.txt 文件需要有 3 行。现在：{output}"
+          - "这些行不是访问最多的 3 个，要有次数和 IP，并从多到少排列"
+      - name: "算出卖了多少"
+        description: "财务想要当晚的销售额：数量乘以价格，只统计 ~/dados/vendas.csv 中状态为 pago 的订单。只把数字写入 ~/relatorio/faturamento.txt。"
+        success: "一行 awk 完成了一张电子表格的工作。按状态过滤，避免了把从未到账的钱算进去。"
+        tips:
+          - title: "另一种分隔符"
+            content: "这个文件用分号分隔。-F ';' 选项把这一点告诉 awk。数量是 $3，价格是 $4，状态是 $5。"
+          - title: "过滤并累加"
+            content: "写法是 awk '条件 {动作} END {print total}'。条件用来挑选行，END 块在最后一行之后运行。"
+        errors:
+          - "缺少文件 ~/relatorio/faturamento.txt"
+          - "数值不对：{output}"
+      - name: "在所有配置中更换数据库"
+        description: "数据库（配置文件里叫 banco）从 banco-antigo.giropops.internal 迁到了 banco-novo.giropops.internal。更新 ~/config 中的三个 .conf 文件，并在每个文件旁边保留原文件，以 .bak 结尾（loja.conf.bak）。服务器 banco-antigo-relatorios 没有变，必须保持原样。"
+        success: "一次修好了三个文件，而且留了退路。转义的点保护了报表服务器。"
+        tips:
+          - title: "替换文本"
+            content: "sed 's/旧/新/g' 文件 会把替换后的文本显示在屏幕上，不会改动任何东西。先这样检查一遍。"
+          - title: "写入并留副本"
+            content: "sed -i.bak 会修改文件，并把原文件保存为带 .bak 的名字。如果运行两次，第二份副本会覆盖第一份。"
+          - title: "别误伤邻居"
+            content: "把 antigo 后面的那个点也写进模式。在 sed 中，字面意义的点要用反斜杠来写：\\."
+        errors:
+          - "仍在使用旧数据库的文件：{output}"
+          - "busca.conf 中 banco-antigo-relatorios 的地址被改了，它本不该改"
+          - "保留原始内容的 .bak 副本：{output} 个，应为 3 个"
+          - "除了数据库地址，还有别的内容被改了：{output}"
+      - name: "讲清楚发生了什么"
+        description: "报告还差最后一步：哪个路由返回的 500 错误最多？它在一天中的哪个小时出错最多？在 ~/relatorio/incidente.txt 中写两行，rota=/路径 和 hora=HH，小时用两位数字。rota 和 hora 这两个词保持原样。"
+        success: "checkout 在 20 点的高峰期挂了。用四条命令，你把 900 行日志变成了一句全队都能看懂的话。"
+        tips:
+          - title: "你已经完成了一半"
+            content: "~/relatorio/erros.txt 里只有错误。第二个任务中先计数再排序的方法适用于任何字段。"
+          - title: "小时藏在日期里"
+            content: "字段 $4 是 [27/Nov/2026:20:14:05。按冒号拆分，用 awk -F: 或 cut -d: -f2，第二段就是小时，也就是 hora 的值。"
+          - title: "一次只回答一个问题"
+            content: "先找出路由（$7），也就是 rota 的值。然后只筛出它的行，再统计小时。"
+        errors:
+          - "rota= 这一行还没有指向 500 错误最多的路由"
+          - "hora= 这一行还没有指向该路由出错最多的小时"

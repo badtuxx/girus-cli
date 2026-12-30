@@ -9,11 +9,13 @@ import (
 
 	"io/fs"
 
+	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/lab"
 	"github.com/badtuxx/girus-cli/internal/templates"
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed manifests/*.yaml manifests_es/*.yaml
+//go:embed manifests/*.yaml
 var manifests embed.FS
 
 func TestYAMLFilesAreValid(t *testing.T) {
@@ -86,7 +88,7 @@ func TestListAndGetManifests(t *testing.T) {
 
 // O backend ignora um lab cujo YAML interno não abre: o aluno simplesmente não o vê.
 func TestEveryLabLoadsInTheBackend(t *testing.T) {
-	for _, dir := range []string{"manifests", "manifests_es"} {
+	for _, dir := range []string{"manifests"} {
 		entries, err := fs.ReadDir(manifests, dir)
 		if err != nil {
 			t.Fatal(err)
@@ -129,7 +131,7 @@ func TestEveryLabLoadsInTheBackend(t *testing.T) {
 
 // O que o cluster do aluno roda é a versão testada com este CLI, nunca latest
 func TestGirusImagesArePinnedToTheRelease(t *testing.T) {
-	for _, dir := range []string{"manifests", "manifests_es"} {
+	for _, dir := range []string{"manifests"} {
 		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
 		if err != nil {
 			t.Fatal(err)
@@ -146,7 +148,7 @@ func TestGirusImagesArePinnedToTheRelease(t *testing.T) {
 	}
 }
 
-// O backend recebe o token do cluster pelo Secret, nos dois idiomas do manifesto. O
+// O backend recebe o token do cluster pelo Secret. O
 // Secret é opcional: sem ele o backend sobe, como nos clusters antigos. E o manifesto
 // nunca traz o Secret pronto: o token é sorteado em cada cluster.
 func TestBackendReceivesClusterToken(t *testing.T) {
@@ -176,7 +178,7 @@ func TestBackendReceivesClusterToken(t *testing.T) {
 			} `yaml:"template"`
 		} `yaml:"spec"`
 	}
-	for _, dir := range []string{"manifests", "manifests_es"} {
+	for _, dir := range []string{"manifests"} {
 		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
 		if err != nil {
 			t.Fatal(err)
@@ -245,7 +247,7 @@ func TestIndexIsNeverServedFromStaleCache(t *testing.T) {
 		`add_header X-Content-Type-Options "nosniff" always;`,
 		`add_header Referrer-Policy "no-referrer" always;`,
 	}
-	for _, dir := range []string{"manifests", "manifests_es"} {
+	for _, dir := range []string{"manifests"} {
 		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
 		if err != nil {
 			t.Fatal(err)
@@ -307,6 +309,140 @@ func TestIndexIsNeverServedFromStaleCache(t *testing.T) {
 		socket := nginxBlock(t, config, "location /ws/")
 		if !strings.Contains(socket, "proxy_set_header Upgrade $http_upgrade;") || strings.Contains(config, "proxy_pass_request_headers") || strings.Contains(config, "proxy_hide_header") {
 			t.Errorf("%s: o proxy de WebSocket mudou: %s", dir, socket)
+		}
+	}
+}
+
+// labLanguages são os idiomas que cada laboratório traz além do português
+var labLanguages = []string{"en", "es", "fr", "zh"}
+
+// Os laboratórios ficam em um lugar só: cada arquivo traz o português em lab.yaml e
+// os outros quatro idiomas nas chaves i18n.<idioma> do mesmo ConfigMap.
+func TestEveryLabCarriesTheFourTranslations(t *testing.T) {
+	names, err := templates.ListManifests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	labs := 0
+	for _, name := range names {
+		if !strings.HasPrefix(name, "lab_") {
+			continue
+		}
+		labs++
+		data, err := templates.GetManifest(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var configMap struct {
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal(data, &configMap); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var original struct {
+			Tasks []any `yaml:"tasks"`
+		}
+		if err := yaml.Unmarshal([]byte(configMap.Data["lab.yaml"]), &original); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, lang := range labLanguages {
+			var text struct {
+				Title string `yaml:"title"`
+				Tasks []any  `yaml:"tasks"`
+			}
+			raw, ok := configMap.Data["i18n."+lang]
+			if !ok {
+				t.Errorf("%s: falta a chave i18n.%s", name, lang)
+				continue
+			}
+			if err := yaml.Unmarshal([]byte(raw), &text); err != nil {
+				t.Errorf("%s: i18n.%s não abre: %v", name, lang, err)
+				continue
+			}
+			if text.Title == "" || len(text.Tasks) != len(original.Tasks) {
+				t.Errorf("%s: i18n.%s sem título ou com %d tarefas, e o lab tem %d", name, lang, len(text.Tasks), len(original.Tasks))
+			}
+		}
+	}
+	if labs != 45 {
+		t.Errorf("esperava os 45 laboratórios, e há %d", labs)
+	}
+}
+
+// O conjunto de manifestos não muda com o idioma do terminal: não há mais uma cópia
+// por idioma.
+func TestManifestsAreTheSameInEveryLanguage(t *testing.T) {
+	defer common.SetLanguage(common.Lang())
+	common.SetLanguage("pt")
+	want, err := templates.ListManifests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := map[string]string{}
+	for _, name := range want {
+		data, err := templates.GetManifest(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reference[name] = string(data)
+	}
+	for _, lang := range labLanguages {
+		common.SetLanguage(lang)
+		got, err := templates.ListManifests()
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: a lista de manifestos mudou: %v (%v)", lang, got, err)
+		}
+		for _, name := range got {
+			if data, err := templates.GetManifest(name); err != nil || string(data) != reference[name] {
+				t.Errorf("%s: %s não é o mesmo arquivo do português (%v)", lang, name, err)
+			}
+		}
+	}
+}
+
+// girus create lab e girus lab install reescrevem o ConfigMap antes de aplicar. Com
+// os laboratórios embutidos, a reescrita mantém cada tradução como veio.
+func TestRewrittenLabKeepsTheTranslations(t *testing.T) {
+	names, err := templates.ListManifests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "lab_") {
+			continue
+		}
+		data, err := templates.GetManifest(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var original struct {
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal(data, &original); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		manifest, err := lab.ParseManifest(data)
+		if err != nil {
+			t.Errorf("%s: o laboratório embutido foi recusado: %v", name, err)
+			continue
+		}
+		clean, err := manifest.YAML()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var rewritten struct {
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal(clean, &rewritten); err != nil {
+			t.Fatalf("%s: o ConfigMap reescrito não abre: %v", name, err)
+		}
+		if !reflect.DeepEqual(rewritten.Data, original.Data) {
+			t.Errorf("%s: a reescrita mudou o conteúdo do laboratório", name)
+		}
+		for _, lang := range labLanguages {
+			if rewritten.Data["i18n."+lang] == "" {
+				t.Errorf("%s: a reescrita perdeu i18n.%s", name, lang)
+			}
 		}
 	}
 }

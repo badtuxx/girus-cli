@@ -69,12 +69,40 @@ func led(style lipgloss.Style, on bool) string {
 	return style.Faint(true).Render("○")
 }
 
-func keys(pairs ...string) string {
+func keyHints(pairs ...string) []string {
 	var parts []string
 	for i := 0; i+1 < len(pairs); i += 2 {
 		parts = append(parts, accent.Render(pairs[i])+" "+muted.Render(pairs[i+1]))
 	}
-	return strings.Join(parts, "   ")
+	return parts
+}
+
+func keys(pairs ...string) string {
+	return strings.Join(keyHints(pairs...), "   ")
+}
+
+// flow junta os pedaços em uma linha e, quando ela não cabe na largura, em mais de
+// uma, sem partir um pedaço no meio. Os textos de alguns idiomas são mais compridos, e
+// uma linha cortada esconderia o atalho de sair.
+func flow(width int, parts ...string) string {
+	const gap = "   "
+	var rows []string
+	row := ""
+	for _, part := range parts {
+		switch {
+		case row == "":
+			row = part
+		case lipgloss.Width(row)+len(gap)+lipgloss.Width(part) <= width:
+			row += gap + part
+		default:
+			rows = append(rows, row)
+			row = part
+		}
+	}
+	if row != "" {
+		rows = append(rows, row)
+	}
+	return strings.Join(rows, "\n")
 }
 
 // fit impede que o texto passe da tela, o que quebraria o desenho
@@ -92,8 +120,14 @@ func fit(content string, width, height int) string {
 	return strings.Join(rows, "\n")
 }
 
+// pad completa o texto com espaços até a largura pedida, em colunas da tela
+func pad(text string, width int) string {
+	return text + strings.Repeat(" ", max(0, width-lipgloss.Width(text)))
+}
+
 func wrap(style lipgloss.Style, width int, text string) string {
 	return style.Width(max(width, 10)).Render(text)
 }
 
-var t = common.T
+// t e tr são as funções de tradução, com nomes curtos para caber no desenho das telas
+var t, tr = common.T, common.Tr

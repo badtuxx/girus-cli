@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/templates"
 	"net/http"
 	"net/netip"
@@ -68,13 +69,13 @@ func NewKubernetesClient() (*KubernetesClient, error) {
 	// Cria a configuração a partir do arquivo kubeconfig
 	config, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
 	if err != nil {
-		return nil, fmt.Errorf("falha ao criar configuração: %w", err)
+		return nil, fmt.Errorf(common.Tr("falha ao criar configuração: %w"), err)
 	}
 
 	// Cria o clientset
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
-		return nil, fmt.Errorf("falha ao criar o clientset: %w", err)
+		return nil, fmt.Errorf(common.Tr("falha ao criar o clientset: %w"), err)
 	}
 
 	return &KubernetesClient{clientset: clientset}, nil
@@ -84,7 +85,7 @@ func NewKubernetesClient() (*KubernetesClient, error) {
 func (k *KubernetesClient) IsPodRunning(ctx context.Context, namespace, podName string) (bool, error) {
 	pod, err := k.clientset.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
 	if err != nil {
-		return false, fmt.Errorf("falha ao checar o pod %s no namespace do GIRUS %s: %w", podName, namespace, err)
+		return false, fmt.Errorf(common.Tr("falha ao checar o pod %s no namespace do GIRUS %s: %w"), podName, namespace, err)
 	}
 
 	// Checa se o pod está em fase de execução
@@ -97,7 +98,7 @@ func (k *KubernetesClient) ListRunningPods(ctx context.Context, namespace string
 		FieldSelector: "status.phase=Running",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("falha ao listar todos os pods rodando no namespace do GIRUS %s: %w", namespace, err)
+		return nil, fmt.Errorf(common.Tr("falha ao listar todos os pods rodando no namespace do GIRUS %s: %w"), namespace, err)
 	}
 
 	var runningPods []string
@@ -109,7 +110,7 @@ func (k *KubernetesClient) ListRunningPods(ctx context.Context, namespace string
 }
 
 func (k *KubernetesClient) ScaleDeploy(ctx context.Context, namespace, name string, replicas int32) error {
-	fmt.Printf("Escalonando deployment %s para %d replicas...\n", name, replicas)
+	fmt.Printf(common.Tr("Escalonando deployment %s para %d replicas...\n"), name, replicas)
 	deploy, err := k.clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		_ = fmt.Errorf("falha ao buscar pelo deploy %s: %w", name, err)
@@ -136,7 +137,7 @@ func (k *KubernetesClient) DeleteDeployGracefully(ctx context.Context, namespace
 
 	err := k.clientset.AppsV1().Deployments(namespace).Delete(ctx, podName, deleteOptions)
 	if err != nil {
-		return fmt.Errorf("falha ao remover deploy %s no namespace %s: %w", podName, namespace, err)
+		return fmt.Errorf(common.Tr("falha ao remover deploy %s no namespace %s: %w"), podName, namespace, err)
 	}
 
 	return nil
@@ -146,7 +147,7 @@ func (k *KubernetesClient) DeleteDeploy(ctx context.Context, namespace, name str
 	deleteOptions := metav1.DeleteOptions{
 		PropagationPolicy: ptr.To(metav1.DeletePropagationForeground),
 	}
-	fmt.Printf("Removendo deployment %s...\n", name)
+	fmt.Printf(common.Tr("Removendo deployment %s...\n"), name)
 	err := k.clientset.AppsV1().Deployments(namespace).Delete(ctx, name, deleteOptions)
 	if err != nil {
 		_ = fmt.Errorf("falha ao buscar pelo deploy %s: %w", name, err)
@@ -169,7 +170,7 @@ func (k *KubernetesClient) WaitForDeploymentDeletion(ctx context.Context, namesp
 				if errors.IsNotFound(err) {
 					return nil
 				}
-				return fmt.Errorf("erro ao verificar deployment: %w", err)
+				return fmt.Errorf(common.Tr("erro ao verificar deployment: %w"), err)
 			}
 			// Deployment existe, espera pra checar novamente
 			select {
@@ -186,12 +187,12 @@ func (k *KubernetesClient) WaitForDeploymentDeletion(ctx context.Context, namesp
 func (k *KubernetesClient) StopDeployAndWait(ctx context.Context, namespace, podName string) error {
 	// First, delete the pod
 	if err := k.DeleteDeployGracefully(ctx, namespace, podName); err != nil {
-		return fmt.Errorf("falha ao esperar pelo deployment ser terminado gracefully: %w", err)
+		return fmt.Errorf(common.Tr("falha ao esperar pelo deployment ser terminado gracefully: %w"), err)
 	}
 
 	// Then wait for it to be completely removed
 	if err := k.WaitForDeploymentDeletion(ctx, namespace, podName); err != nil {
-		return fmt.Errorf("falha ao esperar pelo deployment ser terminado: %w", err)
+		return fmt.Errorf(common.Tr("falha ao esperar pelo deployment ser terminado: %w"), err)
 	}
 
 	return nil
@@ -357,9 +358,9 @@ func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name
 
 	_, err := k.clientset.AppsV1().Deployments(namespace).Create(ctx, deployment, metav1.CreateOptions{})
 	if err != nil {
-		return fmt.Errorf("falha ao criar o deploy %s no namespace %s: %w", name, namespace, err)
+		return fmt.Errorf(common.Tr("falha ao criar o deploy %s no namespace %s: %w"), name, namespace, err)
 	}
-	fmt.Printf("%s: Deploy %s criado com sucesso!\n", green("SUCESSO:"), bold(name))
+	fmt.Printf(common.Tr("%s: Deploy %s criado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), bold(name))
 	return nil
 }
 
@@ -370,11 +371,11 @@ func WaitForPodsReady(namespace string, timeout time.Duration) error {
 	red := color.New(color.FgRed).SprintFunc()
 	magenta := color.New(color.FgMagenta).SprintFunc()
 
-	fmt.Println("\nAguardando os pods do Girus inicializarem...")
+	fmt.Println(common.Tr("\nAguardando os pods do Girus inicializarem..."))
 
 	start := time.Now()
 	bar := progressbar.NewOptions(100,
-		progressbar.OptionSetDescription("Inicializando Girus..."),
+		progressbar.OptionSetDescription(common.Tr("Inicializando Girus...")),
 		progressbar.OptionSetWidth(80),
 		progressbar.OptionShowBytes(false),
 		progressbar.OptionSetPredictTime(false),
@@ -392,18 +393,18 @@ func WaitForPodsReady(namespace string, timeout time.Duration) error {
 	for {
 		if time.Since(start) > timeout {
 			bar.Finish()
-			fmt.Println("\nStatus atual dos componentes:")
+			fmt.Println(common.Tr("\nStatus atual dos componentes:"))
 			if backendReady {
-				fmt.Printf("%s %s: Pronto\n", green("SUCESSO:"), magenta("Backend"))
+				fmt.Printf(common.Tr("%s %s: Pronto\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Backend"))
 			} else {
-				fmt.Printf("%s %s: %s\n", red("ERRO:"), magenta("Backend"), backendMessage)
+				fmt.Printf(common.Tr("%s %s: %s\n"), red(common.T("ERRO:", "ERROR:")), magenta("Backend"), backendMessage)
 			}
 			if frontendReady {
-				fmt.Printf("%s %s: Pronto\n", green("SUCESSO:"), magenta("Frontend"))
+				fmt.Printf(common.Tr("%s %s: Pronto\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Frontend"))
 			} else {
-				fmt.Printf("%s %s: %s\n", red("ERRO:"), magenta("Frontend"), frontendMessage)
+				fmt.Printf(common.Tr("%s %s: %s\n"), red(common.T("ERRO:", "ERROR:")), magenta("Frontend"), frontendMessage)
 			}
-			return fmt.Errorf("timeout ao esperar pelos pods do Girus (5 minutos)")
+			return fmt.Errorf("%s", common.Tr("timeout ao esperar pelos pods do Girus (5 minutos)"))
 		}
 
 		// Verificar o backend
@@ -436,9 +437,9 @@ func WaitForPodsReady(namespace string, timeout time.Duration) error {
 			}
 
 			bar.Finish()
-			fmt.Printf("\n%s %s: Pronto\n", green("SUCESSO:"), magenta("Backend"))
-			fmt.Printf("%s %s: Pronto\n", green("SUCESSO:"), magenta("Frontend"))
-			fmt.Printf("%s %s: Respondendo\n", green("SUCESSO:"), magenta("Aplicação"))
+			fmt.Printf(common.Tr("\n%s %s: Pronto\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Backend"))
+			fmt.Printf(common.Tr("%s %s: Pronto\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Frontend"))
+			fmt.Printf(common.Tr("%s %s: Respondendo\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta(common.Tr("Aplicação")))
 			return nil
 		}
 
@@ -456,12 +457,12 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 
 	err := cmd.Run()
 	if err != nil {
-		return false, "Pod não encontrado", err
+		return false, common.Tr("Pod não encontrado"), err
 	}
 
 	podName := strings.TrimSpace(out.String())
 	if podName == "" {
-		return false, "Pod ainda não criado", nil
+		return false, common.Tr("Pod ainda não criado"), nil
 	}
 
 	// Verificar a fase atual do pod
@@ -471,12 +472,12 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 
 	err = phaseCmd.Run()
 	if err != nil {
-		return false, "Erro ao verificar status", err
+		return false, common.Tr("Erro ao verificar status"), err
 	}
 
 	phase := strings.TrimSpace(phaseOut.String())
 	if phase != "Running" {
-		return false, fmt.Sprintf("Status: %s", phase), nil
+		return false, fmt.Sprintf(common.Tr("Status: %s"), phase), nil
 	}
 
 	// Verificar se todos os containers estão prontos
@@ -486,15 +487,15 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 
 	err = readyCmd.Run()
 	if err != nil {
-		return false, "Erro ao verificar prontidão", err
+		return false, common.Tr("Erro ao verificar prontidão"), err
 	}
 
 	readyStatus := strings.TrimSpace(readyOut.String())
 	if readyStatus != "True" {
-		return false, "Containers inicializando", nil
+		return false, common.Tr("Containers inicializando"), nil
 	}
 
-	return true, "Pronto", nil
+	return true, common.Tr("Pronto"), nil
 }
 
 // checkHealthEndpoint verifica se a aplicação está respondendo ao endpoint de saúde
@@ -544,7 +545,7 @@ func portForwardBindAddress() (string, error) {
 	// O valor entra em um comando de shell, então só aceitamos um IP válido
 	ip, err := netip.ParseAddr(address)
 	if err != nil || ip.Zone() != "" {
-		return "", fmt.Errorf("GIRUS_BIND_ADDRESS inválido: %q (use um endereço IP)", address)
+		return "", fmt.Errorf(common.Tr("GIRUS_BIND_ADDRESS inválido: %q (use um endereço IP)"), address)
 	}
 	if ip.IsUnspecified() {
 		return ip.String(), nil
@@ -571,83 +572,83 @@ func SetupPortForward(namespace string) error {
 	}
 
 	// Matar todos os processos de port-forward relacionados ao Girus para começar limpo
-	fmt.Println("   Limpando port-forwards existentes...")
+	fmt.Println(common.Tr("   Limpando port-forwards existentes..."))
 	exec.Command("bash", "-c", "pkill -f 'kubectl.*port-forward.*girus' || true").Run()
 	time.Sleep(1 * time.Second)
 
 	// Port-forward do backend em background
-	fmt.Println("   Configurando port-forward para o backend (" + magenta("8080") + ")...")
+	fmt.Printf(common.Tr("   Configurando port-forward para o backend (%s)...\n"), magenta("8080"))
 	backendCmd := portForwardCommand(namespace, "girus-backend", "8080:8080", bindAddress)
 	err = exec.Command("bash", "-c", backendCmd).Run()
 	if err != nil {
-		return fmt.Errorf("erro ao iniciar port-forward do backend: %v", err)
+		return fmt.Errorf(common.Tr("erro ao iniciar port-forward do backend: %v"), err)
 	}
 
 	// Verificar conectividade do backend
-	fmt.Println("   Verificando conectividade do backend...")
+	fmt.Println(common.Tr("   Verificando conectividade do backend..."))
 	backendOK := false
 	for i := 0; i < 15; i++ {
 		if checkURL("http://localhost:8080/api/v1/health") {
 			backendOK = true
-			fmt.Printf("   %s %s conectado com sucesso!\n", green("SUCESSO:"), magenta("Backend"))
+			fmt.Printf(common.Tr("   %s %s conectado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Backend"))
 			break
 		}
-		fmt.Println("   Tentativa", i+1, "falhou, aguardando...")
+		fmt.Printf(common.Tr("   Tentativa %d falhou, aguardando...\n"), i+1)
 		time.Sleep(1 * time.Second)
 	}
 
 	if !backendOK {
-		return fmt.Errorf("não foi possível conectar ao backend após várias tentativas")
+		return fmt.Errorf("%s", common.Tr("não foi possível conectar ao backend após várias tentativas"))
 	}
 
 	// ------------------------------------------------------------------------
 	// Port-forward do frontend - ABORDAGEM MAIS SIMPLES E DIRETA
 	// ------------------------------------------------------------------------
-	fmt.Println("   Configurando port-forward para o frontend (" + magenta("8000") + ")...")
+	fmt.Printf(common.Tr("   Configurando port-forward para o frontend (%s)...\n"), magenta("8000"))
 
 	// Tentar encontrar o script auxiliar para port-forward
 	scriptPath := filepath.Join(os.Getenv("HOME"), ".girus", "port-forward.sh")
 	if _, err := os.Stat(scriptPath); err == nil {
 		// Usar o script auxiliar que executa kubectl em background
-		fmt.Println("   Iniciando port-forward via script auxiliar...")
+		fmt.Println(common.Tr("   Iniciando port-forward via script auxiliar..."))
 		frontendCmd := exec.Command(scriptPath, namespace, "frontend")
 		frontendCmd.Stdout = &bytes.Buffer{}
 		frontendCmd.Stderr = &bytes.Buffer{}
 		err = frontendCmd.Run()
 		if err != nil {
-			return fmt.Errorf("erro ao executar script de port-forward: %v", err)
+			return fmt.Errorf(common.Tr("erro ao executar script de port-forward: %v"), err)
 		}
 		// Tentar extrair o PID do port-forward
 		pidExtractCmd := exec.Command("pgrep", "-f", "kubectl.*port-forward.*frontend")
 		var pidOut bytes.Buffer
 		pidExtractCmd.Stdout = &pidOut
 		if pidExtractCmd.Run() == nil {
-			fmt.Printf("   Port-forward iniciado com PID: %s\n", strings.TrimSpace(pidOut.String()))
+			fmt.Printf(common.Tr("   Port-forward iniciado com PID: %s\n"), strings.TrimSpace(pidOut.String()))
 		}
 	} else {
 		// Usar abordagem direta com kubectl
 		frontendCmd := portForwardCommand(namespace, "girus-frontend", "8000:80", bindAddress)
 		err = exec.Command("bash", "-c", frontendCmd).Run()
 		if err != nil {
-			return fmt.Errorf("erro ao iniciar port-forward do frontend: %v", err)
+			return fmt.Errorf(common.Tr("erro ao iniciar port-forward do frontend: %v"), err)
 		}
 	}
 
 	// Verificar se o frontend está acessível
-	fmt.Println("   Verificando conectividade do frontend...")
+	fmt.Println(common.Tr("   Verificando conectividade do frontend..."))
 	frontendOK := false
 	for i := 0; i < 15; i++ {
 		if checkURL("http://localhost:8000") {
 			frontendOK = true
-			fmt.Printf("   %s %s conectado com sucesso!\n", green("SUCESSO:"), magenta("Frontend"))
+			fmt.Printf(common.Tr("   %s %s conectado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Frontend"))
 			break
 		}
-		fmt.Println("   Tentativa", i+1, "falhou, aguardando...")
+		fmt.Printf(common.Tr("   Tentativa %d falhou, aguardando...\n"), i+1)
 		time.Sleep(1 * time.Second)
 	}
 
 	if !frontendOK {
-		return fmt.Errorf("não foi possível conectar ao frontend após várias tentativas")
+		return fmt.Errorf("%s", common.Tr("não foi possível conectar ao frontend após várias tentativas"))
 	}
 
 	return nil

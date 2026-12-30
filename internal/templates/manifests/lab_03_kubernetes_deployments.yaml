@@ -160,3 +160,315 @@ data:
           - command: "kubectl -n lab-deploy get deploy loja -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}' 2>/dev/null | tr -d '%'"
             expectedOutput: "0"
             errorMessage: "A estratégia ainda permite pods indisponíveis durante a troca (maxUnavailable = {output})"
+  i18n.en: |
+    title: "The store that does not go down"
+    description: "Put the Giropops store online with a Deployment, watch the cluster replace pods that die, scale for the sale, change versions and roll back when the new version does not start."
+    groups:
+      deployments: deployments
+      replicasets: replicasets
+      pods: pods
+    tasks:
+      - name: "Put the store online"
+        description: "Create a Deployment named loja, with the nginx:1.27-alpine image and 2 replicas."
+        success: "Notice the three layers on the map: the Deployment created a ReplicaSet, and the ReplicaSet created the pods."
+        tips:
+          - title: "Deployment"
+            content: "Instead of creating pods by hand, you declare how many you want and with which image. The Deployment creates those pods and keeps them running."
+          - title: "Creating"
+            content: "kubectl create deployment NAME --image=IMAGE accepts the --replicas option."
+        errors:
+          - "Waiting for the loja Deployment with the nginx:1.27-alpine image and 2 replicas"
+          - "The pods are still starting: {output} of 2 ready"
+      - name: "Kill a pod"
+        description: "A standalone pod that dies does not come back. Delete one of the loja pods and see what happens this time. At the end, loja must have 2 ready pods again."
+        success: "A new pod appeared, with a different name. The ReplicaSet compares what exists with what was requested and fills the gap, at any time."
+        tips:
+          - title: "Deleting"
+            content: "kubectl delete pod NAME deletes a pod. The full name appears in kubectl get pods and on the map."
+          - title: "Watching"
+            content: "Run kubectl get pods right after and compare the names and the AGE column."
+        errors:
+          - "Waiting for you to delete one of the store pods"
+          - "The Deployment is still replacing the pod: {output} of 2 ready"
+      - name: "Scale for the sale"
+        description: "The year-end sale starts today. Scale the loja Deployment to 4 replicas."
+        success: "You changed one number, and the cluster did the rest. Scaling is just declaring the new amount."
+        tips:
+          - title: "Scaling"
+            content: "The verb is scale, and the target is the Deployment, never the pods."
+        errors:
+          - "The Deployment asks for {output} replicas, and the goal is 4"
+          - "Almost there: {output} of 4 pods ready"
+      - name: "Roll out the new version"
+        description: "Update loja to the nginx:1.28-alpine image without taking the store down. Follow the change on the map."
+        success: "The Deployment created a new ReplicaSet and moved the pods from one to the other. The old one was kept with zero pods, and it is what makes rolling back possible."
+        tips:
+          - title: "Changing the image"
+            content: "kubectl set image deploy/NAME CONTAINER=IMAGE changes the image. The container name appears in kubectl describe deploy loja."
+          - title: "Following along"
+            content: "kubectl rollout status deploy/loja shows the change as it happens, one pod at a time."
+        errors:
+          - "The Deployment still uses {output}"
+          - "The pod replacement is not finished yet"
+      - name: "The version that does not start"
+        description: "The team asked for the nginx:1.99-alpine image and promised that it exists. Roll it out, see what happens to the rollout and, when it is clear that it will not start, bring loja back to the previous version."
+        success: "The image did not exist, and the store did not even notice: the rollout only shuts down an old pod when the new one is ready. The undo switched the previous ReplicaSet back on."
+        tips:
+          - title: "What got stuck"
+            content: "See the new pods in kubectl get pods and the reason in kubectl describe pod. Notice that the old pods keep serving."
+          - title: "History"
+            content: "kubectl rollout history deploy/loja lists the saved revisions."
+          - title: "Rolling back"
+            content: "kubectl rollout undo deploy/loja goes back to the previous revision."
+        errors:
+          - "Waiting for you to roll out the nginx:1.99-alpine image on the loja Deployment"
+          - "The Deployment uses {output}, and the version that worked is nginx:1.28-alpine"
+          - "The rollout is not finished yet: check the pods"
+      - name: "Prepare the next version change"
+        description: "The sale is over: bring loja back to 2 replicas. While you are at it, adjust the Deployment strategy so that, in future version changes, no old pod leaves before its replacement is ready."
+        success: "With maxUnavailable at zero, capacity never drops during a rollout. The price is needing room in the cluster for the extra pod."
+        tips:
+          - title: "Strategy"
+            content: "In spec.strategy.rollingUpdate, maxUnavailable says how many pods may be missing during the change, and maxSurge says how many extra pods may exist. See the current values in kubectl describe deploy loja."
+        errors:
+          - "Waiting for the loja Deployment with 2 ready replicas"
+          - "The strategy still allows unavailable pods during the change (maxUnavailable = {output})"
+    outputs:
+      "# de # prontos": "# of # ready"
+      "# pods": "pods: #"
+      "pronto": "ready"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "La tienda que no se cae"
+    description: "Publique la tienda de Giropops con un Deployment, vea cómo el clúster repone los pods que mueren, escale para la promoción, cambie de versión y vuelva atrás cuando la nueva versión no arranque."
+    groups:
+      deployments: deployments
+      replicasets: replicasets
+      pods: pods
+    tasks:
+      - name: "Publique la tienda"
+        description: "Cree un Deployment llamado loja, con la imagen nginx:1.27-alpine y 2 réplicas."
+        success: "Fíjese en las tres capas del mapa: el Deployment creó un ReplicaSet, y el ReplicaSet creó los pods."
+        tips:
+          - title: "Deployment"
+            content: "En lugar de crear pods a mano, usted declara cuántos quiere y con qué imagen. El Deployment crea y mantiene esos pods."
+          - title: "Crear"
+            content: "kubectl create deployment NOMBRE --image=IMAGEN acepta la opción --replicas."
+        errors:
+          - "Se espera el Deployment loja con la imagen nginx:1.27-alpine y 2 réplicas"
+          - "Los pods todavía están arrancando: {output} de 2 listos"
+      - name: "Tumbe un pod"
+        description: "Un pod suelto que muere no vuelve. Borre uno de los pods de loja y vea qué pasa esta vez. Al final, loja tiene que estar otra vez con 2 pods listos."
+        success: "Apareció un pod nuevo, con otro nombre. El ReplicaSet compara lo que existe con lo que se pidió y repone la diferencia, a cualquier hora."
+        tips:
+          - title: "Borrar"
+            content: "kubectl delete pod NOMBRE borra un pod. El nombre completo aparece en kubectl get pods y en el mapa."
+          - title: "Observar"
+            content: "Ejecute kubectl get pods justo después y compare los nombres y la columna AGE."
+        errors:
+          - "Aún falta borrar uno de los pods de la tienda"
+          - "El Deployment todavía está reponiendo el pod: {output} de 2 listos"
+      - name: "Escale para la promoción"
+        description: "La promoción de fin de año empieza hoy. Aumente el Deployment loja a 4 réplicas."
+        success: "Usted cambió un número, y el clúster hizo el resto. Escalar es solo declarar la nueva cantidad."
+        tips:
+          - title: "Escalar"
+            content: "El verbo es scale, y el objetivo es el Deployment, nunca los pods."
+        errors:
+          - "El Deployment pide {output} réplicas, y el objetivo es 4"
+          - "Casi: {output} de 4 pods listos"
+      - name: "Publique la nueva versión"
+        description: "Actualice loja a la imagen nginx:1.28-alpine, sin dejar la tienda fuera de línea. Siga el cambio en el mapa."
+        success: "El Deployment creó un ReplicaSet nuevo y fue pasando los pods de uno al otro. El anterior quedó guardado con cero pods, y es el que permite volver atrás."
+        tips:
+          - title: "Cambiar la imagen"
+            content: "kubectl set image deploy/NOMBRE CONTENEDOR=IMAGEN cambia la imagen. El nombre del contenedor aparece en kubectl describe deploy loja."
+          - title: "Seguir el cambio"
+            content: "kubectl rollout status deploy/loja muestra el cambio mientras ocurre, un pod a la vez."
+        errors:
+          - "El Deployment todavía usa {output}"
+          - "El reemplazo de los pods todavía no terminó"
+      - name: "La versión que no arranca"
+        description: "El equipo pidió la imagen nginx:1.99-alpine y aseguró que existe. Publíquela, vea qué pasa con el rollout y, cuando quede claro que no va a arrancar, devuelva loja a la versión anterior."
+        success: "La imagen no existía, y la tienda ni se enteró: el rollout solo apaga un pod viejo cuando el nuevo queda listo. El undo volvió a activar el ReplicaSet anterior."
+        tips:
+          - title: "Qué se trabó"
+            content: "Vea los pods nuevos en kubectl get pods y el motivo en kubectl describe pod. Note que los pods viejos siguen atendiendo."
+          - title: "Historial"
+            content: "kubectl rollout history deploy/loja lista las revisiones guardadas."
+          - title: "Volver atrás"
+            content: "kubectl rollout undo deploy/loja vuelve a la revisión anterior."
+        errors:
+          - "Aún falta publicar la imagen nginx:1.99-alpine en el Deployment loja"
+          - "El Deployment usa {output}, y la versión que funcionaba es nginx:1.28-alpine"
+          - "El rollout todavía no terminó: revise los pods"
+      - name: "Prepare el próximo cambio"
+        description: "La promoción terminó: devuelva loja a 2 réplicas. De paso, ajuste la estrategia del Deployment para que, en los próximos cambios de versión, ningún pod viejo salga antes de que su reemplazo esté listo."
+        success: "Con maxUnavailable en cero, la capacidad nunca baja durante un rollout. El precio es necesitar espacio en el clúster para el pod extra."
+        tips:
+          - title: "Estrategia"
+            content: "En spec.strategy.rollingUpdate, maxUnavailable dice cuántos pods pueden faltar durante el cambio, y maxSurge dice cuántos pueden existir de más. Vea los valores actuales en kubectl describe deploy loja."
+        errors:
+          - "Se espera el Deployment loja con 2 réplicas listas"
+          - "La estrategia todavía permite pods no disponibles durante el cambio (maxUnavailable = {output})"
+    outputs:
+      "# de # prontos": "listos: # de #"
+      "# pods": "pods: #"
+      "pronto": "listo"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "La boutique qui ne tombe pas"
+    description: "Mettez en ligne la boutique de Giropops avec un Deployment, regardez le cluster remplacer les pods qui meurent, passez à l'échelle pour la promotion, changez de version et revenez en arrière quand la nouvelle version ne démarre pas."
+    groups:
+      deployments: deployments
+      replicasets: replicasets
+      pods: pods
+    tasks:
+      - name: "Mettez la boutique en ligne"
+        description: "Créez un Deployment nommé loja, avec l'image nginx:1.27-alpine et 2 réplicas."
+        success: "Remarquez les trois couches sur la carte : le Deployment a créé un ReplicaSet, et le ReplicaSet a créé les pods."
+        tips:
+          - title: "Deployment"
+            content: "Au lieu de créer des pods à la main, vous déclarez combien vous en voulez et avec quelle image. Le Deployment crée ces pods et les maintient."
+          - title: "Créer"
+            content: "kubectl create deployment NOM --image=IMAGE accepte l'option --replicas."
+        errors:
+          - "En attente du Deployment loja avec l'image nginx:1.27-alpine et 2 réplicas"
+          - "Les pods démarrent encore : {output} prêts sur 2"
+      - name: "Faites tomber un pod"
+        description: "Un pod isolé qui meurt ne revient pas. Supprimez l'un des pods de loja et regardez ce qui se passe cette fois. À la fin, loja doit de nouveau avoir 2 pods prêts."
+        success: "Un nouveau pod est apparu, avec un autre nom. Le ReplicaSet compare ce qui existe avec ce qui a été demandé et comble l'écart, à toute heure."
+        tips:
+          - title: "Supprimer"
+            content: "kubectl delete pod NOM supprime un pod. Le nom complet apparaît dans kubectl get pods et sur la carte."
+          - title: "Observer"
+            content: "Lancez kubectl get pods juste après et comparez les noms et la colonne AGE."
+        errors:
+          - "Il vous reste à supprimer l'un des pods de la boutique"
+          - "Le Deployment remplace encore le pod : {output} prêts sur 2"
+      - name: "Passez à l'échelle pour la promotion"
+        description: "La promotion de fin d'année commence aujourd'hui. Passez le Deployment loja à 4 réplicas."
+        success: "Vous avez changé un nombre, et le cluster a fait le reste. Passer à l'échelle, c'est simplement déclarer la nouvelle quantité."
+        tips:
+          - title: "Mettre à l'échelle"
+            content: "Le verbe est scale, et la cible est le Deployment, jamais les pods."
+        errors:
+          - "Le Deployment demande {output} réplicas, et l'objectif est 4"
+          - "Presque : {output} pods prêts sur 4"
+      - name: "Déployez la nouvelle version"
+        description: "Mettez loja à jour avec l'image nginx:1.28-alpine, sans mettre la boutique hors ligne. Suivez le changement sur la carte."
+        success: "Le Deployment a créé un nouveau ReplicaSet et a fait passer les pods de l'un à l'autre. L'ancien est conservé avec zéro pod, et c'est lui qui permet de revenir en arrière."
+        tips:
+          - title: "Changer l'image"
+            content: "kubectl set image deploy/NOM CONTENEUR=IMAGE change l'image. Le nom du conteneur apparaît dans kubectl describe deploy loja."
+          - title: "Suivre"
+            content: "kubectl rollout status deploy/loja montre le changement en direct, un pod à la fois."
+        errors:
+          - "Le Deployment utilise encore {output}"
+          - "Le remplacement des pods n'est pas encore terminé"
+      - name: "La version qui ne démarre pas"
+        description: "L'équipe a demandé l'image nginx:1.99-alpine et a assuré qu'elle existe. Déployez-la, regardez ce qui arrive au rollout et, quand il sera clair qu'elle ne démarrera pas, ramenez loja à la version précédente."
+        success: "L'image n'existait pas, et la boutique ne s'en est même pas aperçue : le rollout n'arrête un ancien pod que lorsque le nouveau est prêt. La commande undo a réactivé le ReplicaSet précédent."
+        tips:
+          - title: "Ce qui bloque"
+            content: "Regardez les nouveaux pods dans kubectl get pods et la raison dans kubectl describe pod. Notez que les anciens pods continuent de répondre."
+          - title: "Historique"
+            content: "kubectl rollout history deploy/loja liste les révisions conservées."
+          - title: "Revenir en arrière"
+            content: "kubectl rollout undo deploy/loja revient à la révision précédente."
+        errors:
+          - "Il vous reste à déployer l'image nginx:1.99-alpine sur le Deployment loja"
+          - "Le Deployment utilise {output}, et la version qui fonctionnait est nginx:1.28-alpine"
+          - "Le rollout n'est pas encore terminé : vérifiez les pods"
+      - name: "Préparez le prochain changement"
+        description: "La promotion est terminée : ramenez loja à 2 réplicas. Profitez-en pour ajuster la stratégie du Deployment afin que, lors des prochains changements de version, aucun ancien pod ne parte avant que son remplaçant soit prêt."
+        success: "Avec maxUnavailable à zéro, la capacité ne baisse jamais pendant un rollout. Le prix : il faut de la place dans le cluster pour le pod supplémentaire."
+        tips:
+          - title: "Stratégie"
+            content: "Dans spec.strategy.rollingUpdate, maxUnavailable indique combien de pods peuvent manquer pendant le changement, et maxSurge combien peuvent exister en plus. Consultez les valeurs actuelles dans kubectl describe deploy loja."
+        errors:
+          - "En attente du Deployment loja avec 2 réplicas prêts"
+          - "La stratégie autorise encore des pods indisponibles pendant le changement (maxUnavailable = {output})"
+    outputs:
+      "# de # prontos": "prêts : # sur #"
+      "# pods": "pods : #"
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "不会宕机的商店"
+    description: "用 Deployment 把 Giropops 的商店发布上线，看集群如何补上挂掉的 pod，为促销扩容，更新版本，并在新版本起不来时回滚。"
+    groups:
+      deployments: deployments
+      replicasets: replicasets
+      pods: pods
+    tasks:
+      - name: "把商店发布上线"
+        description: "创建一个名为 loja 的 Deployment，使用镜像 nginx:1.27-alpine，2 个副本。"
+        success: "注意地图上的三层：Deployment 创建了一个 ReplicaSet，ReplicaSet 又创建了 pod。"
+        tips:
+          - title: "Deployment"
+            content: "不用手动一个个创建 pod，你只需声明要几个、用哪个镜像。Deployment 会创建并维持这些 pod。"
+          - title: "创建"
+            content: "kubectl create deployment NAME --image=IMAGE 可以加上 --replicas 选项。"
+        errors:
+          - "等待 Deployment loja：镜像 nginx:1.27-alpine，2 个副本"
+          - "pod 还在启动：2 个中有 {output} 个就绪"
+      - name: "干掉一个 pod"
+        description: "单独创建的 pod 挂了就回不来。从 loja 的 pod 中删掉一个，看看这次会发生什么。最后，loja 必须重新有 2 个就绪的 pod。"
+        success: "出现了一个新的 pod，名称不一样。ReplicaSet 随时都在对比现有的和期望的数量，并把差额补上。"
+        tips:
+          - title: "删除"
+            content: "kubectl delete pod NAME 会删除一个 pod。完整的名称可以在 kubectl get pods 的输出和地图上看到。"
+          - title: "观察"
+            content: "删除后马上运行 kubectl get pods，对比名称和 AGE 列。"
+        errors:
+          - "还没有删除商店的任何一个 pod"
+          - "Deployment 还在补 pod：2 个中有 {output} 个就绪"
+      - name: "为促销扩容"
+        description: "年终促销今天开始。把 Deployment loja 扩容到 4 个副本。"
+        success: "你只改了一个数字，剩下的由集群完成。扩容就是声明新的数量。"
+        tips:
+          - title: "扩容"
+            content: "动词是 scale，操作对象是 Deployment，永远不是 pod。"
+        errors:
+          - "Deployment 要求 {output} 个副本，目标是 4 个"
+          - "快了：4 个 pod 中有 {output} 个就绪"
+      - name: "发布新版本"
+        description: "把 loja 更新到镜像 nginx:1.28-alpine，商店不能下线。在地图上观察更新过程。"
+        success: "Deployment 创建了一个新的 ReplicaSet，把 pod 逐个从旧的迁到新的。旧的 ReplicaSet 保留了下来，pod 数为零，回滚靠的就是它。"
+        tips:
+          - title: "更换镜像"
+            content: "kubectl set image deploy/NAME CONTAINER=IMAGE 用来更换镜像。容器名称可以在 kubectl describe deploy loja 里看到。"
+          - title: "跟踪进度"
+            content: "kubectl rollout status deploy/loja 会显示更新过程，一次一个 pod。"
+        errors:
+          - "Deployment 仍在使用 {output}"
+          - "pod 的替换还没有完成"
+      - name: "起不来的版本"
+        description: "团队要求使用镜像 nginx:1.99-alpine，还保证它存在。发布它，看看 rollout 会怎样；等确定它起不来之后，把 loja 回滚到上一个版本。"
+        success: "镜像并不存在，而商店毫无察觉：滚动更新只有在新 pod 就绪后才会停掉旧 pod。undo 重新启用了上一个 ReplicaSet。"
+        tips:
+          - title: "卡在哪里"
+            content: "用 kubectl get pods 查看新的 pod，用 kubectl describe pod 查看原因。注意旧的 pod 仍在提供服务。"
+          - title: "历史记录"
+            content: "kubectl rollout history deploy/loja 会列出保存下来的修订版本。"
+          - title: "回滚"
+            content: "kubectl rollout undo deploy/loja 会回到上一个修订版本。"
+        errors:
+          - "还没有在 Deployment loja 上发布镜像 nginx:1.99-alpine"
+          - "Deployment 使用的是 {output}，能正常工作的版本是 nginx:1.28-alpine"
+          - "滚动更新还没有完成：检查一下 pod"
+      - name: "为下一次更新做准备"
+        description: "促销结束了：把 loja 缩回 2 个副本。顺便调整 Deployment 的策略，让以后的版本更新中，旧 pod 都要等替代它的 pod 就绪后才退出。"
+        success: "maxUnavailable 设为零，滚动更新期间容量就不会下降。代价是集群里要有空间容纳多出来的那个 pod。"
+        tips:
+          - title: "策略"
+            content: "在 spec.strategy.rollingUpdate 中，maxUnavailable 表示更新期间最多可以缺少几个 pod，maxSurge 表示最多可以多出几个。当前的值可以在 kubectl describe deploy loja 里看到。"
+        errors:
+          - "等待 Deployment loja：2 个副本就绪"
+          - "当前策略在更新期间仍允许有 pod 不可用（maxUnavailable = {output}）"
+    outputs:
+      "# de # prontos": "#/# 就绪"
+      "# pods": "# 个 pod"
+      "pronto": "就绪"
+      "encerrando": "正在终止"

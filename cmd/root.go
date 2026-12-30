@@ -14,7 +14,7 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "girus",
-	Short: common.T("GIRUS - Plataforma de Laboratórios Interativos", "GIRUS - Plataforma de Laboratorios Interactivos"),
+	Short: common.T("GIRUS - Plataforma de Laboratórios Interativos", "GIRUS - Plataforma de laboratorios interactivos"),
 	Long: common.T(`GIRUS é uma plataforma open-source de laboratórios interativos que permite a criação,
 gerenciamento e execução de ambientes de aprendizado prático para tecnologias como Linux,
 Docker, Kubernetes, Terraform e outras ferramentas essenciais para profissionais de DevOps,
@@ -67,11 +67,26 @@ func runHome(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// localizeHelpFlags dá à flag --help de cada comando a descrição no idioma em uso. O
+// cobra a escreve em inglês ("help for girus"), e é esse texto que serve de chave no
+// catálogo: em português nada muda.
+func localizeHelpFlags(cmd *cobra.Command) {
+	if cmd.Flags().Lookup("help") == nil {
+		cmd.Flags().BoolP("help", "h", false, fmt.Sprintf(common.Tr("help for %s"), cmd.Name()))
+	}
+	for _, sub := range cmd.Commands() {
+		localizeHelpFlags(sub)
+	}
+}
+
 // Execute executa o comando raiz
 func Execute() error {
 	// Uma página de abertura que sobrou de outra execução não fica no disco
 	browser.Sweep(time.Minute)
-	return rootCmd.Execute()
+	localizeHelpFlags(rootCmd)
+	var err error
+	executed, err = rootCmd.ExecuteC()
+	return err
 }
 
 func init() {
@@ -110,10 +125,10 @@ func init() {
 {{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}
 
 %s`,
-		common.T("GIRUS - Plataforma de Laboratórios Interativos", "GIRUS - Plataforma de Laboratorios Interactivos"),
+		common.T("GIRUS - Plataforma de Laboratórios Interativos", "GIRUS - Plataforma de laboratorios interactivos"),
 		common.T("Usage:", "Uso:"),
-		common.T("Available Commands:", "Comandos Disponibles:"),
-		common.T("Flags:", "Flags:"),
+		common.T("Available Commands:", "Comandos disponibles:"),
+		common.T("Flags:", "Opciones:"),
 		common.T("Use \"girus [command] --help\" for more information about a command.", "Use \"girus [command] --help\" para obtener más información sobre un comando.")))
 
 	// Template personalizado para o help de comandos
@@ -135,9 +150,9 @@ func init() {
 {{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}
 `,
 		common.T("Usage:", "Uso:"),
-		common.T("Available Commands:", "Comandos Disponibles:"),
-		common.T("Flags:", "Flags:"),
-		common.T("Global Flags:", "Flags Globales:")))
+		common.T("Available Commands:", "Comandos disponibles:"),
+		common.T("Flags:", "Opciones:"),
+		common.T("Global Flags:", "Opciones globales:")))
 
 	// Adiciona os comandos
 	rootCmd.AddCommand(createCmd)
@@ -154,4 +169,8 @@ func init() {
 
 	// Configura flags globais
 	rootCmd.PersistentFlags().StringP("config", "c", "", common.T("arquivo de configuração (padrão: $HOME/.girus/config.yaml)", "archivo de configuración (predeterminado: $HOME/.girus/config.yaml)"))
+	// O valor é lido antes, na carga do pacote common: os textos de ajuda dos comandos
+	// já são montados no idioma pedido. A flag existe aqui para o cobra aceitá-la e
+	// mostrá-la na ajuda.
+	rootCmd.PersistentFlags().String("lang", "", common.Tr("idioma do Girus nesta execução: pt, es, en, fr ou zh"))
 }

@@ -55,7 +55,7 @@ func Run(ctx context.Context) []Check {
 	defer cancel()
 
 	create := common.T("Rode: girus create cluster", "Ejecute: girus create cluster")
-	reconnect := common.T("Rode: girus plantao, que refaz a conexão", "Ejecute: girus plantao, que rehace la conexión")
+	reconnect := common.T("Rode: girus plantao, que refaz a conexão", "Ejecute: girus plantao, que restablece la conexión")
 	simple := func(name string, test func() bool, fix string) func() Check {
 		return func() Check { return Check{Name: name, OK: test(), Fix: fix} }
 	}
@@ -82,7 +82,7 @@ func Run(ctx context.Context) []Check {
 			resp.Body.Close()
 			return resp.StatusCode < 500
 		}, reconnect),
-		simple(common.T("Lab de plantão", "Lab de guardia"), func() bool { return live.Supported(ctx) },
+		simple(common.T("Lab de plantão", "Laboratorio de guardia"), func() bool { return live.Supported(ctx) },
 			common.T("Este cluster é anterior à 1.0. Recrie com: girus delete cluster e girus create cluster",
 				"Este clúster es anterior a la 1.0. Recréelo con: girus delete cluster y girus create cluster")),
 	}

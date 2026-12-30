@@ -23,11 +23,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/gorilla/websocket"
 )
 
 // Nenhum teste deste pacote chama o kubectl: o token vem de onde o teste disser
 func TestMain(m *testing.M) {
+	// Os textos e os caminhos conferidos aqui são os do português, qualquer que seja
+	// o idioma de quem roda os testes
+	common.SetLanguage("pt")
 	clusterToken = func() string { return "" }
 	forgetClusterToken = func() {}
 	os.Exit(m.Run())

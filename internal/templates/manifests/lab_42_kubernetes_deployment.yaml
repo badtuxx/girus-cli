@@ -9,7 +9,7 @@ data:
   lab.yaml: |
     name: kubernetes-deployment
     title: "Desafio: a loja inteira, do zero"
-    description: "A Giropops vai abrir uma loja nova e o namespace está vazio. Aqui não tem passo a passo: você recebe os requisitos e entrega a loja no ar, com Deployment, Service, configuração, cache e uma troca de versão sem queda."
+    description: "A Giropops vai abrir uma loja nova e o namespace está vazio. Aqui não tem passo a passo: você recebe os requisitos e entrega a loja no ar, com Deployment, Service, configuração, cache e tudo pronto para trocar de versão sem queda."
     category: kubernetes
     level: intermediario
     duration: 35m
@@ -152,3 +152,247 @@ data:
           - command: "kubectl -n lab-desafio get deploy web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas}' 2>/dev/null"
             expectedOutput: "5 5 5"
             errorMessage: "Esperando 5 réplicas prontas e atualizadas no Deployment web"
+  i18n.en: |
+    title: "Challenge: the whole store, from scratch"
+    description: "Giropops is opening a new store and the namespace is empty. There is no step-by-step guide here: you get the requirements and deliver the store up and running, with Deployment, Service, configuration, cache and everything ready for a version change with no downtime."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "The store, up and running"
+        description: "Create the web Deployment with 3 replicas of the nginx:1.28-alpine image. Each container reserves 10m of CPU and 16Mi of memory and can use at most 64Mi of memory."
+        success: "Three replicas, with reservation and ceiling set from day one."
+        tips: []
+        errors:
+          - "Waiting for the web Deployment with 3 replicas of the nginx:1.28-alpine image"
+          - "The resources differ from what was asked: requests of 10m and 16Mi, memory limit of 64Mi"
+          - "The pods of the web Deployment are not all ready yet"
+      - name: "An address for the store"
+        description: "Create the web Service, on port 80, sending traffic to the 3 store pods."
+        success: "A fixed name and a fixed IP in front of pods that come and go."
+        tips: []
+        errors:
+          - "Waiting for the web Service on port 80"
+          - "The web Service has {output} endpoints, and the store has 3 pods"
+      - name: "The Giropops page"
+        description: "The home page cannot live inside the image. Create the web-pagina ConfigMap with an index.html file that has the word Giropops, and make every pod of the web Deployment serve that page."
+        success: "To change the page, you now only need to change the ConfigMap. The image stays the same in every environment."
+        tips:
+          - title: "Where nginx reads from"
+            content: "nginx serves the files in the /usr/share/nginx/html directory."
+        errors:
+          - "Waiting for the web-pagina ConfigMap with an index.html that has the word Giropops"
+          - "The web Deployment does not mount the web-pagina ConfigMap yet"
+          - "The pods of the web Deployment are still being replaced"
+          - "nginx does not serve the page from the ConfigMap yet"
+      - name: "The store cache"
+        description: "Start the cache Deployment, with the redis:7-alpine image, and the cache Service on port 6379. The store finds the address through the REDIS_HOST variable: create the web-config ConfigMap with REDIS_HOST=cache and pass it to the web Deployment as an environment variable."
+        success: "The store finds the cache by the name of the Service, and the name comes from a ConfigMap. Switching to another Redis becomes a configuration change."
+        tips:
+          - title: "Testing"
+            content: "From inside one of the store pods, nc -z -w 2 ADDRESS PORT tells you whether the connection opens."
+        errors:
+          - "Waiting for the cache Deployment with the redis:7-alpine image"
+          - "Waiting for the web-config ConfigMap with REDIS_HOST=cache"
+          - "The web Deployment does not get variables from the web-config ConfigMap yet"
+          - "A store pod still cannot connect to REDIS_HOST on port 6379"
+      - name: "Ready for the sale"
+        description: "The sale starts tomorrow. Set the web Deployment to 5 replicas, with an HTTP readinessProbe on port 80, and make sure that during a version change no pod is removed before its replacement is ready."
+        success: "The store is complete: replicas, address, configuration, cache and version changes with no loss of capacity. With no step-by-step guide, you built what the other labs taught piece by piece."
+        tips: []
+        errors:
+          - "The web Deployment does not have an HTTP readinessProbe on port 80 yet"
+          - "The strategy still allows unavailable pods during the change (maxUnavailable = {output})"
+          - "Waiting for 5 ready and updated replicas in the web Deployment"
+    outputs:
+      "# de # prontos": "# of # ready"
+      "porta #": "port #"
+      "# endpoints": "endpoints: #"
+      "nenhum node comporta": "fits on no node"
+      "rodando, ainda não pronto": "running, not ready yet"
+      "pronto": "ready"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "Desafío: la tienda completa, desde cero"
+    description: "Giropops va a abrir una tienda nueva y el namespace está vacío. Aquí no hay paso a paso: usted recibe los requisitos y entrega la tienda en línea, con Deployment, Service, configuración, caché y todo listo para un cambio de versión sin caídas."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "La tienda en línea"
+        description: "Cree el Deployment web con 3 réplicas de la imagen nginx:1.28-alpine. Cada contenedor reserva 10m de CPU y 16Mi de memoria y puede usar como máximo 64Mi de memoria."
+        success: "Tres réplicas, con reserva y techo definidos desde el primer día."
+        tips: []
+        errors:
+          - "Se espera el Deployment web con 3 réplicas de la imagen nginx:1.28-alpine"
+          - "Los recursos son distintos de lo pedido: requests de 10m y 16Mi, límite de 64Mi de memoria"
+          - "Los pods del Deployment web todavía no están todos listos"
+      - name: "Una dirección para la tienda"
+        description: "Cree el Service web, en el puerto 80, que entregue el tráfico a los 3 pods de la tienda."
+        success: "Un nombre y una IP fijos delante de pods que van y vienen."
+        tips: []
+        errors:
+          - "Se espera el Service web en el puerto 80"
+          - "El Service web tiene {output} endpoints, y la tienda tiene 3 pods"
+      - name: "La página de Giropops"
+        description: "La página de inicio no puede quedar dentro de la imagen. Cree el ConfigMap web-pagina con un archivo index.html que tenga la palabra Giropops y haga que todos los pods del Deployment web sirvan esa página."
+        success: "Para cambiar la página, ahora basta con cambiar el ConfigMap. La imagen sigue siendo la misma en todos los entornos."
+        tips:
+          - title: "Dónde lee nginx"
+            content: "nginx sirve los archivos del directorio /usr/share/nginx/html."
+        errors:
+          - "Se espera el ConfigMap web-pagina con un index.html que tenga la palabra Giropops"
+          - "El Deployment web todavía no monta el ConfigMap web-pagina"
+          - "Los pods del Deployment web todavía se están reemplazando"
+          - "nginx todavía no sirve la página del ConfigMap"
+      - name: "El caché de la tienda"
+        description: "Inicie el Deployment cache, con la imagen redis:7-alpine, y el Service cache en el puerto 6379. La tienda descubre la dirección por la variable REDIS_HOST: cree el ConfigMap web-config con REDIS_HOST=cache y entréguelo al Deployment web como variable de entorno."
+        success: "La tienda encuentra el caché por el nombre del Service, y el nombre viene de un ConfigMap. Cambiar de Redis pasa a ser un cambio de configuración."
+        tips:
+          - title: "Probar"
+            content: "Desde dentro de un pod de la tienda, nc -z -w 2 DIRECCIÓN PUERTO indica si la conexión se abre."
+        errors:
+          - "Se espera el Deployment cache con la imagen redis:7-alpine"
+          - "Se espera el ConfigMap web-config con REDIS_HOST=cache"
+          - "El Deployment web todavía no recibe variables del ConfigMap web-config"
+          - "Un pod de la tienda todavía no logra conectarse a REDIS_HOST en el puerto 6379"
+      - name: "Lista para la promoción"
+        description: "La promoción empieza mañana. Deje el Deployment web con 5 réplicas, con una readinessProbe HTTP en el puerto 80, y asegúrese de que durante un cambio de versión ningún pod salga antes de que su reemplazo esté listo."
+        success: "Tienda completa: réplicas, dirección, configuración, caché y cambio de versión sin perder capacidad. Usted armó sin guion lo que los otros laboratorios enseñaron por partes."
+        tips: []
+        errors:
+          - "El Deployment web todavía no tiene una readinessProbe HTTP en el puerto 80"
+          - "La estrategia todavía permite pods no disponibles durante el cambio (maxUnavailable = {output})"
+          - "Se esperan 5 réplicas listas y actualizadas en el Deployment web"
+    outputs:
+      "# de # prontos": "listos: # de #"
+      "porta #": "puerto #"
+      "# endpoints": "endpoints: #"
+      "nenhum node comporta": "no cabe en ningún nodo"
+      "rodando, ainda não pronto": "en ejecución, todavía no listo"
+      "pronto": "listo"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "Défi : toute la boutique, en partant de zéro"
+    description: "Giropops ouvre une nouvelle boutique et le namespace est vide. Ici, pas de pas-à-pas : vous recevez les exigences et vous livrez la boutique en ligne, avec Deployment, Service, configuration, cache et tout ce qu'il faut pour un changement de version sans interruption."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "La boutique en ligne"
+        description: "Créez le Deployment web avec 3 réplicas de l'image nginx:1.28-alpine. Chaque conteneur réserve 10m de CPU et 16Mi de mémoire, et peut utiliser au maximum 64Mi de mémoire."
+        success: "Trois réplicas, avec réservation et plafond définis dès le premier jour."
+        tips: []
+        errors:
+          - "En attente du Deployment web avec 3 réplicas de l'image nginx:1.28-alpine"
+          - "Les ressources diffèrent de ce qui est demandé : requests de 10m et 16Mi, limite de mémoire de 64Mi"
+          - "Les pods du Deployment web ne sont pas encore tous prêts"
+      - name: "Une adresse pour la boutique"
+        description: "Créez le Service web, sur le port 80, qui envoie le trafic vers les 3 pods de la boutique."
+        success: "Un nom et une IP fixes devant des pods qui vont et viennent."
+        tips: []
+        errors:
+          - "En attente du Service web sur le port 80"
+          - "Le Service web a {output} endpoints, et la boutique a 3 pods"
+      - name: "La page de Giropops"
+        description: "La page d'accueil ne peut pas rester dans l'image. Créez le ConfigMap web-pagina avec un fichier index.html qui contient le mot Giropops, et faites en sorte que tous les pods du Deployment web servent cette page."
+        success: "Pour changer la page, il suffit maintenant de modifier le ConfigMap. L'image reste la même dans tous les environnements."
+        tips:
+          - title: "Où nginx lit ses fichiers"
+            content: "nginx sert les fichiers du répertoire /usr/share/nginx/html."
+        errors:
+          - "En attente du ConfigMap web-pagina avec un index.html qui contient le mot Giropops"
+          - "Le Deployment web ne monte pas encore le ConfigMap web-pagina"
+          - "Le remplacement des pods du Deployment web n'est pas encore terminé"
+          - "nginx ne sert pas encore la page du ConfigMap"
+      - name: "Le cache de la boutique"
+        description: "Démarrez le Deployment cache, avec l'image redis:7-alpine, et le Service cache sur le port 6379. La boutique trouve l'adresse grâce à la variable REDIS_HOST : créez le ConfigMap web-config avec REDIS_HOST=cache et transmettez-le au Deployment web sous forme de variable d'environnement."
+        success: "La boutique trouve le cache par le nom du Service, et ce nom vient d'un ConfigMap. Changer de Redis devient un simple changement de configuration."
+        tips:
+          - title: "Tester"
+            content: "Depuis un pod de la boutique, nc -z -w 2 ADRESSE PORT indique si la connexion s'ouvre."
+        errors:
+          - "En attente du Deployment cache avec l'image redis:7-alpine"
+          - "En attente du ConfigMap web-config avec REDIS_HOST=cache"
+          - "Le Deployment web ne reçoit pas encore de variables du ConfigMap web-config"
+          - "Un pod de la boutique n'arrive pas encore à se connecter à REDIS_HOST sur le port 6379"
+      - name: "Prête pour la promotion"
+        description: "La promotion commence demain. Passez le Deployment web à 5 réplicas, avec une readinessProbe HTTP sur le port 80, et assurez-vous que, pendant un changement de version, aucun pod ne s'arrête avant que son remplaçant soit prêt."
+        success: "Boutique complète : réplicas, adresse, configuration, cache et changement de version sans perte de capacité. Vous avez monté sans guide ce que les autres labs ont enseigné par morceaux."
+        tips: []
+        errors:
+          - "Le Deployment web n'a pas encore de readinessProbe HTTP sur le port 80"
+          - "La stratégie autorise encore des pods indisponibles pendant le changement (maxUnavailable = {output})"
+          - "En attente de 5 réplicas prêts et à jour dans le Deployment web"
+    outputs:
+      "# de # prontos": "prêts : # sur #"
+      "porta #": "port #"
+      "# endpoints": "endpoints : #"
+      "nenhum node comporta": "ne tient sur aucun nœud"
+      "rodando, ainda não pronto": "en cours d'exécution, pas encore prêt"
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "挑战：从零搭起整个商店"
+    description: "Giropops 要开一家新商店，而 namespace 还是空的。这里没有分步指引：你拿到需求，交付一个在线的商店，包括 Deployment、Service、配置、缓存，并为不中断的版本更新做好准备。"
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "商店上线"
+        description: "创建 Deployment web，3 个副本，镜像为 nginx:1.28-alpine。每个容器预留 10m CPU 和 16Mi 内存，最多可使用 64Mi 内存。"
+        success: "三个副本，从第一天起就定好了预留和上限。"
+        tips: []
+        errors:
+          - "等待 Deployment web：3 个副本，镜像为 nginx:1.28-alpine"
+          - "资源与要求不符：request 为 10m 和 16Mi，内存限制为 64Mi"
+          - "Deployment web 的 pod 还没有全部就绪"
+      - name: "给商店一个地址"
+        description: "创建 Service web，端口 80，把流量转发给商店的 3 个 pod。"
+        success: "pod 来来去去，前面始终有一个固定的名字和固定的 IP。"
+        tips: []
+        errors:
+          - "等待 Service web：端口 80"
+          - "Service web 有 {output} 个 endpoints，而商店有 3 个 pod"
+      - name: "Giropops 的页面"
+        description: "首页不能放在镜像里。创建 ConfigMap web-pagina，其中有一个包含 Giropops 这个词的 index.html 文件，并让 Deployment web 的所有 pod 都提供这个页面。"
+        success: "现在要改页面，只需改 ConfigMap。镜像在所有环境里都保持不变。"
+        tips:
+          - title: "nginx 从哪里读文件"
+            content: "nginx 提供的是 /usr/share/nginx/html 目录下的文件。"
+        errors:
+          - "等待 ConfigMap web-pagina：其中的 index.html 要包含 Giropops 这个词"
+          - "Deployment web 还没有挂载 ConfigMap web-pagina"
+          - "Deployment web 的 pod 还在替换中"
+          - "nginx 还没有提供 ConfigMap 里的页面"
+      - name: "商店的缓存"
+        description: "启动 Deployment cache，镜像为 redis:7-alpine，再创建端口为 6379 的 Service cache。商店通过变量 REDIS_HOST 得知地址：创建 ConfigMap web-config，内容为 REDIS_HOST=cache，并以环境变量的形式交给 Deployment web。"
+        success: "商店通过 Service 的名字找到缓存，而这个名字来自 ConfigMap。换一个 Redis，就只是一次配置变更。"
+        tips:
+          - title: "测试"
+            content: "在商店的某个 pod 里，nc -z -w 2 ADDRESS PORT 可以告诉你连接能否建立。"
+        errors:
+          - "等待 Deployment cache：镜像为 redis:7-alpine"
+          - "等待 ConfigMap web-config：内容为 REDIS_HOST=cache"
+          - "Deployment web 还没有从 ConfigMap web-config 获取变量"
+          - "商店的 pod 还连不上 REDIS_HOST 的 6379 端口"
+      - name: "为促销做好准备"
+        description: "促销明天开始。把 Deployment web 调到 5 个副本，配置端口 80 上的 HTTP readinessProbe，并确保在版本更新期间，新 pod 就绪之前不会有旧 pod 退出。"
+        success: "商店齐全了：副本、地址、配置、缓存，以及不损失容量的版本更新。其他实验分开教的内容，你在没有指引的情况下自己搭了出来。"
+        tips: []
+        errors:
+          - "Deployment web 还没有端口 80 上的 HTTP readinessProbe"
+          - "当前策略在更新期间仍允许有 pod 不可用（maxUnavailable = {output}）"
+          - "等待 Deployment web：5 个副本全部就绪且已更新"
+    outputs:
+      "# de # prontos": "#/# 就绪"
+      "porta #": "端口 #"
+      "# endpoints": "# 个 endpoints"
+      "nenhum node comporta": "任何节点都放不下"
+      "rodando, ainda não pronto": "运行中但尚未就绪"
+      "pronto": "就绪"
+      "encerrando": "正在终止"

@@ -28,8 +28,8 @@ var deleteCmd = &cobra.Command{
 
 var deleteClusterCmd = &cobra.Command{
 	Use:   "cluster",
-	Short: common.T("Exclui o cluster Girus", "Elimina el cluster Girus"),
-	Long:  common.T("Exclui o cluster Girus do sistema, incluindo todos os recursos do Girus.", "Elimina el cluster Girus del sistema, incluyendo todos los recursos de Girus."),
+	Short: common.T("Exclui o cluster Girus", "Elimina el clúster Girus"),
+	Long:  common.T("Exclui o cluster Girus do sistema, incluindo todos os recursos do Girus.", "Elimina el clúster Girus del sistema, incluyendo todos los recursos de Girus."),
 	Run: func(cmd *cobra.Command, args []string) {
 		// Criar formatadores de cores
 		red := color.New(color.FgRed).SprintFunc()
@@ -44,7 +44,7 @@ var deleteClusterCmd = &cobra.Command{
 		checkCmd := exec.Command("kind", "get", "clusters")
 		output, err := checkCmd.Output()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter lista de clusters", "Error al obtener la lista de clusters"), err)
+			fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao obter lista de clusters", "Error al obtener la lista de clústeres"), err)
 			os.Exit(1)
 		}
 
@@ -58,28 +58,28 @@ var deleteClusterCmd = &cobra.Command{
 		}
 
 		if !clusterExists {
-			fmt.Fprintf(os.Stderr, "%s %s %s %s\n", red("ERRO:"), common.T("Cluster", "Cluster"), magenta("girus"), common.T("não encontrado", "no encontrado"))
+			fmt.Fprintf(os.Stderr, common.T("%s Cluster %s não encontrado\n", "%s Clúster %s no encontrado\n"), red(common.T("ERRO:", "ERROR:")), magenta("girus"))
 			os.Exit(1)
 		}
 
 		// Confirmar a exclusão se -f/--force não estiver definido
 		if !forceDelete {
 			fmt.Printf(common.T("%s Você está prestes a excluir o cluster %s. Esta ação é irreversível.\n",
-				"%s Está a punto de eliminar el cluster %s. Esta acción es irreversible.\n"),
-				yellow("AVISO:"), magenta(clusterName))
+				"%s Está a punto de eliminar el clúster %s. Esta acción es irreversible.\n"),
+				yellow(common.T("AVISO:", "AVISO:")), magenta(clusterName))
 			fmt.Print(common.T("Deseja continuar? [s/N]: ", "¿Desea continuar? [s/N]: "))
 
 			reader := bufio.NewReader(os.Stdin)
 			confirmStr, _ := reader.ReadString('\n')
 			confirm := strings.TrimSpace(strings.ToLower(confirmStr))
 
-			if confirm != "s" && confirm != "sim" && confirm != "y" && confirm != "yes" {
+			if !common.Yes(confirm) {
 				fmt.Println(common.T("Operação cancelada pelo usuário.", "Operación cancelada por el usuario."))
 				return
 			}
 		}
 
-		fmt.Println(headerColor(common.T("Excluindo o cluster Girus...", "Eliminando el cluster Girus...")))
+		fmt.Println(headerColor(common.T("Excluindo o cluster Girus...", "Eliminando el clúster Girus...")))
 
 		if verboseDelete {
 			// Excluir o cluster mostrando o output normal
@@ -88,14 +88,14 @@ var deleteClusterCmd = &cobra.Command{
 			deleteCmd.Stderr = os.Stderr
 
 			if err := deleteCmd.Run(); err != nil {
-				fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao excluir o cluster Girus", "Error al eliminar el cluster Girus"), err)
+				fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao excluir o cluster Girus", "Error al eliminar el clúster Girus"), err)
 				os.Exit(1)
 			}
 		} else {
 			// Usando barra de progresso (padrão)
 			barConfig := helpers.ProgressBarConfig{
 				Total:            100,
-				Description:      common.T("Excluindo cluster...", "Eliminando cluster..."),
+				Description:      common.T("Excluindo cluster...", "Eliminando el clúster..."),
 				Width:            80,
 				Throttle:         65,
 				SpinnerType:      14,
@@ -113,7 +113,7 @@ var deleteClusterCmd = &cobra.Command{
 			// Iniciar o comando
 			err := deleteCmd.Start()
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao iniciar o comando", "Error al iniciar el comando"), err)
+				fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao iniciar o comando", "Error al iniciar el comando"), err)
 				os.Exit(1)
 			}
 
@@ -137,12 +137,12 @@ var deleteClusterCmd = &cobra.Command{
 			bar.Finish()
 
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s %s: %v\n%s\n", red("ERRO:"), common.T("Erro ao excluir o cluster Girus", "Error al eliminar el cluster Girus"), err, stderr.String())
+				fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n%s\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao excluir o cluster Girus", "Error al eliminar el clúster Girus"), err, stderr.String())
 				os.Exit(1)
 			}
 		}
 
-		fmt.Println("\n" + green(common.T("SUCESSO:", "ÉXITO:")) + " " + common.T("Cluster", "Cluster") + " " + magenta("Girus") + " " + common.T("excluído com sucesso!", "eliminado con éxito!"))
+		fmt.Printf(common.T("\n%s Cluster %s excluído com sucesso!\n", "\n%s ¡Clúster %s eliminado con éxito!\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Girus"))
 	},
 }
 

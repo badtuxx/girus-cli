@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/k8s"
 	"github.com/badtuxx/girus-cli/internal/live"
 	"os/exec"
@@ -44,7 +45,7 @@ type ResourceUsage struct {
 
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: common.T("Exibe o status atual do GIRUS", "Muestra el estado actual del GIRUS"),
+	Short: common.T("Exibe o status atual do GIRUS", "Muestra el estado actual de GIRUS"),
 	Long: common.T(`Exibe informações detalhadas sobre o estado atual do GIRUS, incluindo:
 - Status do cluster
 - Pods em execução (backend e frontend)
@@ -52,7 +53,7 @@ var statusCmd = &cobra.Command{
 - Laboratórios instalados
 - Uso de recursos
 - Versão do CLI`, `Muestra información detallada sobre el estado actual de GIRUS, incluyendo:
-- Estado del cluster
+- Estado del clúster
 - Pods en ejecución (backend y frontend)
 - Servicios expuestos y puertos
 - Laboratorios instalados
@@ -71,79 +72,76 @@ var statusCmd = &cobra.Command{
 
 		// Exibir cabeçalho
 		fmt.Println(strings.Repeat("─", 80))
-		fmt.Println(headerColor(common.T("GIRUS STATUS", "GIRUS ESTADO")))
+		fmt.Println(headerColor(common.T("GIRUS STATUS", "GIRUS STATUS")))
 		fmt.Println(strings.Repeat("─", 80))
 
 		// Verificar versão da CLI
-		fmt.Printf(common.T("%s: %s\n", "%s: %s\n"), bold(common.T("Versão da CLI", "Versión de la CLI")), magenta(common.Version))
+		fmt.Printf(common.Tr("%s: %s\n"), bold(common.T("Versão da CLI", "Versión de la CLI")), magenta(common.Version))
 
 		// Verificar se o cluster existe
-		fmt.Println("\n" + headerColor(common.T("Verificando Cluster...", "Verificando Cluster...")))
+		fmt.Println("\n" + headerColor(common.T("Verificando Cluster...", "Verificando el clúster...")))
 		clusterExists, clusterName := checkClusterExists()
 
 		if !clusterExists {
-			fmt.Println(red(common.T("Nenhum cluster Girus encontrado.", "Ningún cluster Girus encontrado.")))
-			fmt.Println(common.T("  Use 'girus create cluster' para criar um novo cluster.", "  Use 'girus create cluster' para crear un nuevo cluster."))
+			fmt.Println(red(common.T("Nenhum cluster Girus encontrado.", "No se encontró ningún clúster Girus.")))
+			fmt.Println(common.T("  Use 'girus create cluster' para criar um novo cluster.", "  Use 'girus create cluster' para crear un nuevo clúster."))
 			return
 		}
 
-		fmt.Printf("%s Cluster Girus '%s' está ativo\n", green("ATIVO"), magenta(clusterName))
+		fmt.Printf(common.Tr("%s Cluster Girus '%s' está ativo\n"), green(common.T("ATIVO", "ACTIVO")), magenta(clusterName))
 
 		// Verificar namespace girus
-		fmt.Println("\n" + headerColor(common.T("Verificando Namespace...", "Verificando Namespace...")))
+		fmt.Println("\n" + headerColor(common.T("Verificando Namespace...", "Verificando el namespace...")))
 		namespaceExists := checkNamespaceExists()
 
 		if !namespaceExists {
-			fmt.Println(red(common.T("Namespace 'girus' não encontrado no cluster.", "El namespace 'girus' no se encontró en el cluster.")))
-			fmt.Println(common.T("  O cluster pode não ter sido criado corretamente.", "  El cluster puede no haberse creado correctamente."))
+			fmt.Println(red(common.T("Namespace 'girus' não encontrado no cluster.", "El namespace 'girus' no se encontró en el clúster.")))
+			fmt.Println(common.T("  O cluster pode não ter sido criado corretamente.", "  Es posible que el clúster no se haya creado correctamente."))
 			return
 		}
 
-		fmt.Printf(common.T("%s Namespace '%s' está presente\n", "%s Namespace '%s' está presente\n"), green(common.T("ATIVO", "ACTIVO")), magenta("girus"))
+		fmt.Printf(common.T("%s Namespace '%s' está presente\n", "%s El namespace '%s' está presente\n"), green(common.T("ATIVO", "ACTIVO")), magenta("girus"))
 
 		// Obter informações sobre os pods
-		fmt.Println("\n" + headerColor(common.T("Componentes da Aplicação:", "Componentes de la Aplicación:")))
+		fmt.Println("\n" + headerColor(common.T("Componentes da Aplicação:", "Componentes de la aplicación:")))
 		backendStatus, frontendStatus := checkComponentStatus()
 
-		fmt.Printf("   %s: %s\n", bold("Backend"), backendStatus)
-		fmt.Printf("   %s: %s\n", bold("Frontend"), frontendStatus)
+		fmt.Printf(common.Tr("   %s: %s\n"), bold("Backend"), backendStatus)
+		fmt.Printf(common.Tr("   %s: %s\n"), bold("Frontend"), frontendStatus)
 
 		// Obter informações sobre os pods detalhadas
 		pods := getPodDetails()
 		if len(pods) > 0 {
-			fmt.Println("\n" + headerColor("Detalhes dos Pods:"))
-			fmt.Printf("   %-35s %-10s %-10s %-10s %-10s\n",
-				cyan("NOME"),
-				cyan("PRONTO"),
-				cyan("STATUS"),
-				cyan("RESTARTS"),
-				cyan("IDADE"))
+			fmt.Println("\n" + headerColor(common.Tr("Detalhes dos Pods:")))
+			// Largura de exibição: os cabeçalhos traduzidos e as cores não desalinham
+			rows := [][]string{{cyan(common.Tr("NOME")), cyan(common.Tr("PRONTO")), cyan(common.Tr("STATUS")), cyan(common.Tr("RESTARTS")), cyan(common.Tr("IDADE"))}}
 			for _, pod := range pods {
-				fmt.Printf("   %-35s %-10s %-10s %-10s %-10s\n",
-					magenta(pod.Name), pod.Ready, pod.Status, pod.Restarts, pod.Age)
+				rows = append(rows, []string{magenta(pod.Name), pod.Ready, pod.Status, pod.Restarts, pod.Age})
+			}
+			widths := helpers.Fit([]int{35, 10, 10, 10, 10}, rows)
+			for _, row := range rows {
+				fmt.Println("   " + helpers.Columns(widths, row...))
 			}
 		}
 
 		// Obter informações sobre os serviços expostos
 		services := getServiceDetails()
 		if len(services) > 0 {
-			fmt.Println("\n" + headerColor("Serviços Expostos:"))
-			fmt.Printf("   %-20s %-10s %-15s %-20s %-10s\n",
-				cyan("NOME"),
-				cyan("TIPO"),
-				cyan("CLUSTER-IP"),
-				cyan("PORTAS"),
-				cyan("IDADE"))
+			fmt.Println("\n" + headerColor(common.Tr("Serviços Expostos:")))
+			rows := [][]string{{cyan(common.Tr("NOME")), cyan(common.Tr("TIPO")), cyan("CLUSTER-IP"), cyan(common.Tr("PORTAS")), cyan(common.Tr("IDADE"))}}
 			for _, svc := range services {
-				fmt.Printf("   %-20s %-10s %-15s %-20s %-10s\n",
-					magenta(svc.Name), svc.Type, svc.ClusterIP, magenta(svc.Ports), svc.Age)
+				rows = append(rows, []string{magenta(svc.Name), svc.Type, svc.ClusterIP, magenta(svc.Ports), svc.Age})
+			}
+			widths := helpers.Fit([]int{20, 10, 15, 20, 10}, rows)
+			for _, row := range rows {
+				fmt.Println("   " + helpers.Columns(widths, row...))
 			}
 		}
 
 		// Verificar port-forwards ativos
 		portForwards := getActivePortForwards()
 		if len(portForwards) > 0 {
-			fmt.Println("\n" + headerColor("Port-Forwards Ativos:"))
+			fmt.Println("\n" + headerColor(common.Tr("Port-Forwards Ativos:")))
 			for _, pf := range portForwards {
 				parts := strings.Fields(pf)
 				if len(parts) >= 2 {
@@ -157,7 +155,7 @@ var statusCmd = &cobra.Command{
 		// Listar laboratórios instalados
 		labs := getInstalledLabs()
 		if len(labs) > 0 {
-			fmt.Println("\n" + headerColor("Laboratórios Instalados:"))
+			fmt.Println("\n" + headerColor(common.Tr("Laboratórios Instalados:")))
 			for i, lab := range labs {
 				parts := strings.SplitN(lab, " - ", 2)
 				if len(parts) == 2 {
@@ -167,18 +165,18 @@ var statusCmd = &cobra.Command{
 				}
 			}
 		} else {
-			fmt.Println("\n" + headerColor("Laboratórios Instalados:") + " Nenhum")
-			fmt.Println("   Use " + cyan("'girus lab install <nome-do-lab>'") + " para instalar um laboratório")
+			fmt.Println("\n" + headerColor(common.Tr("Laboratórios Instalados:")) + common.Tr(" Nenhum"))
+			fmt.Println(common.Tr("   Use ") + cyan(common.Tr("'girus lab install <nome-do-lab>'")) + common.Tr(" para instalar um laboratório"))
 		}
 
 		// Obter uso de recursos
 		nodeResources := getNodeResources()
-		fmt.Println("\n" + headerColor("Recursos do Cluster:"))
-		fmt.Printf("   %s: %s\n", bold("CPU"), magenta(nodeResources.CPU))
-		fmt.Printf("   %s: %s\n", bold("Memória"), magenta(nodeResources.Memory))
+		fmt.Println("\n" + headerColor(common.Tr("Recursos do Cluster:")))
+		fmt.Printf(common.Tr("   %s: %s\n"), bold("CPU"), magenta(nodeResources.CPU))
+		fmt.Printf(common.Tr("   %s: %s\n"), bold(common.Tr("Memória")), magenta(nodeResources.Memory))
 
 		// URL de acesso
-		fmt.Println("\n" + headerColor("Acesso à Aplicação:"))
+		fmt.Println("\n" + headerColor(common.Tr("Acesso à Aplicação:")))
 		url := getAccessURL()
 		if url == browser.Frontend {
 			// Abrir o endereço na mão cai na tela que pede para voltar ao terminal
@@ -188,11 +186,11 @@ var statusCmd = &cobra.Command{
 		}
 
 		// Dicas e informações adicionais
-		fmt.Println("\n" + headerColor("Dicas Rápidas:"))
-		fmt.Println("   • Para listar laboratórios disponíveis: " + magenta("girus lab list"))
-		fmt.Println("   • Para instalar um laboratório: " + magenta("girus lab install <nome>"))
-		fmt.Println("   • Para excluir o cluster: " + magenta("girus delete cluster"))
-		fmt.Println("   • Para atualizar a CLI: " + magenta("girus update"))
+		fmt.Println("\n" + headerColor(common.Tr("Dicas Rápidas:")))
+		fmt.Println(common.Tr("   • Para listar laboratórios disponíveis: ") + magenta("girus lab list"))
+		fmt.Println(common.Tr("   • Para instalar um laboratório: ") + magenta(common.Tr("girus lab install <nome>")))
+		fmt.Println(common.Tr("   • Para excluir o cluster: ") + magenta("girus delete cluster"))
+		fmt.Println(common.Tr("   • Para atualizar a CLI: ") + magenta("girus update"))
 
 		fmt.Println(strings.Repeat("─", 80))
 	},
@@ -245,15 +243,15 @@ func checkComponentStatus() (string, string) {
 			readyCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
 			readyOutput, err := readyCmd.Output()
 			if err == nil && string(readyOutput) == "true" {
-				backendStatus = green("Pronto")
+				backendStatus = green(common.Tr("Pronto"))
 			} else {
-				backendStatus = yellow("Inicializando")
+				backendStatus = yellow(common.Tr("Inicializando"))
 			}
 		} else {
 			backendStatus = yellow(status)
 		}
 	} else {
-		backendStatus = red("Não encontrado")
+		backendStatus = red(common.Tr("Não encontrado"))
 	}
 
 	// Verificar o frontend
@@ -267,15 +265,15 @@ func checkComponentStatus() (string, string) {
 			readyCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-frontend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
 			readyOutput, err := readyCmd.Output()
 			if err == nil && string(readyOutput) == "true" {
-				frontendStatus = green("Pronto")
+				frontendStatus = green(common.Tr("Pronto"))
 			} else {
-				frontendStatus = yellow("Inicializando")
+				frontendStatus = yellow(common.Tr("Inicializando"))
 			}
 		} else {
 			frontendStatus = yellow(status)
 		}
 	} else {
-		frontendStatus = red("Não encontrado")
+		frontendStatus = red(common.Tr("Não encontrado"))
 	}
 
 	return backendStatus, frontendStatus
@@ -458,8 +456,9 @@ func getInstalledLabs() []string {
 
 // getNodeResources obtém informações sobre os recursos do cluster
 func getNodeResources() ResourceUsage {
-	cpuUsage := "Não disponível"
-	memoryUsage := "Não disponível"
+	unavailable := common.Tr("Não disponível")
+	cpuUsage := unavailable
+	memoryUsage := unavailable
 
 	// Abordagem 1: Tentar kubectl top nodes
 	topNodesCmd := k8s.Kubectl("top", "nodes", "--no-headers")
@@ -472,15 +471,15 @@ func getNodeResources() ResourceUsage {
 			if strings.HasSuffix(cpuStr, "m") {
 				// Converter milicores para cores
 				cpuMilli, _ := strconv.Atoi(strings.TrimSuffix(cpuStr, "m"))
-				cpuUsage = fmt.Sprintf("%.2f cores (em uso)", float64(cpuMilli)/1000.0)
+				cpuUsage = fmt.Sprintf(common.Tr("%.2f cores (em uso)"), float64(cpuMilli)/1000.0)
 			} else {
-				cpuUsage = fmt.Sprintf("%s cores (em uso)", cpuStr)
+				cpuUsage = fmt.Sprintf(common.Tr("%s cores (em uso)"), cpuStr)
 			}
 
 			// Formatar memória
 			memStr := fields[3]
 			memUsage := formatMemory(memStr)
-			memoryUsage = fmt.Sprintf("%s (em uso)", memUsage)
+			memoryUsage = fmt.Sprintf(common.Tr("%s (em uso)"), memUsage)
 
 			return ResourceUsage{
 				CPU:    cpuUsage,
@@ -517,16 +516,16 @@ func getNodeResources() ResourceUsage {
 		if len(lines) > 0 {
 			// Formatar CPU
 			if totalCPU >= 1000 {
-				cpuUsage = fmt.Sprintf("%.2f cores (pods em execução)", float64(totalCPU)/1000.0)
+				cpuUsage = fmt.Sprintf(common.Tr("%.2f cores (pods em execução)"), float64(totalCPU)/1000.0)
 			} else {
-				cpuUsage = fmt.Sprintf("%dm (%.2f cores) (pods em execução)", totalCPU, float64(totalCPU)/1000.0)
+				cpuUsage = fmt.Sprintf(common.Tr("%dm (%.2f cores) (pods em execução)"), totalCPU, float64(totalCPU)/1000.0)
 			}
 
 			// Formatar memória
 			if totalMemory >= 1024 {
-				memoryUsage = fmt.Sprintf("%.2f GB (pods em execução)", totalMemory/1024)
+				memoryUsage = fmt.Sprintf(common.Tr("%.2f GB (pods em execução)"), totalMemory/1024)
 			} else {
-				memoryUsage = fmt.Sprintf("%.1f MB (pods em execução)", totalMemory)
+				memoryUsage = fmt.Sprintf(common.Tr("%.1f MB (pods em execução)"), totalMemory)
 			}
 
 			return ResourceUsage{
@@ -597,9 +596,9 @@ func getNodeResources() ResourceUsage {
 		// Formatar saída com alocação/total quando disponível
 		if cpuTotal != "" {
 			if cpuAlloc != "" {
-				cpuUsage = fmt.Sprintf("%s de %s cores alocados", cpuAlloc, cpuTotal)
+				cpuUsage = fmt.Sprintf(common.Tr("%s de %s cores alocados"), cpuAlloc, cpuTotal)
 			} else {
-				cpuUsage = fmt.Sprintf("%s cores (total)", cpuTotal)
+				cpuUsage = fmt.Sprintf(common.Tr("%s cores (total)"), cpuTotal)
 			}
 		}
 
@@ -607,13 +606,13 @@ func getNodeResources() ResourceUsage {
 			memTotalFormatted := formatMemory(memTotal)
 			if memAlloc != "" {
 				memAllocFormatted := formatMemory(memAlloc)
-				memoryUsage = fmt.Sprintf("%s de %s alocados", memAllocFormatted, memTotalFormatted)
+				memoryUsage = fmt.Sprintf(common.Tr("%s de %s alocados"), memAllocFormatted, memTotalFormatted)
 			} else {
-				memoryUsage = fmt.Sprintf("%s (total)", memTotalFormatted)
+				memoryUsage = fmt.Sprintf(common.Tr("%s (total)"), memTotalFormatted)
 			}
 		}
 
-		if cpuUsage != "Não disponível" || memoryUsage != "Não disponível" {
+		if cpuUsage != unavailable || memoryUsage != unavailable {
 			return ResourceUsage{
 				CPU:    cpuUsage,
 				Memory: memoryUsage,
@@ -634,7 +633,7 @@ func getNodeResources() ResourceUsage {
 			cpuEnd := strings.Index(capacityStr[cpuStart:], "\"") + cpuStart
 			if cpuEnd > cpuStart {
 				cpuValue := capacityStr[cpuStart:cpuEnd]
-				cpuUsage = fmt.Sprintf("%s cores (total)", cpuValue)
+				cpuUsage = fmt.Sprintf(common.Tr("%s cores (total)"), cpuValue)
 			}
 		}
 
@@ -644,7 +643,7 @@ func getNodeResources() ResourceUsage {
 			if memEnd > memStart {
 				memValue := capacityStr[memStart:memEnd]
 				memFormatted := formatMemory(memValue)
-				memoryUsage = fmt.Sprintf("%s (total)", memFormatted)
+				memoryUsage = fmt.Sprintf(common.Tr("%s (total)"), memFormatted)
 			}
 		}
 	}
@@ -718,7 +717,7 @@ func getAccessURL() string {
 	frontendCmd := k8s.Kubectl("get", "service", "girus-frontend", "-n", "girus", "--no-headers", "--ignore-not-found")
 	_, err := frontendCmd.Output()
 	if err != nil {
-		return "Não disponível"
+		return common.Tr("Não disponível")
 	}
 
 	// Verificar se há port-forward ativo
@@ -737,5 +736,5 @@ func getAccessURL() string {
 	}
 
 	// Se não encontrou nenhuma forma de acesso
-	return "Execute 'kubectl port-forward svc/girus-frontend -n girus 8000:80' para acessar"
+	return common.Tr("Execute 'kubectl port-forward svc/girus-frontend -n girus 8000:80' para acessar")
 }

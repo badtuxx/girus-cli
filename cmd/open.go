@@ -19,12 +19,6 @@ import (
 
 var openCode bool
 
-// pasteHint diz como entrar quando o navegador não abre já autenticado
-func pasteHint() string {
-	return common.T("abra "+browser.Frontend+" e cole o código mostrado por girus open --codigo",
-		"abra "+browser.Frontend+" y pegue el código mostrado por girus open --codigo")
-}
-
 // openGirus abre a interface do Girus no navegador, em uma das telas dela. Todo
 // ponto do CLI que abre o Girus passa por aqui.
 //
@@ -44,10 +38,13 @@ func openGirus(ctx context.Context, path string) error {
 	if wrotePage {
 		cleanOpenLater()
 		// A página local depende do navegador padrão conseguir ler arquivos desta máquina
-		fmt.Println(common.T("Se o navegador não abrir o Girus, ", "Si el navegador no abre Girus, ") + pasteHint() + ".")
+		fmt.Printf(common.T("Se o navegador não abrir o Girus, abra %s e cole o código mostrado por girus open --codigo.\n",
+			"Si el navegador no abre Girus, abra %s y pegue el código mostrado por girus open --codigo.\n"), browser.Frontend)
 	}
 	if err != nil && code != "" {
-		return fmt.Errorf("%w. %s %s", err, common.T("Para entrar,", "Para entrar,"), pasteHint())
+		// Como entrar quando o navegador não abre já autenticado
+		return fmt.Errorf(common.T("%w. Para entrar, abra %s e cole o código mostrado por girus open --codigo",
+			"%w. Para entrar, abra %s y pegue el código mostrado por girus open --codigo"), err, browser.Frontend)
 	}
 	return err
 }
@@ -102,19 +99,19 @@ ao terminal.
 Para abrir de outra máquina, ou em um navegador que não é o padrão, rode
 girus open --codigo e cole o código nessa tela. O código vale por 5 minutos e uma vez
 só. Até ser usado, quem o tem abre o seu Girus: não o mostre em tela compartilhada.`,
-		`Abre Girus en el navegador. Con el nombre de un laboratorio, abre directamente en él:
+		`Abre Girus en el navegador. Con el nombre de un laboratorio, lo abre directamente en él:
 
   girus open
   girus open linux-comandos-basicos
 
-Girus solo abre para quien tiene el clúster. La API exige la prueba de un token guardado
+Girus solo se abre para quien tiene el clúster. La API exige la prueba de un token guardado
 en un Secret del clúster, y este comando le pide un código de un solo uso y lleva el
 navegador hasta Girus ya autenticado. Abrir la dirección a mano muestra una pantalla que
 pide volver a la terminal.
 
 Para abrir desde otra máquina, o en un navegador que no es el predeterminado, ejecute
-girus open --codigo y pegue el código en esa pantalla. El código vale por 5 minutos y una
-sola vez. Hasta que se use, quien lo tiene abre su Girus: no lo muestre en pantalla compartida.`),
+girus open --codigo y pegue el código en esa pantalla. El código dura 5 minutos y sirve una
+sola vez. Hasta que se use, quien lo tenga abre su Girus: no lo muestre en pantalla compartida.`),
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -136,6 +133,9 @@ sola vez. Hasta que se use, quien lo tiene abre su Girus: no lo muestre en panta
 		if err := ensureBackend(ctx); err != nil {
 			return err
 		}
+		if err := ensureWeb(ctx); err != nil {
+			return err
+		}
 		fmt.Println(common.T("Abrindo o Girus no navegador.", "Abriendo Girus en el navegador."))
 		return openGirus(ctx, path)
 	},
@@ -151,10 +151,13 @@ func printCode(ctx context.Context) error {
 	if err := ensureBackend(ctx); err != nil {
 		return err
 	}
+	if err := ensureWeb(ctx); err != nil {
+		return err
+	}
 	if access := live.TokenAccess(ctx); !live.Local() || !access.Required {
-		fmt.Fprintln(os.Stderr, common.T(
-			"Este Girus não exige código: o cluster foi criado antes do token. Abra "+browser.Frontend+" no navegador.",
-			"Este Girus no exige código: el clúster fue creado antes del token. Abra "+browser.Frontend+" en el navegador."))
+		fmt.Fprintf(os.Stderr, common.T(
+			"Este Girus não exige código: o cluster foi criado antes do token. Abra %s no navegador.\n",
+			"Este Girus no exige código: el clúster fue creado antes del token. Abra %s en el navegador.\n"), browser.Frontend)
 		return nil
 	}
 	code, err := live.SessionCode(ctx, codeValidity)
@@ -163,7 +166,7 @@ func printCode(ctx context.Context) error {
 	}
 	fmt.Fprintln(os.Stderr, common.T(
 		"Cole este código na tela \"Abra o Girus pelo terminal\". Ele vale por 5 minutos e uma vez só.\nAté ser usado, quem tem o código abre o seu Girus, com terminal de administrador nos\nlaboratórios: não o mostre em tela compartilhada.\n",
-		"Pegue este código en la pantalla \"Abra Girus desde la terminal\". Vale por 5 minutos y una sola vez.\nHasta que se use, quien tiene el código abre su Girus, con terminal de administrador en los\nlaboratorios: no lo muestre en pantalla compartida.\n"))
+		"Pegue este código en la pantalla de Girus que pide volver a la terminal. Dura 5 minutos y sirve una sola vez.\nHasta que se use, quien tenga el código abre su Girus, con terminal de administrador en los\nlaboratorios: no lo muestre en pantalla compartida.\n"))
 	fmt.Println(code)
 	return nil
 }

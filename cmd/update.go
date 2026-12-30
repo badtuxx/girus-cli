@@ -26,13 +26,13 @@ const (
 
 var updateCmd = &cobra.Command{
 	Use:   "update",
-	Short: common.T("Atualiza o GIRUS CLI para a última versão", "Actualiza el GIRUS CLI a la última versión"),
+	Short: common.T("Atualiza o GIRUS CLI para a última versão", "Actualiza GIRUS CLI a la última versión"),
 	Long: common.T(`Verifica e atualiza o GIRUS CLI para a última versão disponível.
 Após a atualização, oferece a opção de recriar o cluster para garantir
 compatibilidade com as novas features.`,
-		`Verifica y actualiza el GIRUS CLI a la última versión disponible.
-Después de la actualización, ofrece la opción de recrear el cluster para garantizar
-compatibilidad con las nuevas funciones.`),
+		`Verifica y actualiza GIRUS CLI a la última versión disponible.
+Después de la actualización, ofrece la opción de recrear el clúster para garantizar
+la compatibilidad con las nuevas funciones.`),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Criar formatadores de cores
 		green := color.New(color.FgGreen).SprintFunc()
@@ -51,22 +51,22 @@ compatibilidad con las nuevas funciones.`),
 
 		// Verificar versão atual da CLI
 		currentVersion := common.Version
-		fmt.Printf("%s: %s\n", bold(common.T("Versão atual da CLI", "Versión actual de la CLI")), magenta(currentVersion))
+		fmt.Printf(common.Tr("%s: %s\n"), bold(common.T("Versão atual da CLI", "Versión actual de la CLI")), magenta(currentVersion))
 
 		// Obter última versão do GitHub
 		fmt.Println("\n" + headerColor(common.T("Verificando atualizações...", "Verificando actualizaciones...")))
 		latestCliVersion, err := GetLatestGitHubVersion(cliRepo)
 		if err != nil {
-			return fmt.Errorf("%s %s: %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao verificar última versão da CLI", "error al verificar la última versión de la CLI"), err)
+			return fmt.Errorf(common.Tr("%s %s: %v"), red(common.T("ERRO:", "ERROR:")), common.T("erro ao verificar última versão da CLI", "error al verificar la última versión de la CLI"), err)
 		}
 
-		fmt.Printf("%s: %s\n", bold(common.T("Última versão disponível", "Última versión disponible")), magenta(latestCliVersion))
+		fmt.Printf(common.Tr("%s: %s\n"), bold(common.T("Última versão disponível", "Última versión disponible")), magenta(latestCliVersion))
 
 		// Verificar se já está na versão mais recente
 		isLatest := !IsNewerVersion(latestCliVersion, currentVersion)
 
 		if isLatest {
-			fmt.Println("\n" + green(common.T("Você já está usando a última versão do GIRUS CLI!", "¡Ya está usando la última versión del GIRUS CLI!")))
+			fmt.Println("\n" + green(common.T("Você já está usando a última versão do GIRUS CLI!", "¡Ya está usando la última versión de GIRUS CLI!")))
 			return nil
 		}
 
@@ -75,26 +75,26 @@ compatibilidad con las nuevas funciones.`),
 			yellow(common.T("Nova versão disponível", "Nueva versión disponible")), magenta(latestCliVersion), common.T("Deseja atualizar? (S/n):", "¿Desea actualizar? (S/n):"))
 		var response string
 		fmt.Scanln(&response)
-		if strings.ToLower(response) != "s" && response != "" {
+		if response != "" && !common.Yes(strings.ToLower(response)) {
 			fmt.Println(yellow(common.T("Atualização cancelada.", "Actualización cancelada.")))
 			return nil
 		}
 
 		// Atualizar CLI
-		fmt.Println("\n" + headerColor(common.T("Atualizando CLI...", "Actualizando CLI...")))
+		fmt.Println("\n" + headerColor(common.T("Atualizando CLI...", "Actualizando la CLI...")))
 		if err := downloadAndInstall(latestCliVersion); err != nil {
-			return fmt.Errorf("%s %s: %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao atualizar CLI", "error al actualizar la CLI"), err)
+			return fmt.Errorf(common.Tr("%s %s: %v"), red(common.T("ERRO:", "ERROR:")), common.T("erro ao atualizar CLI", "error al actualizar la CLI"), err)
 		}
-		fmt.Printf("%s %s %s %s!\n",
-			green(common.T("SUCESSO:", "ÉXITO:")), common.T("CLI atualizada com sucesso para a versão", "CLI actualizada con éxito a la versión"), magenta(latestCliVersion), "")
+		fmt.Printf(common.T("%s CLI atualizada com sucesso para a versão %s !\n", "%s ¡CLI actualizada con éxito a la versión %s!\n"),
+			green(common.T("SUCESSO:", "ÉXITO:")), magenta(latestCliVersion))
 
 		// Perguntar se deseja recriar o cluster. Recriar apaga tudo o que existe nele,
 		// então o padrão é não.
-		fmt.Print("\n" + yellow(common.T("Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ", "¿Desea recrear el cluster para garantizar compatibilidad con las nuevas funcionalidades? Se perderán los labs en curso y las plantillas añadidas. (s/N): ")))
+		fmt.Print("\n" + yellow(common.T("Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ", "¿Desea recrear el clúster para garantizar la compatibilidad con las nuevas funciones? Se perderán los laboratorios en curso y las plantillas agregadas. (s/N): ")))
 		response = ""
 		fmt.Scanln(&response)
-		if strings.ToLower(response) == "s" {
-			fmt.Println("\n" + headerColor(common.T("Recriando o cluster...", "Recreando el cluster...")))
+		if common.Yes(strings.ToLower(response)) {
+			fmt.Println("\n" + headerColor(common.T("Recriando o cluster...", "Recreando el clúster...")))
 
 			// O binário atual já foi substituído, então este caminho é o da nova versão
 			binary, err := os.Executable()
@@ -108,13 +108,13 @@ compatibilidad con las nuevas funciones.`),
 				stepCmd.Stdout = os.Stdout
 				stepCmd.Stderr = os.Stderr
 				if err := stepCmd.Run(); err != nil {
-					return fmt.Errorf("%s %s 'girus %s': %v", red(common.T("ERRO:", "ERROR:")), common.T("erro ao executar", "error al ejecutar"), strings.Join(step, " "), err)
+					return fmt.Errorf(common.Tr("%s %s 'girus %s': %v"), red(common.T("ERRO:", "ERROR:")), common.T("erro ao executar", "error al ejecutar"), strings.Join(step, " "), err)
 				}
 			}
 
-			fmt.Println("\n" + green(common.T("Cluster recriado com sucesso!", "¡Cluster recreado con éxito!")))
+			fmt.Println("\n" + green(common.T("Cluster recriado com sucesso!", "¡Clúster recreado con éxito!")))
 		} else {
-			fmt.Println("\n" + yellow(common.T("Cluster mantido como está. Lembre-se que algumas novas features podem não funcionar corretamente com o cluster atual.", "Cluster mantenido como está. Recuerde que algunas nuevas funcionalidades pueden no funcionar correctamente con el cluster actual.")))
+			fmt.Println("\n" + yellow(common.T("Cluster mantido como está. Lembre-se que algumas novas features podem não funcionar corretamente com o cluster atual.", "El clúster se mantuvo como está. Recuerde que algunas funciones nuevas pueden no funcionar correctamente con el clúster actual.")))
 		}
 
 		return nil
@@ -223,7 +223,7 @@ func downloadAndInstall(version string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("erro ao baixar binário: %s", resp.Status)
+		return fmt.Errorf(common.Tr("erro ao baixar binário: %s"), resp.Status)
 	}
 
 	// Salvar binário
@@ -242,7 +242,7 @@ func downloadAndInstall(version string) error {
 		return err
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
-		return fmt.Errorf("o binário baixado não confere com o sha256 da release (esperado %s, recebido %s). Nada foi instalado", want, got)
+		return fmt.Errorf(common.Tr("o binário baixado não confere com o sha256 da release (esperado %s, recebido %s). Nada foi instalado"), want, got)
 	}
 
 	// Tornar binário executável
@@ -281,7 +281,7 @@ func releaseChecksum(version, binaryName string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("a release v%s não publicou o arquivo de checksums (%s). Atualização cancelada", version, resp.Status)
+		return "", fmt.Errorf(common.Tr("a release v%s não publicou o arquivo de checksums (%s). Atualização cancelada"), version, resp.Status)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
@@ -298,5 +298,5 @@ func findChecksum(checksums, binaryName string) (string, error) {
 			return strings.ToLower(fields[0]), nil
 		}
 	}
-	return "", fmt.Errorf("o arquivo de checksums da release não lista %s. Atualização cancelada", binaryName)
+	return "", fmt.Errorf(common.Tr("o arquivo de checksums da release não lista %s. Atualização cancelada"), binaryName)
 }

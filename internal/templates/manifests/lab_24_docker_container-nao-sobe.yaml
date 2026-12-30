@@ -295,3 +295,324 @@ data:
           - command: "curl -s -m 3 localhost:8080"
             expectedOutput: "api no ar"
             errorMessage: "O site ainda não repassa a resposta da api na porta 8080"
+  i18n.en: |
+    title: "Nothing came up after the change"
+    description: "Last night's change at Giropops left five services down, each for a different reason. Use logs, inspect and events to find the cause of each failure and fix it without workarounds."
+    groups:
+      containers: containers
+      serviços: services
+    outputs:
+      "parado, código #": "stopped, code #"
+      "reiniciando sem parar, código #": "restarting in a loop, code #"
+      "criado, nunca iniciou": "created, never started"
+      "saúde:": "health:"
+      "porta #:": "port #:"
+      "sem resposta": "no response"
+      "no ar": "is up"
+      "teste antigo da Ana (pode apagar)": "Ana's old test (can be deleted)"
+      "sem limite": "no limit"
+      "sem healthcheck": "no healthcheck"
+    tasks:
+      - name: "pedidos keeps restarting"
+        description: "The pedidos container starts and crashes in a loop. Find out why, fix it in ~/loja/compose.yaml and bring the service up again. It must answer at localhost:8081."
+        success: "A variable was missing. restart: always hid the problem behind a container that always looked like it was about to come up."
+        tips:
+          - title: "The process told you why"
+            content: "docker logs works even when the container is down. Read the last lines."
+          - title: "Where the value is"
+            content: "~/loja/LEIAME.txt describes each service. In Compose, variables go under the environment key."
+          - title: "Applying the change"
+            content: "docker restart keeps the old configuration. Inside ~/loja, docker compose up -d pedidos recreates the container with the new one."
+        errors:
+          - "The pedidos container is not stable yet (state: {output})"
+          - "The pedidos service is not answering on port 8081 yet"
+      - name: "catalogo never started"
+        description: "The catalogo container was created, but it has not written a single log line. Port 8082 answers, but with something else. Find out what is in its place and make the real catalog answer on 8082."
+        success: "A server port has a single owner. The forgotten test got there first, and the catalog was left waiting."
+        tips:
+          - title: "No log? Ask Docker"
+            content: "If the process never even started, Docker is the one that knows why. docker inspect catalogo has the State.Error field, and trying to bring it up again repeats the error on screen."
+          - title: "Who is on the port"
+            content: "docker ps --filter publish=8082 shows which container publishes that port. Read its answer with curl before you decide."
+        errors:
+          - "The catalogo container is not running yet (state: {output})"
+          - "Port 8082 is answering with: {output}"
+      - name: "notas cannot write"
+        description: "The notas service crashes when it writes to ~/loja/notas. Fix access to the directory and bring the service up. It must answer on port 8083 and keep running as user 1000, because the audit forbids root."
+        success: "The container user and the directory owner are now the same number. Switching to root would also make it work, and would open a security hole."
+        tips:
+          - title: "Two sides of the same directory"
+            content: "A mounted directory keeps the owner it has on the server. Compare ls -ln ~/loja/notas and ls -lnd ~/loja/notas with the user of the container."
+          - title: "The number is what counts"
+            content: "A file owner is a number. chown 1000:1000 works even if the server has no user with that number."
+        errors:
+          - "The notas container is not running yet (state: {output})"
+          - "The notas service must run as user 1000 (now: {output})"
+          - "The invoice was not written to ~/loja/notas, or port 8083 is not answering"
+      - name: "relatorio dies without saying goodbye"
+        description: "The relatorio log stops halfway, with no error. Find out who ended the process and fix it in ~/loja/compose.yaml. The service must answer on port 8084, with a memory limit of at most 256 MB."
+        success: "The kernel killed the process for going over the limit, and a process killed that way writes no log. The limit is still there, now at the right size."
+        tips:
+          - title: "The exit code talks"
+            content: "Above 128, the process was killed by a signal: 137 is 128 + 9, the signal that gives no chance to react."
+          - title: "Look for the culprit"
+            content: "docker inspect relatorio has State.OOMKilled. To watch the crash happen, bring the service up again and run docker events --since 1m --until 0s --filter container=relatorio."
+          - title: "How much to give"
+            content: "The LEIAME file says how much the service loads. Python needs room for itself too, so leave some slack."
+        errors:
+          - "The relatorio container is not running yet (state: {output})"
+          - "Memory limit of relatorio: {output}. It must exist and be at most 256 MB"
+          - "The relatorio service is not answering on port 8084 yet"
+      - name: "The site that waits forever"
+        description: "The site container never started, has no log, and port 8080 is free. Find the cause and fix it. The site must answer at localhost:8080, the api must become healthy, and both the healthcheck and the site waiting for the api must stay in place."
+        success: "The api was fine, and the check was the one hitting the wrong port. A wrong healthcheck takes down a good service, so it deserves a review too."
+        tips:
+          - title: "Look at what it is waiting for"
+            content: "The depends_on of site requires a healthy api. See its state in docker ps."
+          - title: "The healthcheck history"
+            content: "docker inspect api --format '{{json .State.Health}}' | jq shows the output of the latest checks. Compare it with the port the api says it uses in docker logs api."
+        errors:
+          - "Health of the api: {output}. Waiting for healthy"
+          - "The site must keep waiting for the api to become healthy"
+          - "The site is not relaying the answer from the api on port 8080 yet"
+  i18n.es: |
+    title: "Nada arrancó después del cambio"
+    description: "El cambio de la madrugada en Giropops dejó cinco servicios caídos, cada uno por un motivo distinto. Use logs, inspect y events para encontrar la causa de cada caída y corríjala sin parches."
+    groups:
+      containers: contenedores
+      serviços: servicios
+    outputs:
+      "parado, código #": "detenido, código #"
+      "reiniciando sem parar, código #": "reiniciándose sin parar, código #"
+      "criado, nunca iniciou": "creado, nunca arrancó"
+      "saúde:": "salud:"
+      "porta #:": "puerto #:"
+      "sem resposta": "sin respuesta"
+      "no ar": "en línea"
+      "teste antigo da Ana (pode apagar)": "prueba antigua de Ana (se puede borrar)"
+      "sem limite": "sin límite"
+      "sem healthcheck": "sin healthcheck"
+    tasks:
+      - name: "pedidos se reinicia sin parar"
+        description: "El contenedor pedidos arranca y se cae en un ciclo. Descubra el motivo, corríjalo en ~/loja/compose.yaml y levante el servicio de nuevo. Debe responder en localhost:8081."
+        success: "Faltaba una variable. El restart: always escondía el problema detrás de un contenedor que siempre parecía estar a punto de arrancar."
+        tips:
+          - title: "El proceso contó el motivo"
+            content: "docker logs funciona incluso con el contenedor caído. Lea las últimas líneas."
+          - title: "Dónde está el valor"
+            content: "~/loja/LEIAME.txt describe cada servicio. En Compose, las variables van en la clave environment."
+          - title: "Aplicar el cambio"
+            content: "docker restart mantiene la configuración anterior. Dentro de ~/loja, docker compose up -d pedidos recrea el contenedor con la nueva."
+        errors:
+          - "El contenedor pedidos todavía no está estable (estado: {output})"
+          - "El servicio pedidos todavía no responde en el puerto 8081"
+      - name: "catalogo nunca arrancó"
+        description: "El contenedor catalogo fue creado, pero no tiene ni una línea de log. El puerto 8082 responde, pero con otra cosa. Descubra qué está en su lugar y haga que el catálogo de verdad atienda en el 8082."
+        success: "Un puerto del servidor tiene un solo dueño. La prueba olvidada llegó primero, y el catálogo se quedó esperando."
+        tips:
+          - title: "Sin log, mire a Docker"
+            content: "Si el proceso ni siquiera empezó, quien sabe el motivo es Docker. docker inspect catalogo tiene el campo State.Error, e intentar levantarlo de nuevo repite el error en pantalla."
+          - title: "Quién está en el puerto"
+            content: "docker ps --filter publish=8082 muestra qué contenedor publica ese puerto. Lea su respuesta con curl antes de decidir."
+        errors:
+          - "El contenedor catalogo todavía no está en ejecución (estado: {output})"
+          - "En el puerto 8082 responde: {output}"
+      - name: "notas no puede escribir"
+        description: "El servicio notas se cae al escribir en ~/loja/notas. Corrija el acceso al directorio y levante el servicio. Debe responder en el puerto 8083 y seguir con el usuario 1000, porque la auditoría prohíbe root."
+        success: "El usuario del contenedor y el dueño del directorio ahora son el mismo número. Cambiar a root también lo haría funcionar, y abriría una brecha de seguridad."
+        tips:
+          - title: "Dos lados del mismo directorio"
+            content: "El directorio montado conserva el dueño que tiene en el servidor. Compare ls -ln ~/loja/notas y ls -lnd ~/loja/notas con el usuario del contenedor."
+          - title: "Lo que vale es el número"
+            content: "El dueño de un archivo es un número. chown 1000:1000 funciona aunque el servidor no tenga un usuario con ese número."
+        errors:
+          - "El contenedor notas todavía no está en ejecución (estado: {output})"
+          - "El servicio notas debe ejecutarse con el usuario 1000 (ahora: {output})"
+          - "Falta la factura escrita en ~/loja/notas o la respuesta en el puerto 8083"
+      - name: "relatorio muere sin despedirse"
+        description: "El log de relatorio se corta a la mitad, sin error. Descubra quién terminó el proceso y corríjalo en ~/loja/compose.yaml. El servicio debe responder en el puerto 8084, con un límite de memoria de 256 MB como máximo."
+        success: "El kernel mató el proceso por pasarse del límite, y un proceso que muere así no escribe log. El límite sigue existiendo, ahora del tamaño correcto."
+        tips:
+          - title: "El código de salida habla"
+            content: "Por encima de 128, al proceso lo mató una señal: 137 es 128 + 9, la señal que no da oportunidad de reaccionar."
+          - title: "Busque al culpable"
+            content: "docker inspect relatorio tiene State.OOMKilled. Para ver la caída en vivo, levante el servicio de nuevo y ejecute docker events --since 1m --until 0s --filter container=relatorio."
+          - title: "Cuánto darle"
+            content: "El LEIAME dice cuánto carga el servicio. Python también necesita espacio para sí mismo, así que deje margen."
+        errors:
+          - "El contenedor relatorio todavía no está en ejecución (estado: {output})"
+          - "Límite de memoria de relatorio: {output}. Debe existir y ser de hasta 256 MB"
+          - "El servicio relatorio todavía no responde en el puerto 8084"
+      - name: "El sitio que espera para siempre"
+        description: "El contenedor site nunca arrancó, no tiene log, y el puerto 8080 está libre. Encuentre la causa y corríjala. El sitio debe responder en localhost:8080, la api debe quedar saludable, y deben seguir existiendo tanto el healthcheck como la condición por la que el site espera a la api."
+        success: "La api estaba bien, y la que se equivocaba de puerto era la verificación. Un healthcheck mal hecho tumba un servicio sano, así que también merece revisión."
+        tips:
+          - title: "Mire a quién espera"
+            content: "El depends_on de site exige una api saludable. Vea su estado en docker ps."
+          - title: "El historial del healthcheck"
+            content: "docker inspect api --format '{{json .State.Health}}' | jq muestra la salida de las últimas verificaciones. Compárela con el puerto que la api dice usar en docker logs api."
+        errors:
+          - "Salud de la api: {output}. Se espera healthy"
+          - "El site debe seguir esperando a que la api quede saludable"
+          - "El site todavía no reenvía la respuesta de la api en el puerto 8080"
+  i18n.fr: |
+    title: "Rien n'a redémarré après le changement"
+    description: "Le changement de cette nuit chez Giropops a laissé cinq services hors ligne, chacun pour une raison différente. Utilisez logs, inspect et events pour trouver la cause de chaque panne et corrigez-la sans bricolage."
+    groups:
+      containers: conteneurs
+      serviços: services
+    outputs:
+      "parado, código #": "arrêté, code #"
+      "reiniciando sem parar, código #": "redémarre en boucle, code #"
+      "criado, nunca iniciou": "créé, jamais démarré"
+      "saúde:": "santé :"
+      "porta #:": "port # :"
+      "sem resposta": "pas de réponse"
+      "no ar": "en ligne"
+      "teste antigo da Ana (pode apagar)": "ancien test d'Ana (peut être supprimé)"
+      "sem limite": "aucune"
+      "# MB": "# Mo"
+      "sem healthcheck": "aucun healthcheck"
+    tasks:
+      - name: "pedidos redémarre en boucle"
+        description: "Le conteneur pedidos démarre puis tombe, en boucle. Trouvez pourquoi, corrigez dans ~/loja/compose.yaml et relancez le service. Il doit répondre sur localhost:8081."
+        success: "Il manquait une variable. Le restart: always cachait le problème derrière un conteneur qui semblait toujours sur le point de démarrer."
+        tips:
+          - title: "Le processus a donné la raison"
+            content: "docker logs fonctionne même quand le conteneur est tombé. Lisez les dernières lignes."
+          - title: "Où se trouve la valeur"
+            content: "~/loja/LEIAME.txt décrit chaque service. Dans Compose, les variables vont sous la clé environment."
+          - title: "Appliquer le changement"
+            content: "docker restart conserve l'ancienne configuration. Dans ~/loja, docker compose up -d pedidos recrée le conteneur avec la nouvelle."
+        errors:
+          - "Le conteneur pedidos n'est pas encore stable (état : {output})"
+          - "Le service pedidos ne répond pas encore sur le port 8081"
+      - name: "catalogo n'a jamais démarré"
+        description: "Le conteneur catalogo a été créé, mais il n'a pas une seule ligne de log. Le port 8082 répond, mais avec autre chose. Trouvez ce qui occupe sa place et faites en sorte que le vrai catalogue réponde sur le 8082."
+        success: "Un port du serveur n'a qu'un seul propriétaire. Le test oublié est arrivé le premier, et le catalogue est resté à attendre."
+        tips:
+          - title: "Pas de log ? Interrogez Docker"
+            content: "Si le processus n'a même pas démarré, c'est Docker qui connaît la raison. docker inspect catalogo contient le champ State.Error, et une nouvelle tentative de démarrage réaffiche l'erreur à l'écran."
+          - title: "Qui occupe le port"
+            content: "docker ps --filter publish=8082 indique quel conteneur publie ce port. Lisez sa réponse avec curl avant de décider."
+        errors:
+          - "Le conteneur catalogo ne tourne pas encore (état : {output})"
+          - "Ce qui répond sur le port 8082 : {output}"
+      - name: "notas n'arrive pas à écrire"
+        description: "Le service notas tombe quand il écrit dans ~/loja/notas. Corrigez l'accès au répertoire et relancez le service. Il doit répondre sur le port 8083 et rester sous l'utilisateur 1000, car l'audit interdit root."
+        success: "L'utilisateur du conteneur et le propriétaire du répertoire ont maintenant le même numéro. Passer en root aurait aussi fonctionné, mais aurait ouvert une faille."
+        tips:
+          - title: "Les deux côtés du même répertoire"
+            content: "Le répertoire monté garde le propriétaire qu'il a sur le serveur. Comparez ls -ln ~/loja/notas et ls -lnd ~/loja/notas avec l'utilisateur du conteneur."
+          - title: "C'est le numéro qui compte"
+            content: "Le propriétaire d'un fichier est un numéro. chown 1000:1000 fonctionne même si le serveur n'a aucun utilisateur portant ce numéro."
+        errors:
+          - "Le conteneur notas ne tourne pas encore (état : {output})"
+          - "Le service notas doit tourner sous l'utilisateur 1000 (actuellement : {output})"
+          - "Il manque la facture écrite dans ~/loja/notas ou la réponse sur le port 8083"
+      - name: "relatorio meurt sans dire au revoir"
+        description: "Le log de relatorio s'arrête au milieu, sans erreur. Trouvez qui a mis fin au processus et corrigez dans ~/loja/compose.yaml. Le service doit répondre sur le port 8084, avec une limite de mémoire de 256 Mo au maximum."
+        success: "Le noyau a tué le processus parce qu'il dépassait la limite, et un processus tué ainsi n'écrit aucun log. La limite existe toujours, cette fois à la bonne taille."
+        tips:
+          - title: "Le code de sortie parle"
+            content: "Au-dessus de 128, le processus a été tué par un signal : 137, c'est 128 + 9, le signal qui ne laisse aucune chance de réagir."
+          - title: "Cherchez le coupable"
+            content: "docker inspect relatorio contient State.OOMKilled. Pour voir la chute se produire, relancez le service puis exécutez docker events --since 1m --until 0s --filter container=relatorio."
+          - title: "Combien donner"
+            content: "Le LEIAME indique combien le service charge en mémoire. Python a aussi besoin de place pour lui-même, alors laissez de la marge."
+        errors:
+          - "Le conteneur relatorio ne tourne pas encore (état : {output})"
+          - "Limite de mémoire de relatorio : {output}. Elle doit exister et ne pas dépasser 256 Mo"
+          - "Le service relatorio ne répond pas encore sur le port 8084"
+      - name: "Le site qui attend indéfiniment"
+        description: "Le conteneur site n'a jamais démarré, n'a aucun log, et le port 8080 est libre. Trouvez la cause et corrigez-la. Le site doit répondre sur localhost:8080, l'api doit être en bonne santé, et le healthcheck comme l'attente de l'api par le site doivent rester en place."
+        success: "L'api allait bien, c'est la vérification qui se trompait de port. Un healthcheck erroné fait tomber un service sain, il mérite donc lui aussi une relecture."
+        tips:
+          - title: "Regardez qui il attend"
+            content: "Le depends_on de site exige une api en bonne santé. Regardez son état dans docker ps."
+          - title: "Le journal du healthcheck"
+            content: "docker inspect api --format '{{json .State.Health}}' | jq affiche la sortie des dernières vérifications. Comparez avec le port que l'api dit utiliser dans docker logs api."
+        errors:
+          - "Santé de l'api : {output}. Attendu : healthy"
+          - "Le site doit continuer d'attendre que l'api soit en bonne santé"
+          - "Le site ne relaie pas encore la réponse de l'api sur le port 8080"
+  i18n.zh: |
+    title: "变更之后，什么都没起来"
+    description: "Giropops 凌晨的一次变更让五个服务挂了，原因各不相同。用 logs、inspect 和 events 找出每个故障的原因，老老实实修好，不要打补丁凑合。"
+    groups:
+      containers: 容器
+      serviços: 服务
+    outputs:
+      "parado, código #": "已停止，退出码 #"
+      "reiniciando sem parar, código #": "不停重启，退出码 #"
+      "criado, nunca iniciou": "已创建，从未启动"
+      "saúde: ": "健康状态："
+      "porta #: ": "端口 #："
+      "sem resposta": "无响应"
+      "no ar": "运行中"
+      "teste antigo da Ana (pode apagar) ": "Ana 的旧测试（可以删除）"
+      "sem limite": "未设置"
+      "sem healthcheck": "未配置 healthcheck"
+    tasks:
+      - name: "pedidos 不停地重启"
+        description: "容器 pedidos 启动后就崩溃，循环往复。找出原因，在 ~/loja/compose.yaml 里修正，再把服务重新拉起来。它应该在 localhost:8081 上响应。"
+        success: "原来是少了一个变量。restart: always 把问题藏了起来，让容器看上去总是快要起来了。"
+        tips:
+          - title: "进程已经说了原因"
+            content: "容器挂了，docker logs 照样能用。看看最后几行。"
+          - title: "值在哪里"
+            content: "~/loja/LEIAME.txt 里有每个服务的说明。在 Compose 里，变量写在 environment 这个键下面。"
+          - title: "让改动生效"
+            content: "docker restart 用的还是旧配置。在 ~/loja 目录下执行 docker compose up -d pedidos，才会用新配置重建容器。"
+        errors:
+          - "容器 pedidos 还不稳定（状态：{output}）"
+          - "服务 pedidos 在 8081 端口还没有响应"
+      - name: "catalogo 从未启动"
+        description: "容器 catalogo 已经创建，却连一行日志都没有。8082 端口有响应，但返回的是别的东西。找出是谁占了它的位置，让真正的商品目录服务在 8082 上响应。"
+        success: "服务器上的一个端口只能有一个主人。那个被遗忘的测试容器先占了位置，商品目录服务只能干等。"
+        tips:
+          - title: "没有日志，就问 Docker"
+            content: "进程要是根本没启动，原因只有 Docker 知道。docker inspect catalogo 的输出里有 State.Error 字段；再启动一次，错误也会重新显示在屏幕上。"
+          - title: "谁占着端口"
+            content: "docker ps --filter publish=8082 会显示是哪个容器发布了这个端口。动手之前，先用 curl 看看它返回什么。"
+        errors:
+          - "容器 catalogo 还没有运行（状态：{output}）"
+          - "现在在 8082 端口响应的是：{output}"
+      - name: "notas 写不了文件"
+        description: "服务 notas 在往 ~/loja/notas 写文件时崩溃。修正这个目录的访问权限，再把服务拉起来。它应该在 8083 端口响应，并且继续以用户 1000 运行，因为审计禁止使用 root。"
+        success: "现在容器里的用户和目录的所有者是同一个数字了。换成 root 也能跑通，但那样就留下了一个漏洞。"
+        tips:
+          - title: "同一个目录的两面"
+            content: "挂载进容器的目录，所有者还是服务器上的那个。用 ls -ln ~/loja/notas 和 ls -lnd ~/loja/notas 看一下，再和容器里的用户对比。"
+          - title: "算数的是数字"
+            content: "文件的所有者其实是一个数字。即使服务器上没有这个编号的用户，chown 1000:1000 也照样能用。"
+        errors:
+          - "容器 notas 还没有运行（状态：{output}）"
+          - "服务 notas 必须以用户 1000 运行（当前：{output}）"
+          - "~/loja/notas 里还没有生成发票文件，或者 8083 端口还没有响应"
+      - name: "relatorio 不辞而别"
+        description: "relatorio 的日志写到一半就断了，没有任何报错。找出是谁结束了进程，并在 ~/loja/compose.yaml 里修正。服务应该在 8084 端口响应，内存限制最多为 256 MB。"
+        success: "进程超出了限制，被内核杀掉了，这样死掉的进程来不及写日志。限制还在，只是现在大小合适了。"
+        tips:
+          - title: "退出码会说话"
+            content: "退出码大于 128，说明进程是被信号杀掉的：137 就是 128 + 9，而 9 号信号不给进程任何反应的机会。"
+          - title: "找出元凶"
+            content: "docker inspect relatorio 的输出里有 State.OOMKilled。想亲眼看到它挂掉，就把服务再拉起来，然后运行 docker events --since 1m --until 0s --filter container=relatorio。"
+          - title: "给多少合适"
+            content: "LEIAME 里写了这个服务要加载多少数据。Python 自己也要占内存，所以要留出余量。"
+        errors:
+          - "容器 relatorio 还没有运行（状态：{output}）"
+          - "relatorio 的内存限制：{output}。必须设置限制，且不超过 256 MB"
+          - "服务 relatorio 在 8084 端口还没有响应"
+      - name: "永远在等待的 site"
+        description: "容器 site 从未启动，没有日志，8080 端口也是空闲的。找出原因并修正。site 应该在 localhost:8080 上响应，api 应该变为健康状态，并且 healthcheck 和 site 对 api 的等待都必须保留。"
+        success: "api 本身没问题，搞错端口的是健康检查。错误的 healthcheck 会拖垮一个好端端的服务，所以它同样值得仔细审查。"
+        tips:
+          - title: "看看它在等谁"
+            content: "site 的 depends_on 要求 api 处于健康状态。用 docker ps 看看 api 现在的状态。"
+          - title: "healthcheck 的记录"
+            content: "docker inspect api --format '{{json .State.Health}}' | jq 会显示最近几次检查的输出。把它和 docker logs api 里 api 自己报出的端口对比一下。"
+        errors:
+          - "api 的健康状态：{output}。应为 healthy"
+          - "site 必须继续等待 api 变为健康状态"
+          - "site 在 8080 端口还没有转发 api 的响应"

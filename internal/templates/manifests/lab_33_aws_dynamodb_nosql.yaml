@@ -171,3 +171,330 @@ data:
           - command: "tr -d ' \\n' < ~/pendentes.txt 2>/dev/null"
             expectedOutput: "2"
             errorMessage: "~/pendentes.txt ainda não tem a quantidade certa de pedidos pendentes"
+  i18n.en: |
+    title: "Orders move out of the spreadsheet"
+    description: "The Giropops sales team tracks orders in a spreadsheet that freezes every Friday. Move the orders to DynamoDB, query and update them without scanning the table, and fix the expensive query from finance with an index."
+    groups:
+      tabelas: tables
+      índices: indexes
+      itens: items
+    tasks:
+      - name: "Create the orders table"
+        description: "Create the pedidos table with cliente as the partition key and pedido as the sort key, both of type string, and on-demand billing."
+        success: "The table is active. With cliente as the partition key, all the orders of one person sit together, and that is what makes the query cheap."
+        tips:
+          - title: "Only the key has a schema"
+            content: "In DynamoDB you declare only the key attributes. The rest of each item has no fixed schema. The partition key groups the items with the same cliente, and the sort key tells them apart inside the group."
+          - title: "The options"
+            content: "aws dynamodb create-table takes --attribute-definitions with name and type (S is string) and --key-schema with the role of each attribute: HASH for the partition key, RANGE for the sort key."
+          - title: "Billing"
+            content: "--billing-mode PAY_PER_REQUEST charges for each read and write you make, and you do not provision capacity in advance."
+        errors:
+          - "Waiting for the pedidos table with cliente as the partition key and pedido as the sort key"
+          - "cliente and pedido must be of type string (S). Delete the table and create it again"
+          - "The table must use on-demand billing (PAY_PER_REQUEST)"
+      - name: "Load the spreadsheet"
+        description: "The file ~/pedidos.json holds the six orders from the spreadsheet, already in the batch write format. Load them all into the pedidos table."
+        success: "Six items written. Notice the format: each value comes with its type, S for string and N for number."
+        tips:
+          - title: "In batches"
+            content: "put-item writes one item per call. batch-write-item writes up to 25 at once, from a JSON file that names the table and lists the items."
+          - title: "Reading from a file"
+            content: "The AWS CLI accepts file://PATH in place of an option value. Here the option is --request-items."
+        errors:
+          - "Waiting for six orders in the table (found: {output})"
+      - name: "Answer Ana"
+        description: "Ana called to ask about her orders. From the pedidos table, fetch only the items where cliente is ana, without reading the whole table, and save the AWS CLI response in ~/ana.json."
+        success: "Three items returned, three read. A scan with a filter would return the same three but read all six, and the gap grows with the table."
+        tips:
+          - title: "Scan or query"
+            content: "A scan reads every item and filters afterwards: you pay for the whole table. A query goes straight to the partition you ask for and reads only what is in it."
+          - title: "The condition"
+            content: "query takes --key-condition-expression, such as 'cliente = :c'. The value of :c goes in --expression-attribute-values, in the typed format: '{\":c\":{\"S\":\"ana\"}}'."
+          - title: "How to check"
+            content: "The response has Count, the items returned, and ScannedCount, the items read. In a good query the two are equal."
+        errors:
+          - "~/ana.json does not contain only the orders of ana yet"
+          - "Items returned and items read: {output}. To read only the three that belong to ana, use query instead of scan"
+      - name: "Record the payment"
+        description: "The payment for order 1003 from ana came in. Change the status of that item (pedido 1003) to pago without rewriting it: the attributes valor and data must stay in the item."
+        success: "Only the status changed. On the map, order 1003 is no longer pending."
+        tips:
+          - title: "Updating one part"
+            content: "put-item replaces the whole item. update-item changes only the attributes named in --update-expression, and the item is found by its full key in --key."
+          - title: "Reserved word"
+            content: "status is a reserved word in DynamoDB. Use an alias in the expression, such as SET #s = :s, and say what #s stands for in --expression-attribute-names."
+        errors:
+          - "Order 1003 from ana still has status {output}"
+          - "The item lost the attribute valor or the attribute data. Write it again with valor 90 and data 2026-11-05"
+      - name: "Create an index for finance"
+        description: "Every morning finance lists the pending orders with a scan, which reads the whole pedidos table. On that table, create a global secondary index called por-status, with status as the partition key."
+        success: "The table now answers two questions without a scan: the orders of one customer and the orders with a given status."
+        tips:
+          - title: "Why an index"
+            content: "A query only works by key. A global secondary index is a copy of the table organized by another key, and DynamoDB itself keeps it up to date."
+          - title: "How to create it"
+            content: "On a table that already exists, use update-table. Declare the new attribute in --attribute-definitions and describe the index in --global-secondary-index-updates, inside a Create block."
+          - title: "The Create block"
+            content: "It takes IndexName, KeySchema and Projection. With ProjectionType ALL, the index carries every attribute of the item."
+        errors:
+          - "The por-status index with status as the partition key does not exist yet"
+      - name: "How many orders are pending?"
+        description: "Use the index to answer finance: how many items in pedidos have status pendente right now? Save only the number in ~/pendentes.txt."
+        success: "Two pending: 1004 from carla and 1006 from beto, both yellow on the map. Order 1003 left the count when you recorded the payment."
+        tips:
+          - title: "Querying an index"
+            content: "It is the same query as before, with --index-name saying which index to use. The condition is now on status."
+          - title: "Just the count"
+            content: "--select COUNT returns the count without the items, and --query Count --output text leaves only the number on the screen."
+        errors:
+          - "~/pendentes.txt does not have the right number of pending orders yet"
+    outputs:
+      "chave": "key:"
+      "itens: #": "items: #"
+      "# de #": "# of #"
+  i18n.es: |
+    title: "Los pedidos salen de la hoja de cálculo"
+    description: "El equipo de ventas de Giropops controla los pedidos en una hoja de cálculo que se traba todos los viernes. Lleve los pedidos a DynamoDB, consulte y actualice sin recorrer la tabla, y resuelva la consulta costosa de finanzas con un índice."
+    groups:
+      tabelas: tablas
+      índices: índices
+      itens: ítems
+    tasks:
+      - name: "Cree la tabla de pedidos"
+        description: "Cree la tabla pedidos con cliente como clave de partición y pedido como clave de ordenación, las dos de tipo texto, y facturación bajo demanda."
+        success: "Tabla activa. Con cliente como clave de partición, todos los pedidos de una persona quedan juntos, y eso es lo que hace barata la consulta."
+        tips:
+          - title: "Solo la clave tiene esquema"
+            content: "En DynamoDB solo se declaran los atributos de la clave. El resto de cada ítem es libre. La clave de partición agrupa los ítems de un mismo cliente, y la de ordenación los distingue dentro del grupo."
+          - title: "Las opciones"
+            content: "aws dynamodb create-table pide --attribute-definitions con nombre y tipo (S es texto) y --key-schema con el papel de cada atributo: HASH para la partición, RANGE para la ordenación."
+          - title: "Facturación"
+            content: "--billing-mode PAY_PER_REQUEST cobra por cada lectura y escritura realizada, sin reservar capacidad."
+        errors:
+          - "Esperando la tabla pedidos con cliente como clave de partición y pedido como clave de ordenación"
+          - "cliente y pedido deben ser de tipo texto (S). Borre la tabla y créela de nuevo"
+          - "La tabla debe usar facturación bajo demanda (PAY_PER_REQUEST)"
+      - name: "Cargue la hoja de cálculo"
+        description: "El archivo ~/pedidos.json tiene los seis pedidos de la hoja de cálculo, ya en el formato de escritura por lotes. Cárguelos todos en la tabla."
+        success: "Seis ítems escritos. Fíjese en el formato: cada valor viene con su tipo, S para texto y N para número."
+        tips:
+          - title: "Por lotes"
+            content: "put-item escribe un ítem por llamada. batch-write-item escribe hasta 25 de una vez, a partir de un JSON que indica la tabla y la lista de ítems."
+          - title: "Leer de un archivo"
+            content: "La AWS CLI acepta file://RUTA en lugar del valor de una opción. Aquí la opción es --request-items."
+        errors:
+          - "Esperando seis pedidos en la tabla (encontrados: {output})"
+      - name: "Respóndale a Ana"
+        description: "Ana llamó para preguntar por sus pedidos. Busque solo los ítems del cliente ana, sin leer la tabla entera, y guarde la respuesta de la AWS CLI en ~/ana.json."
+        success: "Tres ítems devueltos, tres leídos. Un scan con filtro traería los mismos tres, pero leería los seis, y la diferencia crece junto con la tabla."
+        tips:
+          - title: "Scan o query"
+            content: "scan lee todos los ítems y filtra después: se paga por la tabla entera. query va directo a la partición pedida y lee solo lo que hay en ella."
+          - title: "La condición"
+            content: "query recibe --key-condition-expression, como 'cliente = :c'. El valor de :c va en --expression-attribute-values, en el formato con tipo: '{\":c\":{\"S\":\"ana\"}}'."
+          - title: "Cómo verificar"
+            content: "La respuesta trae Count, los ítems devueltos, y ScannedCount, los ítems leídos. En una buena consulta los dos son iguales."
+        errors:
+          - "~/ana.json todavía no tiene solo los pedidos de ana"
+          - "La consulta devolvió {output} ítems leídos. Para leer solo los tres de ana, use query en lugar de scan"
+      - name: "Registre el pago"
+        description: "Entró el pago del pedido 1003 de ana. Cambie el status de ese ítem a pago sin volver a escribirlo: los atributos valor y data deben seguir ahí."
+        success: "Solo cambió el status. En el mapa, el pedido 1003 dejó de estar pendiente."
+        tips:
+          - title: "Actualizar una parte"
+            content: "put-item reemplaza el ítem entero. update-item cambia solo los atributos citados en --update-expression, y el ítem se encuentra por su clave completa en --key."
+          - title: "Palabra reservada"
+            content: "status es una palabra reservada de DynamoDB. Use un alias en la expresión, como SET #s = :s, e indique qué representa #s en --expression-attribute-names."
+        errors:
+          - "El pedido 1003 de ana todavía tiene el status {output}"
+          - "El ítem perdió el atributo valor o el atributo data. Escríbalo de nuevo con valor 90 y data 2026-11-05"
+      - name: "Cree un índice para finanzas"
+        description: "Todas las mañanas finanzas lista los pedidos pendientes con un scan, que lee la tabla entera. Cree en la tabla un índice global llamado por-status, con status como clave de partición."
+        success: "La tabla ahora responde dos preguntas sin scan: los pedidos de un cliente y los pedidos en un status."
+        tips:
+          - title: "Por qué un índice"
+            content: "query solo funciona por la clave. Un índice secundario global es una copia de la tabla organizada por otra clave, que el propio DynamoDB mantiene."
+          - title: "Cómo crearlo"
+            content: "En una tabla que ya existe, use update-table. Declare el atributo nuevo en --attribute-definitions y describa el índice en --global-secondary-index-updates, dentro de un bloque Create."
+          - title: "El bloque Create"
+            content: "Lleva IndexName, KeySchema y Projection. Con ProjectionType ALL, el índice incluye todos los atributos del ítem."
+        errors:
+          - "Todavía no existe el índice por-status con status como clave de partición"
+      - name: "¿Cuántos pedidos están pendientes?"
+        description: "Use el índice para responderle a finanzas: ¿cuántos pedidos tienen el status pendente ahora? Guarde solo el número en ~/pendentes.txt."
+        success: "Dos pendientes: el 1004 de carla y el 1006 de beto, los dos en amarillo en el mapa. El 1003 salió del conteo cuando usted registró el pago."
+        tips:
+          - title: "Consultar un índice"
+            content: "Es la misma query de antes, con --index-name indicando qué índice usar. La condición pasa a ser sobre el status."
+          - title: "Solo el conteo"
+            content: "--select COUNT devuelve la cantidad sin los ítems, y --query Count --output text deja solo el número en pantalla."
+        errors:
+          - "~/pendentes.txt todavía no tiene la cantidad correcta de pedidos pendientes"
+    outputs:
+      "chave": "clave:"
+      "itens: #": "ítems: #"
+  i18n.fr: |
+    title: "Les commandes clients quittent le tableur"
+    description: "L'équipe commerciale de Giropops suit les commandes clients dans un tableur qui plante tous les vendredis. Transférez les commandes vers DynamoDB, consultez-les et mettez-les à jour sans parcourir la table, et réglez la requête coûteuse du service financier avec un index."
+    groups:
+      tabelas: tables
+      índices: index
+      itens: items
+    tasks:
+      - name: "Créez la table des commandes clients"
+        description: "Créez la table pedidos avec cliente comme clé de partition et pedido comme clé de tri, toutes deux de type chaîne, et la facturation à la demande."
+        success: "La table est active. Avec cliente comme clé de partition, toutes les commandes d'une même personne sont regroupées, et c'est ce qui rend la requête bon marché."
+        tips:
+          - title: "Seule la clé a un schéma"
+            content: "Dans DynamoDB, vous ne déclarez que les attributs de la clé. Le reste de chaque item est libre. La clé de partition regroupe les items d'un même cliente, et la clé de tri les distingue au sein du groupe."
+          - title: "Les options"
+            content: "aws dynamodb create-table attend --attribute-definitions avec le nom et le type (S pour une chaîne) et --key-schema avec le rôle de chaque attribut : HASH pour la partition, RANGE pour le tri."
+          - title: "Facturation"
+            content: "--billing-mode PAY_PER_REQUEST facture chaque lecture et chaque écriture effectuée, sans réserver de capacité."
+        errors:
+          - "En attente de la table pedidos avec cliente comme clé de partition et pedido comme clé de tri"
+          - "cliente et pedido doivent être de type chaîne (S). Supprimez la table et recréez-la"
+          - "La table doit utiliser la facturation à la demande (PAY_PER_REQUEST)"
+      - name: "Importez les données du tableur"
+        description: "Le fichier ~/pedidos.json contient les six commandes clients du tableur, déjà au format d'écriture par lots. Chargez-les toutes dans la table pedidos."
+        success: "Six items écrits. Regardez le format : chaque valeur porte son type, S pour une chaîne et N pour un nombre."
+        tips:
+          - title: "Par lots"
+            content: "put-item écrit un item par appel. batch-write-item en écrit jusqu'à 25 d'un coup, à partir d'un JSON qui indique la table et la liste des items."
+          - title: "Lire depuis un fichier"
+            content: "L'AWS CLI accepte file://CHEMIN à la place de la valeur d'une option. Ici, l'option est --request-items."
+        errors:
+          - "En attente de six commandes clients dans la table (trouvées : {output})"
+      - name: "Répondez à Ana"
+        description: "Ana a appelé pour avoir des nouvelles de ses commandes. Dans la table pedidos, récupérez uniquement les items dont le cliente est ana, sans lire toute la table, et enregistrez la réponse de l'AWS CLI dans ~/ana.json."
+        success: "Trois items renvoyés, trois lus. Un scan avec filtre renverrait les trois mêmes, mais lirait les six, et l'écart grandit avec la table."
+        tips:
+          - title: "Scan ou query"
+            content: "scan lit tous les items et filtre ensuite : vous payez pour la table entière. query va directement à la partition demandée et ne lit que ce qui s'y trouve."
+          - title: "La condition"
+            content: "query attend --key-condition-expression, par exemple 'cliente = :c'. La valeur de :c va dans --expression-attribute-values, au format typé : '{\":c\":{\"S\":\"ana\"}}'."
+          - title: "Comment vérifier"
+            content: "La réponse contient Count, les items renvoyés, et ScannedCount, les items lus. Dans une bonne requête, les deux sont égaux."
+        errors:
+          - "~/ana.json ne contient pas encore uniquement les commandes de la cliente ana"
+          - "Items renvoyés et items lus : {output}. Pour ne lire que les trois items de la cliente ana, utilisez query à la place de scan"
+      - name: "Enregistrez le paiement"
+        description: "Le paiement de la commande 1003 de la cliente ana est arrivé. Passez le status de cet item (pedido 1003) à pago sans réécrire l'item : les attributs valor et data doivent rester en place."
+        success: "Seul le status a changé. Sur la carte, la commande client 1003 n'est plus en attente."
+        tips:
+          - title: "Mettre à jour une partie"
+            content: "put-item remplace l'item entier. update-item ne modifie que les attributs cités dans --update-expression, et l'item est retrouvé par sa clé complète dans --key."
+          - title: "Mot réservé"
+            content: "status est un mot réservé de DynamoDB. Utilisez un alias dans l'expression, comme SET #s = :s, et indiquez ce que désigne #s dans --expression-attribute-names."
+        errors:
+          - "La commande 1003 de la cliente ana a encore le status {output}"
+          - "L'item a perdu l'attribut valor ou l'attribut data. Réécrivez-le avec valor 90 et data 2026-11-05"
+      - name: "Créez un index pour le service financier"
+        description: "Chaque matin, le service financier liste les commandes clients en attente avec un scan, qui lit toute la table pedidos. Créez sur la table un index global nommé por-status, avec status comme clé de partition."
+        success: "La table répond maintenant à deux questions sans scan : les commandes d'un client et les commandes dans un status donné."
+        tips:
+          - title: "Pourquoi un index ?"
+            content: "query ne fonctionne que par la clé. Un index secondaire global est une copie de la table organisée selon une autre clé, que DynamoDB maintient lui-même."
+          - title: "Comment le créer"
+            content: "Sur une table qui existe déjà, utilisez update-table. Déclarez le nouvel attribut dans --attribute-definitions et décrivez l'index dans --global-secondary-index-updates, à l'intérieur d'un bloc Create."
+          - title: "Le bloc Create"
+            content: "Il contient IndexName, KeySchema et Projection. Avec ProjectionType ALL, l'index embarque tous les attributs de l'item."
+        errors:
+          - "L'index por-status avec status comme clé de partition n'existe pas encore"
+      - name: "Combien de commandes clients sont en attente ?"
+        description: "Utilisez l'index pour répondre au service financier : combien d'items de pedidos ont le status pendente en ce moment ? Enregistrez uniquement le nombre dans ~/pendentes.txt."
+        success: "Deux en attente : la 1004 de carla et la 1006 de beto, toutes deux en jaune sur la carte. La 1003 est sortie du décompte quand vous avez enregistré le paiement."
+        tips:
+          - title: "Interroger un index"
+            content: "C'est la même query qu'avant, avec --index-name pour indiquer quel index utiliser. La condition porte désormais sur status."
+          - title: "Seulement le total"
+            content: "--select COUNT renvoie le nombre sans les items, et --query Count --output text ne laisse que le nombre à l'écran."
+        errors:
+          - "~/pendentes.txt ne contient pas encore le bon nombre de commandes clients en attente"
+    outputs:
+      "chave": "clé :"
+      "itens: #": "items : #"
+      "# de #": "# sur #"
+  i18n.zh: |
+    title: "订单搬出电子表格"
+    description: "Giropops 的销售团队用一张电子表格管理订单，而这张表格每到周五就卡死。把订单迁到 DynamoDB，在不扫描全表的情况下查询和更新，再用索引解决财务那个开销很大的查询。"
+    groups:
+      tabelas: 表
+      índices: 索引
+      itens: 数据项
+    tasks:
+      - name: "创建订单表"
+        description: "创建表 pedidos，分区键为 cliente，排序键为 pedido，两者都是字符串类型，并采用按需计费。"
+        success: "表已就绪。以 cliente 作为分区键，同一个人的所有订单都放在一起，查询便宜就是因为这个。"
+        tips:
+          - title: "只有键需要定义结构"
+            content: "在 DynamoDB 中只需要声明键的属性，每个数据项的其余部分可以自由定义。分区键把同一个 cliente 的数据项归在一起，排序键在组内区分它们。"
+          - title: "选项"
+            content: "aws dynamodb create-table 要用 --attribute-definitions 给出属性的名称和类型（S 表示字符串），用 --key-schema 说明每个属性的角色：HASH 是分区键，RANGE 是排序键。"
+          - title: "计费"
+            content: "--billing-mode PAY_PER_REQUEST 按实际的读写次数收费，不需要预留容量。"
+        errors:
+          - "还没有找到表 pedidos（要求 cliente 为分区键、pedido 为排序键）"
+          - "cliente 和 pedido 必须是字符串类型（S）。删除这张表，重新创建"
+          - "这张表必须采用按需计费（PAY_PER_REQUEST）"
+      - name: "导入电子表格"
+        description: "文件 ~/pedidos.json 里有电子表格中的六个订单，已经是批量写入的格式。把它们全部导入表 pedidos。"
+        success: "已写入六个数据项。注意格式：每个值都带有类型，S 表示字符串，N 表示数字。"
+        tips:
+          - title: "批量"
+            content: "put-item 每次调用写入一个数据项。batch-write-item 一次最多写入 25 个，输入是一个指明表名和数据项列表的 JSON。"
+          - title: "从文件读取"
+            content: "AWS CLI 允许用 file://路径 代替选项的值。这里用到的选项是 --request-items。"
+        errors:
+          - "等待表中出现六个订单（已找到：{output}）"
+      - name: "答复 Ana"
+        description: "Ana 打电话来问她的订单。在表 pedidos 中只取 cliente 为 ana 的数据项，不要读取整张表，并把 AWS CLI 的响应保存到 ~/ana.json。"
+        success: "返回三个数据项，读取三个。带过滤条件的 scan 也会返回这三个，但要读取全部六个，而且表越大差距越大。"
+        tips:
+          - title: "scan 还是 query"
+            content: "scan 会读取所有数据项，然后再过滤：你要为整张表付费。query 直接定位到指定的分区，只读取其中的内容。"
+          - title: "条件"
+            content: "query 需要 --key-condition-expression，例如 'cliente = :c'。:c 的值写在 --expression-attribute-values 中，格式要带类型：'{\":c\":{\"S\":\"ana\"}}'。"
+          - title: "如何检查"
+            content: "响应中的 Count 是返回的数据项数量，ScannedCount 是读取的数据项数量。好的查询里两者相等。"
+        errors:
+          - "~/ana.json 中应该只有 ana 的订单，现在还不是"
+          - "这次查询返回与读取的数据项数量为 {output}。要只读取 ana 的三个数据项，请用 query 代替 scan"
+      - name: "登记付款"
+        description: "ana 的订单 1003 已经付款。把这个数据项（pedido 为 1003）的 status 改为 pago，但不要重写整个数据项：属性 valor 和 data 必须保留。"
+        success: "只有 status 变了。在地图上，订单 1003 不再是待付款状态。"
+        tips:
+          - title: "只更新一部分"
+            content: "put-item 会替换整个数据项。update-item 只修改 --update-expression 中提到的属性，并通过 --key 中的完整键找到数据项。"
+          - title: "保留字"
+            content: "status 是 DynamoDB 的保留字。在表达式中使用占位符，例如 SET #s = :s，并在 --expression-attribute-names 中说明 #s 代表什么。"
+        errors:
+          - "ana 的订单 1003 的 status 仍然是 {output}"
+          - "数据项丢失了 valor 或 data。请重新写入，valor 为 90，data 为 2026-11-05"
+      - name: "为财务创建索引"
+        description: "财务每天早上用 scan 列出待付款的订单，这会读取整张 pedidos 表。在表上创建一个名为 por-status 的全局索引，以 status 作为分区键。"
+        success: "现在这张表不用 scan 就能回答两个问题：某个客户的订单，以及处于某个 status 的订单。"
+        tips:
+          - title: "为什么需要索引"
+            content: "query 只能按键查询。全局二级索引是按另一个键组织的表副本，由 DynamoDB 自己维护。"
+          - title: "如何创建"
+            content: "对已有的表使用 update-table。在 --attribute-definitions 中声明新属性，并在 --global-secondary-index-updates 的 Create 块中描述索引。"
+          - title: "Create 块"
+            content: "它包含 IndexName、KeySchema 和 Projection。ProjectionType 设为 ALL 时，索引会带上数据项的所有属性。"
+        errors:
+          - "还没有以 status 为分区键的索引 por-status"
+      - name: "有多少订单待付款？"
+        description: "用索引来答复财务：pedidos 表中现在有多少订单的 status 是 pendente？只把数字保存到 ~/pendentes.txt。"
+        success: "两个待付款：carla 的 1004 和 beto 的 1006，在地图上都是黄色。1003 在你登记付款后就不再计入了。"
+        tips:
+          - title: "查询索引"
+            content: "还是之前的 query，只是加上 --index-name 指定要用的索引。条件改为针对 status。"
+          - title: "只要数量"
+            content: "--select COUNT 只返回数量，不返回数据项；--query Count --output text 让屏幕上只显示这个数字。"
+        errors:
+          - "~/pendentes.txt 中的待付款订单数量还不对"
+    outputs:
+      "chave ": "键："
+      ", itens: #": "，数据项：#"
+      "# de #": "# / #"

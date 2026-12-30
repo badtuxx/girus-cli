@@ -162,3 +162,331 @@ data:
           - command: "docker exec banco-teste redis-cli --scan --pattern 'pedido:*' 2>/dev/null | wc -l"
             expectedOutput: "3"
             errorMessage: "Pedidos restaurados no banco-teste: {output} de 3"
+  i18n.en: |
+    title: "The orders that vanished"
+    description: "Someone recreated the database container and the Giropops orders disappeared. They are still on the server: find them, rescue them and make sure it does not happen again."
+    groups:
+      containers: containers
+      volumes: volumes
+    outputs:
+      "em": "at"
+      "(só leitura)": "(read-only)"
+      "em uso": "in use"
+      "nenhum container usa": "not used by any container"
+    tasks:
+      - name: "Find the lost data"
+        description: "The banco container was removed and recreated, and now it is empty. The Redis image keeps its data in a volume, in the dump.rdb file. Find the orphaned volume that has that file and write its full name to ~/volume.txt, without deleting anything."
+        success: "Found it. Docker created a volume with a random name for the old database, and the new database got another one, empty."
+        tips:
+          - title: "Orphaned volume"
+            content: "Removing a container does not remove its volume. docker volume ls accepts -f dangling=true to show the ones nobody uses."
+          - title: "Looking inside"
+            content: "Mount the volume in a temporary container and list its contents: docker run --rm -v NAME:/v alpine:3.22 ls -l /v."
+        errors:
+          - "The volume name is not written in ~/volume.txt yet"
+          - "The name in ~/volume.txt is not the name of an existing volume. Use the full name"
+          - "That volume exists, but it is not the one that holds the orders"
+      - name: "Move the data to a named volume"
+        description: "Create a volume named pedidos and copy the dump.rdb from the volume you found to its root."
+        success: "Now the data has a name anyone can recognize. The source stays there until you are sure."
+        tips:
+          - title: "Two volumes at once"
+            content: "A temporary container can mount several volumes: repeat -v, one as the source (at /origem, for example) and the other as the destination (at /destino), and use cp between them."
+          - title: "Protected source"
+            content: "With :ro at the end of -v, the volume is mounted read-only. It is a good habit when rescuing data."
+        errors:
+          - "The pedidos volume does not exist yet"
+          - "The pedidos volume does not have the dump.rdb with the orders yet"
+      - name: "Bring the database back with the orders"
+        description: "Recreate the banco container, from the redis:7-alpine image, with the pedidos volume mounted at /data. The three orders must show up in Redis."
+        success: "The orders are back. With a defined name, you can recreate the container as many times as you want and point it at the same volume."
+        tips:
+          - title: "The volume goes in at creation"
+            content: "You cannot swap the volume of an existing container. Remove the empty banco and create another one with -v NAME:/data."
+          - title: "Checking"
+            content: "docker exec banco redis-cli keys '*' lists what is in the database."
+        errors:
+          - "The banco container does not use the pedidos volume at /data yet"
+          - "Orders in the database: {output} of 3"
+      - name: "Serve the dashboard straight from the server"
+        description: "Start an nginx:1.28-alpine container named painel, on port 8080, with the ~/painel directory mounted read-only at /usr/share/nginx/html. With it running, change the text of ~/painel/index.html on the server to Painel de pedidos."
+        success: "The page changed without recreating anything. A server directory works well for configuration and files you edit, and a volume is for application data."
+        tips:
+          - title: "Volume or directory"
+            content: "If the source of -v is a path, Docker mounts that directory from the server. If it is a name, it uses a volume."
+          - title: "Read-only"
+            content: "Add :ro at the end: -v SOURCE:DESTINATION:ro. The container reads and does not change anything."
+        errors:
+          - "Waiting for /root/painel mounted with write access false. Now: {output}"
+          - "The page at localhost:8080 does not show Painel de pedidos yet"
+      - name: "Clean up what was left behind"
+        description: "The orders are safe, so the randomly named volumes nobody uses can go now. Remove all of them and keep the pedidos volume."
+        success: "What matters is what remains. This same cleanup could have erased the orders for good if someone had run it before the rescue."
+        tips:
+          - title: "One by one or all"
+            content: "docker volume rm removes by name. docker volume prune removes the anonymous ones that no container uses."
+          - title: "What prune spares"
+            content: "Without the -a option, prune does not touch named volumes. With -a, it also deletes the named ones that are not in use."
+        errors:
+          - "Unused anonymous volumes: {output}"
+          - "The pedidos volume must still exist"
+      - name: "Prove the backup works"
+        description: "Save the contents of the pedidos volume to ~/backup/pedidos.tar.gz. Then restore the archive into a new volume, pedidos-teste, and use it to start a second Redis named banco-teste that shows the three orders."
+        success: "A tested backup is the only kind you can trust. You rescued the data and left a way back."
+        tips:
+          - title: "Volume backup"
+            content: "Mount the volume and the ~/backup directory in the same temporary container, and run tar in there."
+          - title: "Restoring"
+            content: "It is the reverse path: mount the new volume and extract with tar -xzf FILE -C DIRECTORY."
+          - title: "The database came up empty?"
+            content: "dump.rdb must sit at the root of the volume, and Redis only reads that file at startup. Restore before you start banco-teste."
+        errors:
+          - "A valid archive with dump.rdb is missing at ~/backup/pedidos.tar.gz"
+          - "Waiting for the banco-teste container with the pedidos-teste volume at /data"
+          - "Orders restored in banco-teste: {output} of 3"
+  i18n.es: |
+    title: "Los pedidos que desaparecieron"
+    description: "Alguien recreó el contenedor de la base de datos y los pedidos de Giropops desaparecieron. Todavía están en el servidor: encuéntrelos, rescátelos y asegúrese de que no vuelva a pasar."
+    groups:
+      containers: contenedores
+      volumes: volúmenes
+    outputs:
+      "em": "en"
+      "(só leitura)": "(solo lectura)"
+      "em uso": "en uso"
+      "nenhum container usa": "ningún contenedor lo usa"
+    tasks:
+      - name: "Encuentre los datos perdidos"
+        description: "El contenedor banco fue eliminado y recreado, y ahora está vacío. La imagen de Redis guarda los datos en un volumen, en el archivo dump.rdb. Encuentre el volumen sin dueño que tiene ese archivo y escriba su nombre completo en ~/volume.txt, sin borrar nada."
+        success: "Encontrado. Docker creó un volumen con nombre aleatorio para la base anterior, y la base nueva recibió otro, vacío."
+        tips:
+          - title: "Volumen sin dueño"
+            content: "Eliminar un contenedor no elimina su volumen. docker volume ls acepta -f dangling=true para mostrar los que nadie usa."
+          - title: "Mirar por dentro"
+            content: "Monte el volumen en un contenedor temporal y liste el contenido: docker run --rm -v NOMBRE:/v alpine:3.22 ls -l /v."
+        errors:
+          - "Falta escribir el nombre del volumen en ~/volume.txt"
+          - "El nombre en ~/volume.txt no es de un volumen que exista. Use el nombre completo"
+          - "Ese volumen existe, pero no es el que guarda los pedidos"
+      - name: "Lleve los datos a un volumen con nombre"
+        description: "Cree un volumen llamado pedidos y copie a su raíz el dump.rdb del volumen que encontró."
+        success: "Ahora los datos tienen un nombre que cualquiera reconoce. El origen sigue ahí hasta que usted esté seguro."
+        tips:
+          - title: "Dos volúmenes a la vez"
+            content: "Un contenedor temporal puede montar varios volúmenes: repita -v, uno como origen (en /origem, por ejemplo) y otro como destino (en /destino), y use cp entre ellos."
+          - title: "Origen protegido"
+            content: "Con :ro al final del -v, el volumen se monta en modo de solo lectura. Es un buen hábito al rescatar datos."
+        errors:
+          - "El volumen pedidos todavía no existe"
+          - "El volumen pedidos todavía no tiene el dump.rdb con los pedidos"
+      - name: "Vuelva a levantar la base con los pedidos"
+        description: "Recree el contenedor banco, de la imagen redis:7-alpine, con el volumen pedidos montado en /data. Los tres pedidos tienen que aparecer en Redis."
+        success: "Pedidos de vuelta. Con un nombre definido, puede recrear el contenedor cuantas veces quiera y apuntar al mismo volumen."
+        tips:
+          - title: "El volumen se define en la creación"
+            content: "No se puede cambiar el volumen de un contenedor ya creado. Elimine el banco vacío y cree otro con -v NOMBRE:/data."
+          - title: "Verificar"
+            content: "docker exec banco redis-cli keys '*' lista lo que hay en la base."
+        errors:
+          - "El contenedor banco todavía no usa el volumen pedidos en /data"
+          - "Pedidos en la base: {output} de 3"
+      - name: "Publique el panel directo desde el servidor"
+        description: "Levante un nginx:1.28-alpine llamado painel, en el puerto 8080, con el directorio ~/painel montado en modo de solo lectura en /usr/share/nginx/html. Con el contenedor en línea, cambie en el servidor el texto de ~/painel/index.html a Painel de pedidos."
+        success: "La página cambió sin recrear nada. Un directorio del servidor sirve bien para configuración y archivos que usted edita, y un volumen sirve para los datos de la aplicación."
+        tips:
+          - title: "Volumen o directorio"
+            content: "Si el origen del -v es una ruta, Docker monta ese directorio del servidor. Si es un nombre, usa un volumen."
+          - title: "Solo lectura"
+            content: "Agregue :ro al final: -v ORIGEN:DESTINO:ro. El contenedor lee y no modifica."
+        errors:
+          - "Esperando /root/painel montado con escritura false. Ahora: {output}"
+          - "La página en localhost:8080 todavía no muestra Painel de pedidos"
+      - name: "Limpie lo que quedó atrás"
+        description: "Los pedidos están a salvo, así que los volúmenes de nombre aleatorio que nadie usa ya se pueden ir. Elimínelos todos y conserve el volumen pedidos."
+        success: "Quedó lo que importa. Esta misma limpieza podría haber borrado los pedidos para siempre si alguien la hubiera ejecutado antes del rescate."
+        tips:
+          - title: "Uno por uno o todos"
+            content: "docker volume rm elimina por nombre. docker volume prune elimina los anónimos que ningún contenedor usa."
+          - title: "Lo que el prune perdona"
+            content: "Sin la opción -a, el prune no toca los volúmenes con nombre. Con -a, borra también los que tienen nombre y están sin uso."
+        errors:
+          - "Volúmenes anónimos sin uso: {output}"
+          - "El volumen pedidos debe seguir existiendo"
+      - name: "Demuestre que el backup funciona"
+        description: "Guarde el contenido del volumen pedidos en ~/backup/pedidos.tar.gz. Después restaure el paquete en un volumen nuevo, pedidos-teste, y levante con él un segundo Redis llamado banco-teste, que muestre los tres pedidos."
+        success: "Un backup probado es el único en el que se puede confiar. Usted rescató los datos y dejó un camino de regreso."
+        tips:
+          - title: "Backup de volumen"
+            content: "Monte el volumen y el directorio ~/backup en el mismo contenedor temporal, y ejecute el tar ahí adentro."
+          - title: "Restaurar"
+            content: "Es el camino inverso: monte el volumen nuevo y extraiga con tar -xzf ARCHIVO -C DIRECTORIO."
+          - title: "¿La base arrancó vacía?"
+            content: "El dump.rdb tiene que quedar en la raíz del volumen, y Redis solo lee ese archivo al iniciar. Restaure antes de levantar el banco-teste."
+        errors:
+          - "Falta un paquete válido con el dump.rdb en ~/backup/pedidos.tar.gz"
+          - "Esperando el contenedor banco-teste con el volumen pedidos-teste en /data"
+          - "Pedidos restaurados en banco-teste: {output} de 3"
+  i18n.fr: |
+    title: "Les commandes clients disparues"
+    description: "Quelqu'un a recréé le conteneur de la base de données et les commandes clients de Giropops ont disparu. Elles sont encore sur le serveur : retrouvez-les, sauvez-les et faites en sorte que cela ne se reproduise pas."
+    groups:
+      containers: conteneurs
+      volumes: volumes
+    outputs:
+      "em": "sur"
+      "(só leitura)": "(lecture seule)"
+      "em uso": "utilisé"
+      "nenhum container usa": "aucun conteneur ne l'utilise"
+    tasks:
+      - name: "Retrouvez les données perdues"
+        description: "Le conteneur banco a été supprimé puis recréé, et il est maintenant vide. L'image de Redis conserve les données dans un volume, dans le fichier dump.rdb. Trouvez le volume orphelin qui contient ce fichier et écrivez son nom complet dans ~/volume.txt, sans rien effacer."
+        success: "Trouvé. Docker avait créé un volume au nom aléatoire pour l'ancienne base, et la nouvelle en a reçu un autre, vide."
+        tips:
+          - title: "Volume orphelin"
+            content: "Supprimer un conteneur ne supprime pas son volume. docker volume ls accepte -f dangling=true pour afficher ceux que personne n'utilise."
+          - title: "Regarder à l'intérieur"
+            content: "Montez le volume dans un conteneur temporaire et listez son contenu : docker run --rm -v NOM:/v alpine:3.22 ls -l /v."
+        errors:
+          - "Il reste à écrire le nom du volume dans ~/volume.txt"
+          - "Le nom dans ~/volume.txt n'est pas celui d'un volume existant. Utilisez le nom complet"
+          - "Ce volume existe, mais ce n'est pas celui qui contient les commandes clients"
+      - name: "Transférez les données dans un volume nommé"
+        description: "Créez un volume nommé pedidos et copiez à sa racine le dump.rdb du volume que vous avez trouvé."
+        success: "Les données ont maintenant un nom que tout le monde reconnaît. La source reste en place jusqu'à ce que vous soyez sûr de vous."
+        tips:
+          - title: "Deux volumes à la fois"
+            content: "Un conteneur temporaire peut monter plusieurs volumes : répétez -v, l'un comme source (dans /origem, par exemple) et l'autre comme destination (dans /destino), et utilisez cp entre les deux."
+          - title: "Source protégée"
+            content: "Avec :ro à la fin du -v, le volume est monté en lecture seule. C'est une bonne habitude quand on récupère des données."
+        errors:
+          - "Le volume pedidos n'existe pas encore"
+          - "Le volume pedidos ne contient pas encore le dump.rdb avec les commandes clients"
+      - name: "Relancez la base avec les commandes clients"
+        description: "Recréez le conteneur banco, à partir de l'image redis:7-alpine, avec le volume pedidos monté sur /data. Les trois commandes clients doivent apparaître dans Redis."
+        success: "Les commandes clients sont de retour. Avec un nom défini, vous pouvez recréer le conteneur autant de fois que vous voulez et pointer vers le même volume."
+        tips:
+          - title: "Le volume se choisit à la création"
+            content: "Impossible de changer le volume d'un conteneur existant. Supprimez le banco vide et créez-en un autre avec -v NOM:/data."
+          - title: "Vérifier"
+            content: "docker exec banco redis-cli keys '*' liste ce que contient la base."
+        errors:
+          - "Le conteneur banco n'utilise pas encore le volume pedidos sur /data"
+          - "Commandes clients dans la base : {output} sur 3"
+      - name: "Publiez le tableau de bord directement depuis le serveur"
+        description: "Lancez un nginx:1.28-alpine nommé painel, sur le port 8080, avec le répertoire ~/painel monté en lecture seule sur /usr/share/nginx/html. Une fois qu'il est en ligne, remplacez sur le serveur le texte de ~/painel/index.html par Painel de pedidos."
+        success: "La page a changé sans rien recréer. Un répertoire du serveur convient bien à la configuration et aux fichiers que vous modifiez, et un volume aux données de l'application."
+        tips:
+          - title: "Volume ou répertoire"
+            content: "Si la source du -v est un chemin, Docker monte ce répertoire du serveur. Si c'est un nom, il utilise un volume."
+          - title: "Lecture seule"
+            content: "Ajoutez :ro à la fin : -v SOURCE:DESTINATION:ro. Le conteneur lit sans rien modifier."
+        errors:
+          - "En attente de /root/painel monté avec l'écriture à false. Actuellement : {output}"
+          - "La page sur localhost:8080 n'affiche pas encore Painel de pedidos"
+      - name: "Nettoyez ce qui est resté"
+        description: "Les commandes clients sont à l'abri, donc les volumes au nom aléatoire que personne n'utilise peuvent disparaître. Supprimez-les tous et conservez le volume pedidos."
+        success: "Il reste ce qui compte. Ce même nettoyage aurait pu effacer les commandes clients pour de bon si quelqu'un l'avait lancé avant le sauvetage."
+        tips:
+          - title: "Un par un ou tous"
+            content: "docker volume rm supprime par nom. docker volume prune supprime les volumes anonymes qu'aucun conteneur n'utilise."
+          - title: "Ce que prune épargne"
+            content: "Sans l'option -a, prune ne touche pas aux volumes nommés. Avec -a, il supprime aussi ceux qui ont un nom et ne sont pas utilisés."
+        errors:
+          - "Volumes anonymes inutilisés : {output}"
+          - "Le volume pedidos doit continuer d'exister"
+      - name: "Prouvez que la sauvegarde fonctionne"
+        description: "Enregistrez le contenu du volume pedidos dans ~/backup/pedidos.tar.gz. Restaurez ensuite l'archive dans un nouveau volume, pedidos-teste, et utilisez-le pour lancer un deuxième Redis nommé banco-teste, qui affiche les trois commandes clients."
+        success: "Une sauvegarde testée est la seule à laquelle on peut se fier. Vous avez sauvé les données et laissé un chemin de retour."
+        tips:
+          - title: "Sauvegarde d'un volume"
+            content: "Montez le volume et le répertoire ~/backup dans le même conteneur temporaire, puis lancez tar à l'intérieur."
+          - title: "Restaurer"
+            content: "C'est le chemin inverse : montez le nouveau volume et extrayez avec tar -xzf FICHIER -C RÉPERTOIRE."
+          - title: "La base a démarré vide ?"
+            content: "Le dump.rdb doit se trouver à la racine du volume, et Redis ne lit ce fichier qu'au démarrage. Restaurez avant de lancer banco-teste."
+        errors:
+          - "Il manque une archive valide contenant dump.rdb dans ~/backup/pedidos.tar.gz"
+          - "En attente du conteneur banco-teste avec le volume pedidos-teste sur /data"
+          - "Commandes clients restaurées dans banco-teste : {output} sur 3"
+  i18n.zh: |
+    title: "消失的订单"
+    description: "有人重建了数据库容器，Giropops 的订单不见了。它们其实还在服务器上：把它们找出来、救回来，并确保这种事不再发生。"
+    groups:
+      containers: 容器
+      volumes: 卷
+    outputs:
+      "em": "挂载到"
+      " (só leitura)": "（只读）"
+      "em uso": "使用中"
+      "nenhum container usa": "没有容器使用"
+    tasks:
+      - name: "找到丢失的数据"
+        description: "容器 banco 被删除后又重建了，现在里面是空的。Redis 镜像把数据保存在一个卷里的 dump.rdb 文件中。找出包含这个文件的无主卷，把它的完整名称写进 ~/volume.txt，什么都不要删。"
+        success: "找到了。Docker 给旧的数据库容器建了一个随机命名的卷，新的数据库容器又拿到了另一个空卷。"
+        tips:
+          - title: "无主的卷"
+            content: "删除容器并不会删除它的卷。docker volume ls 加上 -f dangling=true，可以列出没人使用的卷。"
+          - title: "看看里面"
+            content: "把卷挂载到一个临时容器里，列出其中的内容：docker run --rm -v 卷名:/v alpine:3.22 ls -l /v。"
+        errors:
+          - "还没有把卷名写进 ~/volume.txt"
+          - "~/volume.txt 里的名字不是一个存在的卷。请写完整名称"
+          - "这个卷存在，但订单不在它里面"
+      - name: "把数据搬到一个命名卷里"
+        description: "创建一个名为 pedidos 的卷，把你找到的那个卷里的 dump.rdb 复制到它的根目录。"
+        success: "现在，数据有了一个谁都认得出的名字。在你完全放心之前，原来的卷还留在那里。"
+        tips:
+          - title: "同时挂两个卷"
+            content: "一个临时容器可以挂载多个卷：重复使用 -v，一个作为源（比如挂在 /origem），一个作为目标（挂在 /destino），然后在两者之间用 cp 复制。"
+          - title: "保护好源头"
+            content: "在 -v 的末尾加上 :ro，卷就以只读方式挂载。抢救数据时，这是个好习惯。"
+        errors:
+          - "卷 pedidos 还不存在"
+          - "卷 pedidos 里还没有存着订单的 dump.rdb"
+      - name: "带着订单把数据库重新拉起来"
+        description: "用 redis:7-alpine 镜像重建容器 banco，把卷 pedidos 挂载到 /data。三个订单都必须出现在 Redis 里。"
+        success: "订单回来了。卷有了固定的名字，容器随你重建多少次，都可以指向同一个卷。"
+        tips:
+          - title: "卷要在创建时指定"
+            content: "已有的容器没法更换卷。删掉空的 banco，再用 -v 卷名:/data 新建一个。"
+          - title: "确认"
+            content: "docker exec banco redis-cli keys '*' 会列出数据库里有什么。"
+        errors:
+          - "容器 banco 还没有把卷 pedidos 挂载到 /data"
+          - "数据库里的订单：{output}/3"
+      - name: "直接从服务器发布看板"
+        description: "运行一个名为 painel 的 nginx:1.28-alpine 容器，使用 8080 端口，把目录 ~/painel 以只读方式挂载到 /usr/share/nginx/html。容器运行起来之后，在服务器上把 ~/painel/index.html 的文字改成 Painel de pedidos。"
+        success: "页面变了，什么都不用重建。服务器上的目录适合放配置和你要编辑的文件，卷适合放应用的数据。"
+        tips:
+          - title: "卷还是目录"
+            content: "-v 的源如果是路径，Docker 就挂载服务器上的这个目录；如果是名字，就使用卷。"
+          - title: "只读"
+            content: "在末尾加上 :ro：-v 源:目标:ro。容器只能读，不能改。"
+        errors:
+          - "等待 /root/painel 以只读方式挂载（写入为 false）。当前：{output}"
+          - "localhost:8080 上的页面还没有显示 Painel de pedidos"
+      - name: "清理遗留下来的东西"
+        description: "订单已经安全了，那些随机命名、没人使用的卷可以清掉了。把它们全部删除，保留卷 pedidos。"
+        success: "留下的都是重要的。要是有人在抢救之前就执行了这次清理，订单就彻底没了。"
+        tips:
+          - title: "逐个删还是一起删"
+            content: "docker volume rm 按名字删除。docker volume prune 会删除所有没有容器使用的匿名卷。"
+          - title: "prune 会放过什么"
+            content: "不加 -a 选项时，prune 不会动命名卷。加了 -a，没在使用的命名卷也会被删掉。"
+        errors:
+          - "未使用的匿名卷：{output} 个"
+          - "卷 pedidos 必须保留"
+      - name: "证明备份是可用的"
+        description: "把卷 pedidos 的内容保存到 ~/backup/pedidos.tar.gz。然后把这个归档包恢复到一个新卷 pedidos-teste 里，并用它启动第二个 Redis，容器名为 banco-teste，里面要能看到三个订单。"
+        success: "只有测试过的备份才值得信任。你救回了数据，还留下了一条退路。"
+        tips:
+          - title: "备份卷"
+            content: "把卷和目录 ~/backup 挂载到同一个临时容器里，然后在容器里执行 tar。"
+          - title: "恢复"
+            content: "反过来做一遍：挂载新卷，然后用 tar -xzf 文件 -C 目录 解压。"
+          - title: "数据库起来是空的？"
+            content: "dump.rdb 必须放在卷的根目录，而且 Redis 只在启动时读取这个文件。先恢复，再启动 banco-teste。"
+        errors:
+          - "~/backup/pedidos.tar.gz 还不是一个包含 dump.rdb 的有效归档包"
+          - "等待容器 banco-teste 把卷 pedidos-teste 挂载到 /data"
+          - "banco-teste 里恢复的订单：{output}/3"

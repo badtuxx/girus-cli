@@ -21,7 +21,7 @@ Desarrollada por LINUXtips, GIRUS se diferencia por ejecutarse localmente en la 
 - **Actualización Sencilla**: Comando `update` integrado que verifica, descarga e instala nuevas versiones automáticamente.
 - **Laboratorios Personalizables**: Sistema de plantillas basado en ConfigMaps de Kubernetes que facilita la creación de nuevos laboratorios.
 - **Open Source**: Proyecto completamente abierto a contribuciones de la comunidad.
-- **Multilingüe**: Además del portugués, GIRUS ahora ofrece soporte oficial para español. El sistema de plantillas permite agregar fácilmente otros idiomas.
+- **Multilingüe**: la terminal de GIRUS habla portugués, español, inglés, francés y chino simplificado. Cambie con `girus language <idioma>` (`pt`, `es`, `en`, `fr` o `zh`), o use la opción `--lang` o la variable `GIRUS_LANG` para una sola ejecución. Cada laboratorio trae los cinco idiomas en el propio archivo.
 
 ## Gestión de Repositorios y Laboratorios
 

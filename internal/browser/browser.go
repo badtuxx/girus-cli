@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/helpers"
 )
 
@@ -40,7 +42,7 @@ var screens = map[string]bool{"/": true, "/labs": true, "/plantao": true, "/sand
 // LabPath devolve o caminho da tela de um laboratório
 func LabPath(name string) (string, error) {
 	if !labName.MatchString(name) {
-		return "", fmt.Errorf("nome de laboratório inválido: %q", name)
+		return "", fmt.Errorf(common.Tr("nome de laboratório inválido: %q"), name)
 	}
 	return "/lab/" + name, nil
 }
@@ -55,7 +57,7 @@ func Address(path string) (string, error) {
 			return "", err
 		}
 	} else if !screens[path] {
-		return "", fmt.Errorf("caminho que não é uma tela do Girus: %q", path)
+		return "", fmt.Errorf(common.Tr("caminho que não é uma tela do Girus: %q"), path)
 	}
 	return Frontend + strings.TrimSuffix(path, "/"), nil
 }
@@ -81,6 +83,9 @@ func pageRoots() []string {
 	return found
 }
 
+// pageLanguages é o atributo lang da página de abertura em cada idioma do terminal
+var pageLanguages = map[string]string{"pt": "pt-BR", "es": "es", "en": "en", "fr": "fr", "zh": "zh-CN"}
+
 // page é o HTML que leva o navegador ao Girus com o código de uso único no fragmento
 // do endereço. O fragmento não é enviado ao servidor nem a outros sites: quem o lê é
 // a interface do Girus, que o troca pela sessão e o tira da barra de endereços.
@@ -89,14 +94,14 @@ func page(address, code string) []byte {
 	// O JSON do Go escapa <, > e &: o endereço não fecha a tag script
 	quoted, _ := json.Marshal(target)
 	return []byte(`<!doctype html>
-<html lang="pt-BR">
+<html lang="` + pageLanguages[common.Lang()] + `">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <title>Girus</title>
 </head>
 <body>
-<p>Abrindo o Girus...</p>
+<p>` + html.EscapeString(common.Tr("Abrindo o Girus...")) + `</p>
 <script>location.replace(` + string(quoted) + `);</script>
 </body>
 </html>
@@ -106,7 +111,7 @@ func page(address, code string) []byte {
 // writePage grava a página em uma pasta nova, que só o próprio usuário abre (0700),
 // em um arquivo que só ele lê (0600). Devolve o caminho do arquivo.
 func writePage(address, code string) (string, error) {
-	var last error = errors.New("nenhuma pasta disponível")
+	var last error = errors.New(common.Tr("nenhuma pasta disponível"))
 	for _, root := range roots() {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			last = err
@@ -132,7 +137,7 @@ func writePage(address, code string) (string, error) {
 		}
 		return path, nil
 	}
-	return "", fmt.Errorf("não foi possível gravar a página de abertura: %v", last)
+	return "", fmt.Errorf(common.Tr("não foi possível gravar a página de abertura: %v"), last)
 }
 
 // remove apaga a página de uma pasta de abertura e a pasta, se ficar vazia. Nunca

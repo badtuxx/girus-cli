@@ -5,8 +5,6 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-
-	"github.com/badtuxx/girus-cli/internal/common"
 )
 
 // ImageTag é a linha de versão das imagens do Girus que este CLI instala, a mesma
@@ -14,26 +12,24 @@ import (
 // estiver publicado como latest no dia.
 const ImageTag = "1.0"
 
-//go:embed manifests/*.yaml manifests_es/*.yaml
+// Os manifestos são os mesmos em qualquer idioma do terminal. Cada laboratório é
+// escrito em português e traz as traduções no próprio ConfigMap, nas chaves
+// i18n.<idioma>: quem escolhe o texto é o backend, pelo idioma pedido em cada chamada.
+//
+//go:embed manifests/*.yaml
 var ManifestFS embed.FS
 
+const manifestDir = "manifests"
+
 func GetManifest(name string) ([]byte, error) {
-	dir := "manifests"
-	if common.Lang() == "es" {
-		dir = "manifests_es"
-	}
 	// embed.FS sempre usa "/" como separador, independente do SO.
 	// Usar path.Join (não filepath.Join) garante o caminho correto no Windows.
-	return fs.ReadFile(ManifestFS, path.Join(dir, name))
+	return fs.ReadFile(ManifestFS, path.Join(manifestDir, name))
 }
 
 // ListManifests retorna uma lista de nomes de todos os arquivos YAML no diretório de manifests
 func ListManifests() ([]string, error) {
-	dir := "manifests"
-	if common.Lang() == "es" {
-		dir = "manifests_es"
-	}
-	entries, err := fs.ReadDir(ManifestFS, dir)
+	entries, err := fs.ReadDir(ManifestFS, manifestDir)
 	if err != nil {
 		return nil, err
 	}

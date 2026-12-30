@@ -6,12 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/common"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 )
@@ -78,7 +78,7 @@ func readAPIToken(ctx context.Context) (string, error) {
 	cmd := KubectlContext(ctx, "get", "secret", TokenSecret, "-n", TokenNamespace, "--ignore-not-found", "-o", "jsonpath={.data."+TokenKey+"}")
 	out, err := cmd.Output()
 	if err != nil {
-		return "", errors.New("não foi possível ler o Secret " + TokenSecret)
+		return "", fmt.Errorf(common.Tr("não foi possível ler o Secret %s"), TokenSecret)
 	}
 	encoded := strings.TrimSpace(string(out))
 	if encoded == "" {
@@ -86,7 +86,7 @@ func readAPIToken(ctx context.Context) (string, error) {
 	}
 	raw, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return "", errors.New("o Secret " + TokenSecret + " não está em base64")
+		return "", fmt.Errorf(common.Tr("o Secret %s não está em base64"), TokenSecret)
 	}
 	return strings.TrimSpace(string(raw)), nil
 }
@@ -112,12 +112,12 @@ func EnsureAPIToken() error {
 		"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": TokenNamespace},
 	})
 	if stderr, err := kubectlInput(ctx, namespace, "apply", "-f", "-"); err != nil {
-		return fmt.Errorf("não foi possível criar o namespace %s: %v %s", TokenNamespace, err, strings.TrimSpace(stderr))
+		return fmt.Errorf(common.Tr("não foi possível criar o namespace %s: %v %s"), TokenNamespace, err, strings.TrimSpace(stderr))
 	}
 
 	token, err := NewAPIToken()
 	if err != nil {
-		return fmt.Errorf("não foi possível sortear o token do cluster: %v", err)
+		return fmt.Errorf(common.Tr("não foi possível sortear o token do cluster: %v"), err)
 	}
 	// create, e não apply: o apply guardaria uma cópia do token em uma anotação do Secret
 	secret, _ := json.Marshal(map[string]any{
@@ -131,12 +131,12 @@ func EnsureAPIToken() error {
 			for _, hidden := range []string{token, base64.StdEncoding.EncodeToString([]byte(token))} {
 				stderr = strings.ReplaceAll(stderr, hidden, "***")
 			}
-			return fmt.Errorf("não foi possível criar o Secret %s: %v %s", TokenSecret, err, strings.TrimSpace(stderr))
+			return fmt.Errorf(common.Tr("não foi possível criar o Secret %s: %v %s"), TokenSecret, err, strings.TrimSpace(stderr))
 		}
 		// Outro processo criou primeiro: vale o que ficou no cluster
 		token, err = readAPIToken(ctx)
 		if err != nil || token == "" {
-			return errors.New("o Secret " + TokenSecret + " existe, mas não foi possível ler o token")
+			return fmt.Errorf(common.Tr("o Secret %s existe, mas não foi possível ler o token"), TokenSecret)
 		}
 	}
 	rememberAPIToken(token)

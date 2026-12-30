@@ -112,3 +112,253 @@ data:
           - command: "tar -tzf ~/loja-backup.tar.gz | grep -cE 'loja/(config/(app|banco).conf|logs/(acesso|pedidos).log|erros.txt)$'"
             expectedOutput: "5"
             errorMessage: "O backup tem {output} dos 5 arquivos da loja"
+  i18n.en: |
+    title: "First day on the server"
+    description: "You have just been given access to a Giropops server. Walk through the directories, organize the files, find what matters and keep it all in a backup."
+    groups:
+      diretórios: directories
+      arquivos: files
+    outputs:
+      "diretório": "directory"
+    tasks:
+      - name: "Find out where you are"
+        description: "Before touching anything, look at what is there. List the contents of the entrada directory, with the details of each file."
+        success: "Four loose files: two configuration files and two logs. Time to tidy up."
+        tips:
+          - title: "Listing"
+            content: "ls lists files. The -l option shows owner, size and date."
+          - title: "Your home"
+            content: "The tilde (~) is a shortcut for your home directory. The directory is at ~/entrada."
+        errors:
+          - "Waiting for you to list the files with details"
+      - name: "Create the store layout"
+        description: "Create the loja directory in your home directory and, inside it, config and logs."
+        success: "A place for everything. Look at the new blocks on the map."
+        tips:
+          - title: "Creating directories"
+            content: "mkdir creates directories. With -p, it also creates the missing ones along the path."
+        errors:
+          - "The ~/loja/config directory is missing"
+          - "The ~/loja/logs directory is missing"
+      - name: "Move the files to the right place"
+        description: "Take the .conf files to loja/config and the .log files to loja/logs. The entrada directory must end up empty."
+        success: "Four files moved with two commands. The shell replaces the asterisk with the names before mv runs."
+        tips:
+          - title: "Several at once"
+            content: "The asterisk stands for any text: *.conf means every file ending in .conf."
+          - title: "Moving"
+            content: "mv source destination. If the destination is a directory, the files go inside it."
+        errors:
+          - ".conf files in loja/config: {output} of 2"
+          - ".log files in loja/logs: {output} of 2"
+          - "There are still files in ~/entrada: {output}"
+      - name: "Find the errors"
+        description: "The team wants to know what went wrong today. Put every line with ERRO from the logs into a new file, ~/loja/erros.txt."
+        success: "Two errors set apart: a payment and a stock issue. Filtering and redirecting is what you will do most on a server."
+        tips:
+          - title: "Searching text"
+            content: "grep WORD file shows only the lines that contain the word."
+          - title: "Keeping the output"
+            content: "The > sign sends the output of a command to a file instead of the screen."
+        errors:
+          - "The ~/loja/erros.txt file is missing"
+          - "The file must have only the 2 lines with ERRO. Now: {output} (lines with ERRO/total lines)"
+      - name: "Make a backup you can restore"
+        description: "Pack the whole loja directory into ~/loja-backup.tar.gz. A backup that does not open is not a backup, so check its contents."
+        success: "Backup made and checked. You organized, investigated and protected a server on your first day."
+        tips:
+          - title: "Packing"
+            content: "tar creates archives: c to create, z to compress, f to name the file."
+          - title: "Clean path"
+            content: "With -C ~ tar enters your home directory before packing, and the archive stores loja/... instead of the full path."
+        errors:
+          - "A valid backup at ~/loja-backup.tar.gz is missing"
+          - "The backup has {output} of the 5 store files"
+  i18n.es: |
+    title: "Primer día en el servidor"
+    description: "Acaba de recibir acceso a un servidor de Giropops. Recorra los directorios, organice los archivos, encuentre lo que importa y guarde todo en un backup."
+    groups:
+      diretórios: directorios
+      arquivos: archivos
+    outputs:
+      "diretório": "directorio"
+    tasks:
+      - name: "Descubra dónde está"
+        description: "Antes de tocar cualquier cosa, vea lo que hay. Liste el contenido del directorio entrada, con los detalles de cada archivo."
+        success: "Son cuatro archivos sueltos: dos de configuración y dos de log. Vamos a poner orden."
+        tips:
+          - title: "Listar"
+            content: "ls lista archivos. La opción -l muestra dueño, tamaño y fecha."
+          - title: "Su carpeta"
+            content: "La virgulilla (~) es un atajo para su carpeta personal. El directorio está en ~/entrada."
+        errors:
+          - "Esperando que liste los archivos con detalles"
+      - name: "Cree la estructura de la tienda"
+        description: "Cree el directorio loja en su carpeta personal y, dentro de él, config y logs."
+        success: "Cada cosa en su lugar. Vea los bloques nuevos en el mapa."
+        tips:
+          - title: "Crear directorios"
+            content: "mkdir crea directorios. Con -p, también crea los que faltan en la ruta."
+        errors:
+          - "Falta el directorio ~/loja/config"
+          - "Falta el directorio ~/loja/logs"
+      - name: "Mueva los archivos al lugar correcto"
+        description: "Lleve los archivos .conf a loja/config y los .log a loja/logs. El directorio entrada debe quedar vacío."
+        success: "Cuatro archivos movidos con dos comandos. El shell reemplaza el asterisco por los nombres antes de que mv se ejecute."
+        tips:
+          - title: "Varios a la vez"
+            content: "El asterisco vale por cualquier texto: *.conf representa todos los archivos que terminan en .conf."
+          - title: "Mover"
+            content: "mv origen destino. Si el destino es un directorio, los archivos van dentro de él."
+        errors:
+          - "Archivos .conf en loja/config: {output} de 2"
+          - "Archivos .log en loja/logs: {output} de 2"
+          - "Todavía hay archivos en ~/entrada: {output}"
+      - name: "Encuentre los errores"
+        description: "El equipo quiere saber qué salió mal hoy. Separe todas las líneas con ERRO de los logs en un archivo nuevo, ~/loja/erros.txt."
+        success: "Dos errores separados: uno de pago y uno de inventario. Filtrar y redirigir es lo que más va a hacer en un servidor."
+        tips:
+          - title: "Buscar texto"
+            content: "grep PALABRA archivo muestra solo las líneas que tienen la palabra."
+          - title: "Guardar la salida"
+            content: "El signo > envía la salida de un comando a un archivo, en vez de a la pantalla."
+        errors:
+          - "Falta el archivo ~/loja/erros.txt"
+          - "El archivo debe tener solo las 2 líneas con ERRO. Ahora: {output} (con error/total)"
+      - name: "Haga un backup que se pueda restaurar"
+        description: "Comprima el directorio loja completo en ~/loja-backup.tar.gz. Un backup que no abre no es un backup, así que revise su contenido."
+        success: "Backup hecho y verificado. Organizó, investigó y protegió un servidor en su primer día."
+        tips:
+          - title: "Empaquetar"
+            content: "tar crea paquetes: c para crear, z para comprimir, f para indicar el nombre del archivo."
+          - title: "Ruta limpia"
+            content: "Con -C ~ tar entra en su carpeta personal antes de empaquetar, y el paquete guarda loja/... en vez de la ruta completa."
+        errors:
+          - "Falta un backup válido en ~/loja-backup.tar.gz"
+          - "El backup tiene {output} de los 5 archivos de la tienda"
+  i18n.fr: |
+    title: "Premier jour sur le serveur"
+    description: "Vous venez de recevoir l'accès à un serveur de Giropops. Parcourez les répertoires, organisez les fichiers, trouvez ce qui compte et gardez le tout dans une sauvegarde."
+    groups:
+      diretórios: répertoires
+      arquivos: fichiers
+    outputs:
+      "diretório": "répertoire"
+      "# bytes": "# octets"
+    tasks:
+      - name: "Découvrez où vous êtes"
+        description: "Avant de toucher à quoi que ce soit, regardez ce qui existe. Listez le contenu du répertoire entrada, avec les détails de chaque fichier."
+        success: "Quatre fichiers en vrac : deux de configuration et deux de log. Mettons de l'ordre."
+        tips:
+          - title: "Lister"
+            content: "ls liste les fichiers. L'option -l affiche le propriétaire, la taille et la date."
+          - title: "Votre dossier"
+            content: "Le tilde (~) est un raccourci vers votre répertoire personnel. Le répertoire entrada correspond donc à ~/entrada."
+        errors:
+          - "En attente : listez les fichiers avec leurs détails"
+      - name: "Créez la structure de la boutique"
+        description: "Créez le répertoire loja dans votre répertoire personnel et, à l'intérieur, config et logs."
+        success: "Chaque chose à sa place. Regardez les nouveaux blocs sur la carte."
+        tips:
+          - title: "Créer des répertoires"
+            content: "mkdir crée des répertoires. Avec -p, il crée aussi ceux qui manquent sur le chemin."
+        errors:
+          - "Il manque le répertoire ~/loja/config"
+          - "Il manque le répertoire ~/loja/logs"
+      - name: "Déplacez les fichiers au bon endroit"
+        description: "Mettez les fichiers .conf dans loja/config et les .log dans loja/logs. Le répertoire entrada doit finir vide."
+        success: "Quatre fichiers déplacés en deux commandes. Le shell remplace l'astérisque par les noms avant que mv s'exécute."
+        tips:
+          - title: "Plusieurs à la fois"
+            content: "L'astérisque remplace n'importe quel texte : *.conf désigne tous les fichiers qui se terminent par .conf."
+          - title: "Déplacer"
+            content: "mv source destination. Si la destination est un répertoire, les fichiers vont dedans."
+        errors:
+          - "Fichiers .conf dans loja/config : {output} sur 2"
+          - "Fichiers .log dans loja/logs : {output} sur 2"
+          - "Il reste des fichiers dans ~/entrada : {output}"
+      - name: "Trouvez les erreurs"
+        description: "L'équipe veut savoir ce qui a mal tourné aujourd'hui. Isolez toutes les lignes des logs qui contiennent ERRO dans un nouveau fichier, ~/loja/erros.txt."
+        success: "Deux erreurs isolées : un paiement et un problème de stock. Filtrer et rediriger, c'est ce que vous ferez le plus sur un serveur."
+        tips:
+          - title: "Chercher du texte"
+            content: "grep MOT fichier n'affiche que les lignes qui contiennent le mot."
+          - title: "Garder la sortie"
+            content: "Le signe > envoie la sortie d'une commande dans un fichier, au lieu de l'écran."
+        errors:
+          - "Il manque le fichier ~/loja/erros.txt"
+          - "Le fichier ne doit contenir que les 2 lignes avec ERRO. Actuellement : {output} (avec erreur/total)"
+      - name: "Faites une sauvegarde que l'on peut restaurer"
+        description: "Compressez tout le répertoire loja dans ~/loja-backup.tar.gz. Une sauvegarde qui ne s'ouvre pas n'est pas une sauvegarde, alors vérifiez son contenu."
+        success: "Sauvegarde faite et vérifiée. Vous avez organisé, examiné et protégé un serveur dès votre premier jour."
+        tips:
+          - title: "Archiver"
+            content: "tar crée des archives : c pour créer, z pour compresser, f pour indiquer le nom du fichier."
+          - title: "Chemin propre"
+            content: "Avec -C ~ tar se place dans votre répertoire personnel avant d'archiver, et l'archive contient loja/... au lieu du chemin complet."
+        errors:
+          - "Il manque une sauvegarde valide dans ~/loja-backup.tar.gz"
+          - "La sauvegarde contient {output} des 5 fichiers de la boutique"
+  i18n.zh: |
+    title: "服务器上的第一天"
+    description: "你刚拿到 Giropops 一台服务器的访问权限。逛一逛目录，整理文件，找出重要的内容，再把这一切存进备份。"
+    groups:
+      diretórios: 目录
+      arquivos: 文件
+    outputs:
+      "diretório": "目录"
+      "# bytes": "# 字节"
+    tasks:
+      - name: "弄清楚你在哪里"
+        description: "动手之前，先看看有什么。列出 entrada 目录的内容，并显示每个文件的详细信息。"
+        success: "一共四个零散的文件：两个配置文件，两个日志文件。开始整理吧。"
+        tips:
+          - title: "列出文件"
+            content: "ls 用来列出文件。-l 选项会显示所有者、大小和日期。"
+          - title: "你的主目录"
+            content: "波浪号（~）是主目录的简写。这个目录在 ~/entrada。"
+        errors:
+          - "等待你列出文件的详细信息"
+      - name: "创建商店的目录结构"
+        description: "在你的主目录下创建 loja 目录，再在里面创建 config 和 logs。"
+        success: "每样东西都有了自己的位置。看看地图上新出现的方块。"
+        tips:
+          - title: "创建目录"
+            content: "mkdir 用来创建目录。加上 -p，路径中缺少的目录也会一并创建。"
+        errors:
+          - "缺少目录 ~/loja/config"
+          - "缺少目录 ~/loja/logs"
+      - name: "把文件移到正确的位置"
+        description: "把 .conf 文件移到 loja/config，把 .log 文件移到 loja/logs。entrada 目录最后应该是空的。"
+        success: "两条命令移动了四个文件。在 mv 运行之前，shell 会先把星号替换成文件名。"
+        tips:
+          - title: "一次处理多个"
+            content: "星号可以代表任意文本：*.conf 表示所有以 .conf 结尾的文件。"
+          - title: "移动"
+            content: "mv 源 目标。如果目标是一个目录，文件就会被移到它里面。"
+        errors:
+          - "loja/config 中的 .conf 文件：{output} 个，应为 2 个"
+          - "loja/logs 中的 .log 文件：{output} 个，应为 2 个"
+          - "~/entrada 里还有文件：{output}"
+      - name: "找出错误"
+        description: "团队想知道今天出了什么问题。把 logs 目录下日志里所有带 ERRO 的行单独存到一个新文件 ~/loja/erros.txt 中。"
+        success: "筛出了两条错误：一条是支付，一条是库存。过滤和重定向是你在服务器上最常做的事。"
+        tips:
+          - title: "搜索文本"
+            content: "grep 关键词 文件 只显示包含该关键词的行。"
+          - title: "保存输出"
+            content: "符号 > 把命令的输出写入文件，而不是显示在屏幕上。"
+        errors:
+          - "缺少文件 ~/loja/erros.txt"
+          - "文件里只能有那 2 行带 ERRO 的内容。现在：{output}（带错误的行数/总行数）"
+      - name: "做一个能恢复的备份"
+        description: "把整个 loja 目录压缩成 ~/loja-backup.tar.gz。打不开的备份不算备份，所以要检查它的内容。"
+        success: "备份已完成并检查过。第一天，你就整理、排查并保护了一台服务器。"
+        tips:
+          - title: "打包"
+            content: "tar 用来打包：c 表示创建，z 表示压缩，f 用来指定文件名。"
+          - title: "干净的路径"
+            content: "加上 -C ~，tar 会先进入你的主目录再打包，这样包里保存的是 loja/...，而不是完整路径。"
+        errors:
+          - "~/loja-backup.tar.gz 处没有有效的备份"
+          - "备份里只有商店 5 个文件中的 {output} 个"

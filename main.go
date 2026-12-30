@@ -9,10 +9,14 @@ import (
 )
 
 func main() {
-	cfg := common.LoadConfig()
-	common.SetLanguage(cfg.Language)
-	if err := cmd.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "Erro ao executar o comando: %s\n", err)
+	// O idioma já foi decidido na carga do pacote common: --lang, GIRUS_LANG, o
+	// arquivo de configuração e, por fim, o português
+	err := cmd.Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, common.Tr("Erro ao executar o comando: %s\n"), err)
+	}
+	cmd.LanguageHint()
+	if err != nil {
 		os.Exit(1)
 	}
 }

@@ -215,3 +215,310 @@ data:
           - command: "aws s3api list-buckets --query \"length(Buckets[?starts_with(Name, 'giropops-loja-')])\" --output text 2>/dev/null"
             expectedOutput: "0"
             errorMessage: "Ainda existe bucket da loja na nuvem"
+  i18n.en: |
+    title: "Infrastructure becomes code"
+    description: "At Giropops, each bucket was created by hand by someone who has already left, and nobody knows how to rebuild it. Describe the store infrastructure in a file, watch Terraform create, change and replace the real resource, and tear everything down with one command."
+    groups:
+      arquivos: files
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Prepare the project"
+        description: "The project lives in ~/loja and already has providers.tf, the file that says which cloud Terraform will use. Read the file and initialize the project."
+        success: "The provider is in .terraform and the chosen version is locked in .terraform.lock.hcl, so everyone on the team uses the same one."
+        tips:
+          - title: "Provider"
+            content: "Terraform does not know any cloud on its own. A plugin talks to AWS: the provider, declared in required_providers."
+          - title: "The command"
+            content: "terraform init reads the files in the current directory and installs the providers they ask for. Here it takes about 15 seconds, because the AWS provider is large."
+        errors:
+          - "The project in ~/loja has not been initialized yet"
+      - name: "Create the first resource"
+        description: "In ~/loja/main.tf, declare an S3 bucket called giropops-loja-dev, with the resource name loja. Look at the plan and apply."
+        success: "You wrote what you wanted, and Terraform figured out what to do. The bucket appears on the map twice: in the cloud and in the state, which is Terraform's memory."
+        tips:
+          - title: "The block"
+            content: "A resource is a block in the form resource \"TYPE\" \"NAME\" { ... }. The type for a bucket is aws_s3_bucket, and its name in the cloud goes in the bucket argument."
+          - title: "Planning and applying"
+            content: "terraform plan shows what would be done, without doing it. terraform apply shows the same plan and asks for confirmation before running it."
+        errors:
+          - "The state does not have the resource aws_s3_bucket.loja with the bucket giropops-loja-dev yet"
+          - "The bucket giropops-loja-dev does not exist in the cloud yet"
+      - name: "Change what already exists"
+        description: "Finance wants to know which team owns each resource. In the code, add a tag with the key time and the value plataforma to the bucket, and apply."
+        success: "Terraform compared the code with the state and applied only the difference. Changing infrastructure is now a matter of editing a file."
+        tips:
+          - title: "Tags"
+            content: "The tags argument of a resource takes a map: tags = { key = \"value\" }."
+          - title: "Read the plan"
+            content: "The tilde (~) in the plan means an in-place change: the bucket stays the same and only the tag is added. A plus sign means creation, and a minus sign means removal."
+        errors:
+          - "The tag with the key time must be applied by Terraform: declare it in the resource and run apply"
+          - "The bucket in the cloud does not have a tag with the key time and the value plataforma yet"
+      - name: "One codebase, several environments"
+        description: "The same code must work for production. Create the variable ambiente, with dev as the default value, use it to build the bucket name and apply with ambiente set to prod. In the end the bucket giropops-loja-prod must exist, and giropops-loja-dev must be gone."
+        success: "One line changed and Terraform replaced the whole bucket. Reading the plan before applying is what separates a safe change from an incident."
+        tips:
+          - title: "Declaring and using"
+            content: "variable \"ambiente\" { default = \"dev\" } declares the variable. Inside a string, it goes in as \"giropops-loja-${var.ambiente}\"."
+          - title: "Passing the value"
+            content: "On the command line, use -var ambiente=prod. To keep the value next to the code, write ambiente = \"prod\" in the file terraform.tfvars, which Terraform reads automatically."
+          - title: "Read the plan"
+            content: "A bucket name cannot be changed. The plan warns you with the message must be replaced: Terraform deletes the old bucket and creates another one."
+        errors:
+          - "The variable ambiente still needs to be declared in a .tf file in ~/loja"
+          - "Terraform does not manage the bucket giropops-loja-prod yet (in the state: {output})"
+          - "Only the bucket giropops-loja-prod should exist in the cloud, but these exist: {output}"
+      - name: "Show the result"
+        description: "The site team needs the ARN of the bucket to configure the deploy. Create the output bucket_arn with the ARN of the bucket and apply."
+        success: "The ARN only exists after the bucket is created, but you still referenced it in the code. Terraform works out the order by itself."
+        tips:
+          - title: "Output"
+            content: "output \"NAME\" { value = ... } publishes a value after the apply. This is how a project hands information to people and to other projects."
+          - title: "Reference"
+            content: "An attribute of a resource is written TYPE.NAME.ATTRIBUTE. The ARN of the bucket is aws_s3_bucket.loja.arn."
+        errors:
+          - "There is no output bucket_arn with the ARN of the store bucket yet"
+      - name: "Tear it all down"
+        description: "The test environment is no longer needed. Remove from the cloud everything Terraform created, without using the AWS CLI."
+        success: "Clean cloud and empty state. The code is still in the file: one apply recreates everything the same way, and that is the difference from a bucket made by hand."
+        tips:
+          - title: "The way back"
+            content: "The state knows everything Terraform created, so Terraform also knows how to undo it. See terraform -help and look for the command that destroys resources."
+        errors:
+          - "Resources still in the Terraform state: {output}"
+          - "A store bucket still exists in the cloud"
+    outputs:
+      "# linhas": "lines: #"
+      "provider instalado": "provider installed"
+      "sem tags": "no tags"
+  i18n.es: |
+    title: "La infraestructura se vuelve código"
+    description: "En Giropops, cada bucket fue creado a mano por alguien que ya se fue, y nadie sabe rehacerlo. Describa la infraestructura de la tienda en un archivo, vea a Terraform crear, modificar y reemplazar el recurso de verdad, y desmonte todo con un comando."
+    groups:
+      arquivos: archivos
+      state: state
+      nuvem: nube
+    tasks:
+      - name: "Prepare el proyecto"
+        description: "El proyecto está en ~/loja y ya tiene el providers.tf, que dice qué nube va a usar Terraform. Lea el archivo e inicialice el proyecto."
+        success: "El provider está en .terraform y la versión elegida quedó fijada en .terraform.lock.hcl, para que todo el equipo use la misma."
+        tips:
+          - title: "Provider"
+            content: "Terraform no conoce ninguna nube por sí solo. Quien habla con AWS es un plugin, el provider, declarado en required_providers."
+          - title: "El comando"
+            content: "terraform init lee los archivos del directorio actual e instala los providers pedidos. Aquí tarda unos 15 segundos, porque el provider de AWS es grande."
+        errors:
+          - "El proyecto en ~/loja todavía no está inicializado"
+      - name: "Cree el primer recurso"
+        description: "En ~/loja/main.tf, declare un bucket S3 llamado giropops-loja-dev, con el nombre de recurso loja. Revise el plan y aplique."
+        success: "Usted escribió lo que quería, y Terraform descubrió qué hacer. El bucket aparece en el mapa dos veces: en la nube y en el state, que es la memoria de Terraform."
+        tips:
+          - title: "El bloque"
+            content: "Un recurso es un bloque resource \"TIPO\" \"NOMBRE\" { ... }. El tipo del bucket es aws_s3_bucket, y su nombre en la nube va en el argumento bucket."
+          - title: "Planificar y aplicar"
+            content: "terraform plan muestra lo que se haría, sin hacerlo. terraform apply muestra el mismo plan y pide confirmación antes de ejecutar."
+        errors:
+          - "El state todavía no tiene el recurso aws_s3_bucket.loja con el bucket giropops-loja-dev"
+          - "El bucket giropops-loja-dev todavía no existe en la nube"
+      - name: "Cambie lo que ya existe"
+        description: "Finanzas quiere saber de qué equipo es cada recurso. Agregue al bucket, desde el código, el tag time con el valor plataforma, y aplique."
+        success: "Terraform comparó el código con el state y aplicó solo la diferencia. Cambiar la infraestructura pasó a ser editar un archivo."
+        tips:
+          - title: "Tags"
+            content: "tags es un argumento del recurso que recibe un mapa: tags = { clave = \"valor\" }."
+          - title: "Lea el plan"
+            content: "La virgulilla (~) en el plan significa un cambio sin recrear el recurso: el bucket sigue siendo el mismo y solo se agrega el tag. Un signo más es creación, y un signo menos es eliminación."
+        errors:
+          - "El tag time debe ser aplicado por Terraform: declárelo en el recurso y ejecute el apply"
+          - "El bucket en la nube todavía no tiene el tag time con el valor plataforma"
+      - name: "Un código, varios entornos"
+        description: "El mismo código tiene que servir para producción. Cree la variable ambiente, con dev como valor por defecto, úsela para armar el nombre del bucket y aplique con ambiente igual a prod. Al final debe existir el bucket giropops-loja-prod, y ya no el giropops-loja-dev."
+        success: "Cambió una línea y Terraform reemplazó el bucket entero. Leer el plan antes de aplicar es lo que separa un cambio tranquilo de un incidente."
+        tips:
+          - title: "Declarar y usar"
+            content: "variable \"ambiente\" { default = \"dev\" } declara la variable. Dentro de un texto, entra como \"giropops-loja-${var.ambiente}\"."
+          - title: "Pasar el valor"
+            content: "En la línea de comandos, use -var ambiente=prod. Para que el valor quede guardado junto al código, escriba ambiente = \"prod\" en el archivo terraform.tfvars, que Terraform lee por su cuenta."
+          - title: "Lea el plan"
+            content: "El nombre de un bucket no se puede cambiar. El plan avisa con must be replaced: Terraform borra el bucket anterior y crea otro."
+        errors:
+          - "Falta declarar la variable ambiente en un archivo .tf de ~/loja"
+          - "Terraform todavía no gestiona el bucket giropops-loja-prod (en el state: {output})"
+          - "En la nube debería existir solo el bucket giropops-loja-prod, y existen: {output}"
+      - name: "Muestre el resultado"
+        description: "El equipo del sitio necesita el ARN del bucket para configurar el deploy. Cree el output bucket_arn con el ARN del bucket y aplique."
+        success: "El ARN solo existe después de que el bucket se crea, y aun así usted lo referenció en el código. Terraform resuelve el orden por su cuenta."
+        tips:
+          - title: "Output"
+            content: "output \"NOMBRE\" { value = ... } publica un valor después del apply. Así es como un proyecto entrega información a personas y a otros proyectos."
+          - title: "Referencia"
+            content: "Un atributo de un recurso se escribe TIPO.NOMBRE.ATRIBUTO. El ARN del bucket es aws_s3_bucket.loja.arn."
+        errors:
+          - "Todavía no hay un output bucket_arn con el ARN del bucket de la tienda"
+      - name: "Desmonte todo"
+        description: "El entorno de prueba ya no hace falta. Elimine de la nube todo lo que Terraform creó, sin usar la AWS CLI."
+        success: "Nube limpia y state vacío. El código sigue en el archivo: un apply recrea todo igual, y esa es la diferencia con el bucket hecho a mano."
+        tips:
+          - title: "El camino de vuelta"
+            content: "El state sabe todo lo que Terraform creó, así que Terraform también sabe deshacerlo. Vea terraform -help y busque el comando que destruye."
+        errors:
+          - "El state de Terraform todavía tiene {output} recursos"
+          - "Todavía existe un bucket de la tienda en la nube"
+    outputs:
+      "# linhas": "líneas: #"
+      "sem tags": "sin tags"
+  i18n.fr: |
+    title: "L'infrastructure devient du code"
+    description: "Chez Giropops, chaque bucket a été créé à la main par quelqu'un qui a depuis quitté l'entreprise, et personne ne sait le refaire. Décrivez l'infrastructure de la boutique dans un fichier, regardez Terraform créer, modifier et remplacer la ressource pour de vrai, puis démontez tout en une commande."
+    groups:
+      arquivos: fichiers
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Préparez le projet"
+        description: "Le projet se trouve dans ~/loja et contient déjà providers.tf, qui indique quel cloud Terraform va utiliser. Lisez le fichier et initialisez le projet."
+        success: "Le provider est dans .terraform et la version choisie est verrouillée dans .terraform.lock.hcl, pour que toute l'équipe utilise la même."
+        tips:
+          - title: "Provider"
+            content: "Terraform ne connaît aucun cloud par lui-même. C'est un plugin qui parle à AWS : le provider, déclaré dans required_providers."
+          - title: "La commande"
+            content: "terraform init lit les fichiers du répertoire courant et installe les providers demandés. Ici, il prend environ 15 secondes, car le provider AWS est volumineux."
+        errors:
+          - "Le projet dans ~/loja n'a pas encore été initialisé"
+      - name: "Créez la première ressource"
+        description: "Dans ~/loja/main.tf, déclarez un bucket S3 appelé giropops-loja-dev, avec le nom de ressource loja. Consultez le plan et appliquez."
+        success: "Vous avez écrit ce que vous vouliez, et Terraform a trouvé quoi faire. Le bucket apparaît deux fois sur la carte : dans le cloud et dans le state, qui est la mémoire de Terraform."
+        tips:
+          - title: "Le bloc"
+            content: "Une ressource est un bloc resource \"TYPE\" \"NOM\" { ... }. Le type du bucket est aws_s3_bucket, et son nom dans le cloud va dans l'argument bucket."
+          - title: "Planifier et appliquer"
+            content: "terraform plan montre ce qui serait fait, sans le faire. terraform apply montre le même plan et demande une confirmation avant d'exécuter."
+        errors:
+          - "Le state ne contient pas encore la ressource aws_s3_bucket.loja avec le bucket giropops-loja-dev"
+          - "Le bucket giropops-loja-dev n'existe pas encore dans le cloud"
+      - name: "Modifiez ce qui existe déjà"
+        description: "Le service financier veut savoir à quelle équipe appartient chaque ressource. Ajoutez au bucket, par le code, le tag time avec la valeur plataforma, puis appliquez."
+        success: "Terraform a comparé le code avec le state et n'a appliqué que la différence. Modifier l'infrastructure revient maintenant à éditer un fichier."
+        tips:
+          - title: "Tags"
+            content: "tags est un argument de la ressource qui reçoit une map : tags = { cle = \"valeur\" }."
+          - title: "Lisez le plan"
+            content: "Le tilde (~) dans le plan signifie une modification sur place : le bucket reste le même et seul le tag est ajouté. Un signe plus indique une création, un signe moins une suppression."
+        errors:
+          - "Le tag time doit être appliqué par Terraform : déclarez-le dans la ressource et lancez apply"
+          - "Le bucket dans le cloud n'a pas encore le tag time avec la valeur plataforma"
+      - name: "Un code, plusieurs environnements"
+        description: "Le même code doit servir pour la production. Créez la variable ambiente, avec dev comme valeur par défaut, utilisez-la pour construire le nom du bucket et appliquez avec ambiente égal à prod. À la fin, le bucket giropops-loja-prod doit exister, et giropops-loja-dev ne doit plus exister."
+        success: "Une ligne a changé et Terraform a remplacé le bucket entier. Lire le plan avant d'appliquer, c'est ce qui sépare un changement tranquille d'un incident."
+        tips:
+          - title: "Déclarer et utiliser"
+            content: "variable \"ambiente\" { default = \"dev\" } déclare la variable. Dans une chaîne, elle s'insère ainsi : \"giropops-loja-${var.ambiente}\"."
+          - title: "Passer la valeur"
+            content: "En ligne de commande, utilisez -var ambiente=prod. Pour conserver la valeur à côté du code, écrivez ambiente = \"prod\" dans le fichier terraform.tfvars, que Terraform lit tout seul."
+          - title: "Lisez le plan"
+            content: "Le nom d'un bucket ne peut pas être modifié. Le plan le signale par must be replaced : Terraform supprime l'ancien bucket et en crée un autre."
+        errors:
+          - "Il manque la déclaration de la variable ambiente dans un fichier .tf de ~/loja"
+          - "Terraform ne gère pas encore le bucket giropops-loja-prod (dans le state : {output})"
+          - "Dans le cloud, seul le bucket giropops-loja-prod devrait exister, or on trouve : {output}"
+      - name: "Montrez le résultat"
+        description: "L'équipe du site a besoin de l'ARN du bucket pour configurer le déploiement. Créez l'output bucket_arn avec l'ARN du bucket et appliquez."
+        success: "L'ARN n'existe qu'une fois le bucket créé, et pourtant vous l'avez référencé dans le code. Terraform détermine l'ordre tout seul."
+        tips:
+          - title: "Output"
+            content: "output \"NOM\" { value = ... } publie une valeur après l'apply. C'est ainsi qu'un projet transmet des informations aux personnes et aux autres projets."
+          - title: "Référence"
+            content: "Un attribut d'une ressource s'écrit TYPE.NOM.ATTRIBUT. L'ARN du bucket est aws_s3_bucket.loja.arn."
+        errors:
+          - "Il n'y a pas encore d'output bucket_arn avec l'ARN du bucket de la boutique"
+      - name: "Démontez tout"
+        description: "L'environnement de test n'est plus utile. Supprimez du cloud tout ce que Terraform a créé, sans utiliser l'AWS CLI."
+        success: "Cloud propre et state vide. Le code est toujours dans le fichier : un apply recrée tout à l'identique, et c'est la différence avec le bucket fait à la main."
+        tips:
+          - title: "Le chemin du retour"
+            content: "Le state sait tout ce que Terraform a créé, donc Terraform sait aussi le défaire. Consultez terraform -help et cherchez la commande qui détruit."
+        errors:
+          - "Le state de Terraform contient encore {output} ressources"
+          - "Il existe encore un bucket de la boutique dans le cloud"
+    outputs:
+      "# linhas": "lignes : #"
+      "provider instalado": "provider installé"
+      "sem tags": "aucun tag"
+  i18n.zh: |
+    title: "基础设施变成代码"
+    description: "在 Giropops，每个存储桶都是某个已经离职的人手工创建的，没人知道怎么重建。把商店的基础设施写进一个文件，看 Terraform 如何真正地创建、修改和替换资源，最后用一条命令全部拆除。"
+    groups:
+      arquivos: 文件
+      state: 状态文件
+      nuvem: 云端
+    tasks:
+      - name: "准备项目"
+        description: "项目在 ~/loja 中，里面已经有 providers.tf，它说明 Terraform 要使用哪个云。阅读这个文件，然后初始化项目。"
+        success: "provider 安装在 .terraform 中，选定的版本锁定在 .terraform.lock.hcl 里，这样团队里所有人用的都是同一个版本。"
+        tips:
+          - title: "Provider"
+            content: "Terraform 自己不认识任何云。和 AWS 打交道的是一个插件，也就是 provider，它在 required_providers 中声明。"
+          - title: "命令"
+            content: "terraform init 会读取当前目录中的文件，并安装 required_providers 中声明的 provider。这里大约需要 15 秒，因为 AWS 的 provider 很大。"
+        errors:
+          - "~/loja 中的项目还没有初始化"
+      - name: "创建第一个资源"
+        description: "在 ~/loja/main.tf 中声明一个名为 giropops-loja-dev 的 S3 存储桶（bucket），资源名为 loja。先查看 plan，再 apply。"
+        success: "你写下想要的结果，Terraform 自己算出该做什么。这个存储桶在地图上出现了两次：一次在云端，一次在状态文件（state）里，那是 Terraform 的记忆。"
+        tips:
+          - title: "块"
+            content: "资源是一个 resource \"类型\" \"名称\" { ... } 块。存储桶的类型是 aws_s3_bucket，它在云上的名称写在 bucket 参数里。"
+          - title: "plan 和 apply"
+            content: "terraform plan 只显示将要执行的操作，不会真的执行。terraform apply 会显示同样的 plan，并在执行前要求确认。"
+        errors:
+          - "状态文件中还没有资源 aws_s3_bucket.loja（对应存储桶 giropops-loja-dev）"
+          - "存储桶 giropops-loja-dev 在云上还不存在"
+      - name: "修改已有的资源"
+        description: "财务想知道每个资源属于哪个团队。通过代码给存储桶（bucket）加上标签 time，值为 plataforma，然后 apply。"
+        success: "Terraform 把代码和状态文件做了比较，只应用了差异部分。从此修改基础设施就是编辑一个文件。"
+        tips:
+          - title: "标签"
+            content: "tags 是资源的一个参数，接收一个映射：tags = { 键 = \"值\" }。"
+          - title: "读懂 plan"
+            content: "plan 中的波浪号（~）表示原地修改：存储桶（bucket）还是同一个，只是加了标签。加号表示创建，减号表示删除。"
+        errors:
+          - "标签 time 必须通过 Terraform 添加：在资源中声明它，然后运行 apply"
+          - "云上的存储桶还没有值为 plataforma 的标签 time"
+      - name: "一份代码，多个环境"
+        description: "同一份代码也要能用于生产环境。创建变量 ambiente，默认值为 dev，用它来拼出存储桶（bucket）的名称，然后把 ambiente 设为 prod 再 apply。最后应该存在存储桶 giropops-loja-prod，而 giropops-loja-dev 不再存在。"
+        success: "只改了一行，Terraform 就把整个存储桶换掉了。apply 之前先读 plan，一次平稳的变更和一次事故的区别就在这里。"
+        tips:
+          - title: "声明和使用"
+            content: "variable \"ambiente\" { default = \"dev\" } 声明这个变量。在字符串里这样引用它：\"giropops-loja-${var.ambiente}\"。"
+          - title: "传入值"
+            content: "在命令行上使用 -var ambiente=prod。如果想把值和代码放在一起，就在 terraform.tfvars 文件中写上 ambiente = \"prod\"，Terraform 会自动读取它。"
+          - title: "读懂 plan"
+            content: "存储桶（bucket）的名称不能修改。plan 会用 must be replaced 提示：Terraform 会删除旧的存储桶，再创建一个新的。"
+        errors:
+          - "还需要在 ~/loja 的某个 .tf 文件中声明变量 ambiente"
+          - "Terraform 还没有管理存储桶 giropops-loja-prod（状态文件中：{output}）"
+          - "云上应该只有存储桶 giropops-loja-prod，现在有：{output}"
+      - name: "展示结果"
+        description: "网站团队需要这个存储桶的 ARN 来配置部署。创建 output bucket_arn，值为存储桶的 ARN，然后 apply。"
+        success: "ARN 要等存储桶创建之后才存在，但你在代码里照样引用了它。Terraform 会自己安排好顺序。"
+        tips:
+          - title: "Output"
+            content: "output \"名称\" { value = ... } 会在 apply 之后发布一个值。项目就是这样把信息交给人和其他项目的。"
+          - title: "引用"
+            content: "资源属性的写法是 类型.名称.属性。这个存储桶的 ARN 是 aws_s3_bucket.loja.arn。"
+        errors:
+          - "还没有包含商店存储桶 ARN 的 output bucket_arn"
+      - name: "全部拆除"
+        description: "测试环境用完了。把 Terraform 创建的所有东西从云上删除，不要使用 AWS CLI。"
+        success: "云上清空了，状态文件也空了。代码还在文件里：一次 apply 就能原样重建一切，这就是它和手工创建存储桶的区别。"
+        tips:
+          - title: "如何撤销"
+            content: "状态文件记录了 Terraform 创建的一切，所以 Terraform 也知道怎么撤销。看看 terraform -help，找到用于销毁的命令。"
+        errors:
+          - "Terraform 的状态文件中还有 {output} 个资源"
+          - "云上还有商店的存储桶"
+    outputs:
+      "# linhas": "# 行"
+      "provider instalado": "provider 已安装"
+      "sem tags": "没有标签"

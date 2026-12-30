@@ -273,3 +273,326 @@ data:
           - command: "kubectl -n lab-recursos get deploy painel -o jsonpath='{.status.readyReplicas}' 2>/dev/null"
             expectedOutput: "2"
             errorMessage: "Os pods do painel ainda não estão prontos"
+  i18n.en: |
+    title: "Memory, CPU and signs of life"
+    description: "Four Giropops applications have badly configured resources and health checks: one cannot find a node, one runs out of memory and dies, one keeps restarting and the last one gets traffic too early. Investigate and adjust requests, limits and probes."
+    groups:
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "The pod that cannot find a place"
+        description: "The relatorio Deployment has had its pod in Pending for hours. Find out what blocks scheduling and fix it: the report uses about 20Mi of memory, so a request of 32Mi is enough."
+        success: "Someone asked for 64Gi on a node that has far less than that. The request is not what the pod consumes: it is a reservation, and a reservation that fits on no node leaves the pod in Pending forever."
+        tips:
+          - title: "Who decides"
+            content: "Pending means the scheduler has not found a node for the pod yet. The reason shows up in the events, in kubectl describe pod."
+          - title: "Request"
+            content: "The request is the reservation: the scheduler only places the pod on a node that has that much free. Compare what the pod asks for with the size of the node, in kubectl describe nodes."
+          - title: "Adjusting"
+            content: "kubectl set resources deploy NAME --requests=memory=VALUE changes the request without opening the editor."
+        errors:
+          - "The relatorio Deployment has no memory request now: adjust the value instead of removing it"
+          - "The relatorio pod is not running yet"
+      - name: "The pod that dies on startup"
+        description: "The catalogo app keeps restarting and never stays up. Find out who is killing the container and adjust the catalogo Deployment so it survives, keeping a memory limit."
+        success: "The limit was 24Mi for an application that loads 40 MiB on startup. A memory limit must cover the peak, not the average."
+        tips:
+          - title: "How it died"
+            content: "In kubectl describe pod, the Last State block shows the reason and the exit code of the last run."
+          - title: "Limit"
+            content: "The limit is the ceiling. When the container goes over its memory limit, the kernel kills the process, and the reason is recorded as OOMKilled."
+          - title: "How much it needs"
+            content: "The catalogo log says how much it loads into memory on startup. The limit must cover that peak with room to spare: 64Mi is enough."
+        errors:
+          - "The catalogo Deployment has no memory limit now: raise the limit instead of removing it"
+          - "The catalogo app has not finished loading the products yet"
+      - name: "The pod the cluster will not let live"
+        description: "The vitrine app works, but its restart counter keeps going up. Find out who is restarting the container and fix the vitrine Deployment, keeping the HTTP check."
+        success: "The application was healthy, and the check was wrong. A badly configured liveness probe takes down more applications than it saves: it must point to something that only fails when the process is really stuck."
+        tips:
+          - title: "It was not the application"
+            content: "The nginx log shows no errors, only requests it answered with 404. Look at the pod events to see who asked for the restart."
+          - title: "Liveness"
+            content: "The livenessProbe is the question the cluster asks to find out whether the container is stuck. If the answer fails several times in a row, the cluster restarts the container, even if the application is fine."
+          - title: "The path"
+            content: "The check calls a path that nginx does not have. The / path exists."
+        errors:
+          - "The vitrine livenessProbe must still be HTTP and point to a path that exists"
+          - "The new vitrine pod is not ready yet"
+      - name: "The pod that takes traffic too early"
+        description: "The checkout app spends 20 seconds warming up its cache before it accepts connections, but the cluster marks the pod as ready in the first second and sends clients to it. Make the checkout Deployment become ready only when it answers HTTP on port 80."
+        success: "Now the new pod spends 20 seconds at 0/1 and only then goes into service. Liveness restarts, readiness takes the pod out of traffic: they are different questions."
+        tips:
+          - title: "Readiness"
+            content: "The readinessProbe decides whether the pod is in the list of endpoints of the Services. While it fails, the pod stays alive but gets no traffic."
+          - title: "Format"
+            content: "It has the same format as the livenessProbe: readinessProbe with httpGet, path and port, inside the container. Use the one from vitrine as a model."
+        errors:
+          - "The checkout Deployment does not have an HTTP readinessProbe on port 80 yet"
+          - "The new checkout pod is still warming up"
+      - name: "A Deployment done the right way"
+        description: "Create the painel Deployment, with 2 replicas of the nginx:1.28-alpine image. Each container reserves 10m of CPU and 16Mi of memory, can use at most 32Mi of memory, and has an HTTP readinessProbe and livenessProbe on port 80."
+        success: "A reservation for the scheduler, a ceiling to protect the neighbors and two checks with different roles. This is the minimum for a Deployment that goes to production."
+        tips:
+          - title: "Starting point"
+            content: "kubectl create deployment painel --image=nginx:1.28-alpine --replicas=2 --dry-run=client -o yaml generates the basic manifest for you to complete."
+        errors:
+          - "Waiting for the painel Deployment with 2 replicas of the nginx:1.28-alpine image"
+          - "The painel resources differ from what was asked: requests of 10m and 16Mi, memory limit of 32Mi"
+          - "The HTTP readinessProbe and livenessProbe on port 80 are missing"
+          - "The painel pods are not ready yet"
+    outputs:
+      "# de # prontos": "# of # ready"
+      "pede": "requests"
+      "de memória": "of memory"
+      "nada": "0 bytes"
+      "limite": "limit"
+      "nenhum": "not set"
+      "nenhum node comporta": "fits on no node"
+      "rodando, ainda não pronto": "running, not ready yet"
+      "pronto": "ready"
+      "encerrando": "terminating"
+      "# reinícios": "restarts: #"
+      "último fim:": "last exit:"
+  i18n.es: |
+    title: "Memoria, CPU y señales de vida"
+    description: "Cuatro aplicaciones de Giropops sufren por recursos y verificaciones de salud mal configurados: una no encuentra nodo, otra muere por falta de memoria, otra se reinicia sin parar y la última recibe tráfico antes de tiempo. Investigue y ajuste requests, limits y probes."
+    groups:
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "El pod que no encuentra lugar"
+        description: "El Deployment relatorio lleva horas con el pod en Pending. Descubra qué impide que el pod sea programado en un nodo y corríjalo: el informe usa cerca de 20Mi de memoria, así que un request de 32Mi es suficiente."
+        success: "Alguien pidió 64Gi en un nodo que tiene mucho menos que eso. El request no es el consumo: es una reserva, y una reserva que no cabe en ningún nodo deja el pod en Pending para siempre."
+        tips:
+          - title: "Quién decide"
+            content: "Pending significa que el scheduler todavía no encontró un nodo para el pod. El motivo aparece en los eventos, en kubectl describe pod."
+          - title: "Request"
+            content: "El request es la reserva: el scheduler solo coloca el pod en un nodo que tenga esa cantidad libre. Compare lo que pide el pod con el tamaño del nodo, en kubectl describe nodes."
+          - title: "Ajustar"
+            content: "kubectl set resources deploy NOMBRE --requests=memory=VALOR cambia el request sin abrir el editor."
+        errors:
+          - "El Deployment relatorio quedó sin request de memoria: ajuste el valor en lugar de quitarlo"
+          - "El pod de relatorio todavía no está en ejecución"
+      - name: "El pod que muere al iniciar"
+        description: "La aplicación catalogo se reinicia sin parar y nunca llega a quedar en pie. Descubra quién está matando el contenedor y ajuste el Deployment catalogo para que sobreviva, manteniendo un límite de memoria."
+        success: "El límite era de 24Mi para una aplicación que carga 40 MiB al iniciar. El límite de memoria debe cubrir el pico, no el promedio."
+        tips:
+          - title: "Cómo murió"
+            content: "En kubectl describe pod, el bloque Last State muestra el motivo y el código de salida de la última ejecución."
+          - title: "Limit"
+            content: "El limit es el techo. Cuando el contenedor supera el límite de memoria, el kernel termina el proceso, y el motivo queda registrado como OOMKilled."
+          - title: "Cuánto necesita"
+            content: "El log de catalogo dice cuánto carga en memoria al iniciar. El límite debe cubrir ese pico con margen: con 64Mi alcanza."
+        errors:
+          - "El Deployment catalogo quedó sin límite de memoria: aumente el límite en lugar de quitarlo"
+          - "La aplicación catalogo todavía no logró terminar de cargar los productos"
+      - name: "El pod que el clúster no deja vivir"
+        description: "La aplicación vitrine funciona, pero el contador de reinicios no deja de subir. Descubra quién está reiniciando el contenedor y corrija el Deployment vitrine, manteniendo la verificación HTTP."
+        success: "La aplicación estaba sana, y la verificación estaba mal. Una liveness mal configurada tumba más aplicaciones de las que salva: debe apuntar a algo que solo falle cuando el proceso se colgó de verdad."
+        tips:
+          - title: "No fue la aplicación"
+            content: "El log de nginx no muestra ningún error, solo solicitudes que respondió con 404. Revise en los eventos del pod quién pidió el reinicio."
+          - title: "Liveness"
+            content: "La livenessProbe es la pregunta que hace el clúster para saber si el contenedor se colgó. Si la respuesta falla varias veces seguidas, el clúster reinicia el contenedor, aunque la aplicación esté bien."
+          - title: "La ruta"
+            content: "La verificación llama a una ruta que nginx no tiene. La ruta / existe."
+        errors:
+          - "La livenessProbe de vitrine debe seguir siendo HTTP y apuntar a una ruta que exista"
+          - "El pod nuevo de vitrine todavía no está listo"
+      - name: "El pod que atiende antes de tiempo"
+        description: "La aplicación checkout tarda 20 segundos calentando el caché antes de aceptar conexiones, pero el clúster marca el pod como listo desde el primer segundo y le manda clientes. Haga que el Deployment checkout solo quede listo cuando responda HTTP en el puerto 80."
+        success: "Ahora el pod nuevo pasa 20 segundos en 0/1 y solo después entra en servicio. Liveness reinicia, readiness saca del tráfico: son preguntas distintas."
+        tips:
+          - title: "Readiness"
+            content: "La readinessProbe decide si el pod entra en la lista de endpoints de los Services. Mientras falla, el pod sigue vivo, solo que no recibe tráfico."
+          - title: "Formato"
+            content: "Tiene el mismo formato que la livenessProbe: readinessProbe con httpGet, path y port, dentro del contenedor. Use la de vitrine como modelo."
+        errors:
+          - "El Deployment checkout todavía no tiene una readinessProbe HTTP en el puerto 80"
+          - "El pod nuevo de checkout todavía está calentando el caché"
+      - name: "Un Deployment bien hecho"
+        description: "Cree el Deployment painel, con 2 réplicas de la imagen nginx:1.28-alpine. Cada contenedor reserva 10m de CPU y 16Mi de memoria, puede usar como máximo 32Mi de memoria y tiene readinessProbe y livenessProbe HTTP en el puerto 80."
+        success: "Reserva para el scheduler, techo para proteger a los vecinos y dos verificaciones con funciones distintas. Eso es lo mínimo para un Deployment que va a producción."
+        tips:
+          - title: "Punto de partida"
+            content: "kubectl create deployment painel --image=nginx:1.28-alpine --replicas=2 --dry-run=client -o yaml genera el manifiesto básico para que usted lo complete."
+        errors:
+          - "Se espera el Deployment painel con 2 réplicas de la imagen nginx:1.28-alpine"
+          - "Los recursos de painel no coinciden con lo pedido: requests de 10m y 16Mi, límite de 32Mi de memoria"
+          - "Faltan la readinessProbe y la livenessProbe HTTP en el puerto 80"
+          - "Los pods de painel todavía no están listos"
+    outputs:
+      "# de # prontos": "listos: # de #"
+      "pede": "pide"
+      "de memória": "de memoria"
+      "nada": "0 bytes"
+      "limite": "límite"
+      "nenhum": "sin definir"
+      "nenhum node comporta": "no cabe en ningún nodo"
+      "rodando, ainda não pronto": "en ejecución, todavía no listo"
+      "pronto": "listo"
+      "encerrando": "terminando"
+      "# reinícios": "reinicios: #"
+      "último fim:": "última terminación:"
+  i18n.fr: |
+    title: "Mémoire, CPU et signes de vie"
+    description: "Quatre applications de Giropops souffrent de ressources et de contrôles de santé mal configurés : l'une ne trouve pas de nœud, une autre meurt faute de mémoire, une autre redémarre sans arrêt et la dernière reçoit du trafic trop tôt. Enquêtez et ajustez les requests, les limits et les sondes."
+    groups:
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "Le pod qui ne trouve pas de place"
+        description: "Le Deployment relatorio a son pod en Pending depuis des heures. Trouvez ce qui empêche la planification et corrigez le problème : l'application relatorio utilise près de 20Mi de mémoire, donc une request de 32Mi suffit."
+        success: "Quelqu'un a demandé 64Gi sur un nœud qui en a bien moins. La request n'est pas la consommation : c'est une réservation, et une réservation qui ne tient sur aucun nœud laisse le pod en Pending pour toujours."
+        tips:
+          - title: "Qui décide"
+            content: "Pending signifie que le scheduler n'a pas encore trouvé de nœud pour le pod. La raison apparaît dans les événements, dans kubectl describe pod."
+          - title: "Request"
+            content: "La request est la réservation : le scheduler ne place le pod que sur un nœud qui dispose de cette quantité libre. Comparez ce que demande le pod avec la taille du nœud, dans kubectl describe nodes."
+          - title: "Ajuster"
+            content: "kubectl set resources deploy NOM --requests=memory=VALEUR modifie la request sans ouvrir l'éditeur."
+        errors:
+          - "Le Deployment relatorio n'a plus de request de mémoire : ajustez la valeur au lieu de la supprimer"
+          - "Le pod de relatorio ne tourne pas encore"
+      - name: "Le pod qui meurt au démarrage"
+        description: "L'application catalogo redémarre sans arrêt et n'arrive jamais à rester en marche. Trouvez qui tue le conteneur et ajustez le Deployment catalogo pour qu'il survive, en gardant une limite de mémoire."
+        success: "La limite était de 24Mi pour une application qui charge 40 MiB au démarrage. Une limite de mémoire doit couvrir le pic, pas la moyenne."
+        tips:
+          - title: "Comment il est mort"
+            content: "Dans kubectl describe pod, le bloc Last State montre la raison et le code de sortie de la dernière exécution."
+          - title: "Limit"
+            content: "La limit est le plafond. Quand le conteneur dépasse sa limite de mémoire, le noyau tue le processus, et la raison enregistrée est OOMKilled."
+          - title: "Combien il lui faut"
+            content: "Le log de catalogo indique combien il charge en mémoire au démarrage. La limite doit couvrir ce pic avec de la marge : 64Mi suffisent."
+        errors:
+          - "Le Deployment catalogo n'a plus de limite de mémoire : augmentez la limite au lieu de la supprimer"
+          - "L'application catalogo n'a pas encore fini de charger les produits"
+      - name: "Le pod que le cluster ne laisse pas vivre"
+        description: "L'application vitrine fonctionne, mais son compteur de redémarrages ne cesse de monter. Trouvez qui redémarre le conteneur et corrigez le Deployment vitrine, en gardant le contrôle HTTP."
+        success: "L'application était en bonne santé, et c'est le contrôle qui était erroné. Une liveness mal configurée fait tomber plus d'applications qu'elle n'en sauve : elle doit viser quelque chose qui n'échoue que lorsque le processus est vraiment bloqué."
+        tips:
+          - title: "Ce n'était pas l'application"
+            content: "Le log de nginx ne montre aucune erreur, seulement des requêtes auxquelles il a répondu 404. Regardez dans les événements du pod qui a demandé le redémarrage."
+          - title: "Liveness"
+            content: "La livenessProbe est la question que pose le cluster pour savoir si le conteneur est bloqué. Si la réponse échoue plusieurs fois de suite, le cluster redémarre le conteneur, même si l'application va bien."
+          - title: "Le chemin"
+            content: "Le contrôle appelle un chemin que nginx n'a pas. Le chemin / existe."
+        errors:
+          - "La livenessProbe de vitrine doit rester en HTTP et viser un chemin qui existe"
+          - "Le nouveau pod de vitrine n'est pas encore prêt"
+      - name: "Le pod qui reçoit du trafic trop tôt"
+        description: "L'application checkout met 20 secondes à préchauffer son cache avant d'accepter des connexions, mais le cluster marque le pod comme prêt dès la première seconde et lui envoie des clients. Faites en sorte que le Deployment checkout ne soit prêt que lorsqu'il répond en HTTP sur le port 80."
+        success: "Maintenant, le nouveau pod passe 20 secondes à 0/1 et n'entre en service qu'ensuite. La liveness redémarre, la readiness retire le pod du trafic : ce sont deux questions différentes."
+        tips:
+          - title: "Readiness"
+            content: "La readinessProbe décide si le pod entre dans la liste des endpoints des Services. Tant qu'elle échoue, le pod reste en vie, il ne reçoit simplement pas de trafic."
+          - title: "Format"
+            content: "Elle a le même format que la livenessProbe : readinessProbe avec httpGet, path et port, dans le conteneur. Prenez celle de vitrine comme modèle."
+        errors:
+          - "Le Deployment checkout n'a pas encore de readinessProbe HTTP sur le port 80"
+          - "Le nouveau pod de checkout est encore en train de préchauffer son cache"
+      - name: "Un Deployment dans les règles de l'art"
+        description: "Créez le Deployment painel, avec 2 réplicas de l'image nginx:1.28-alpine. Chaque conteneur réserve 10m de CPU et 16Mi de mémoire, peut utiliser au maximum 32Mi de mémoire et a une readinessProbe et une livenessProbe HTTP sur le port 80."
+        success: "Une réservation pour le scheduler, un plafond pour protéger les voisins et deux contrôles aux rôles différents. C'est le minimum pour un Deployment qui part en production."
+        tips:
+          - title: "Point de départ"
+            content: "kubectl create deployment painel --image=nginx:1.28-alpine --replicas=2 --dry-run=client -o yaml génère le manifeste de base, qu'il vous reste à compléter."
+        errors:
+          - "En attente du Deployment painel avec 2 réplicas de l'image nginx:1.28-alpine"
+          - "Les ressources de painel ne correspondent pas à la demande : requests de 10m et 16Mi, limite de mémoire de 32Mi"
+          - "Il manque la readinessProbe et la livenessProbe HTTP sur le port 80"
+          - "Les pods de painel ne sont pas encore prêts"
+    outputs:
+      "# de # prontos": "prêts : # sur #"
+      "pede": "demande"
+      "de memória": "de mémoire"
+      "nada": "0 octet"
+      "nenhum": "non définie"
+      "nenhum node comporta": "ne tient sur aucun nœud"
+      "rodando, ainda não pronto": "en cours d'exécution, pas encore prêt"
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+      "# reinícios": "redémarrages : #"
+      "último fim:": "dernier arrêt :"
+  i18n.zh: |
+    title: "内存、CPU 与生命迹象"
+    description: "Giropops 有四个应用吃了资源和健康检查配置不当的亏：一个找不到节点，一个因内存不足被杀，一个不停重启，最后一个还没准备好就收到流量。排查并调整 request、limit 和探针。"
+    groups:
+      deployments: deployments
+      pods: pods
+    tasks:
+      - name: "找不到位置的 pod"
+        description: "Deployment relatorio 的 pod 已经在 Pending 状态停了几个小时。找出是什么阻止了调度并修复：这个报表应用大约使用 20Mi 内存，所以 32Mi 的 request 就够了。"
+        success: "有人申请了 64Gi，而节点的内存远没有这么多。request 不是实际用量，而是预留；任何节点都放不下的预留，会让 pod 永远停在 Pending。"
+        tips:
+          - title: "谁来决定"
+            content: "Pending 表示调度器还没有为 pod 找到节点。原因写在事件里，用 kubectl describe pod 查看。"
+          - title: "Request"
+            content: "request 就是预留：调度器只会把 pod 放到有这么多空闲资源的节点上。用 kubectl describe nodes 对比 pod 申请的量和节点的大小。"
+          - title: "调整"
+            content: "kubectl set resources deploy NAME --requests=memory=VALUE 可以直接修改 request，不用打开编辑器。"
+        errors:
+          - "Deployment relatorio 没有内存 request 了：请调整数值，而不是删掉它"
+          - "relatorio 的 pod 还没有运行起来"
+      - name: "一启动就死的 pod"
+        description: "catalogo 不停重启，始终起不来。找出是谁在杀掉容器，并调整 Deployment catalogo 让它活下来，同时保留内存限制。"
+        success: "应用启动时要加载 40 MiB，而限制只有 24Mi。内存限制要覆盖的是峰值，不是平均值。"
+        tips:
+          - title: "它是怎么死的"
+            content: "在 kubectl describe pod 的输出中，Last State 部分显示了上一次运行的终止原因和退出码。"
+          - title: "Limit"
+            content: "limit 就是上限。容器超过内存限制时，内核会杀掉进程，原因记录为 OOMKilled。"
+          - title: "需要多少"
+            content: "catalogo 的日志写了它启动时往内存里加载多少数据。限制要覆盖这个峰值并留出余量：64Mi 就够了。"
+        errors:
+          - "Deployment catalogo 没有内存限制了：请调高限制，而不是删掉它"
+          - "catalogo 还没能完成商品加载"
+      - name: "集群不让它活的 pod"
+        description: "vitrine 运行正常，但重启次数一直在涨。找出是谁在重启容器，并修复 Deployment vitrine，同时保留 HTTP 检查。"
+        success: "应用本身是健康的，错的是检查。配置不当的 liveness 探针搞垮的应用比救活的还多：它应该指向只有进程真正卡死时才会失败的东西。"
+        tips:
+          - title: "不是应用的问题"
+            content: "nginx 的日志里没有任何错误，只有一些它返回了 404 的请求。查看 pod 的事件，看看是谁要求重启的。"
+          - title: "Liveness"
+            content: "livenessProbe 是集群用来判断容器是否卡死的提问。如果连续多次得不到正确回答，集群就会重启容器，哪怕应用本身一切正常。"
+          - title: "路径"
+            content: "检查访问的是一个 nginx 没有的路径。路径 / 是存在的。"
+        errors:
+          - "vitrine 的 livenessProbe 必须仍然是 HTTP 检查，并指向一个存在的路径"
+          - "vitrine 的新 pod 还没有就绪"
+      - name: "过早接收流量的 pod"
+        description: "checkout 要花 20 秒预热缓存才能接受连接，但集群在第一秒就把 pod 标记为就绪，并把客户端请求发给它。让 Deployment checkout 只有在 80 端口能响应 HTTP 时才变为就绪。"
+        success: "现在新 pod 会先在 0/1 停留 20 秒，然后才开始提供服务。liveness 负责重启，readiness 负责摘除流量：它们问的是不同的问题。"
+        tips:
+          - title: "Readiness"
+            content: "readinessProbe 决定 pod 是否进入 Service 的 endpoints 列表。探测失败期间，pod 仍然活着，只是收不到流量。"
+          - title: "格式"
+            content: "它的格式和 livenessProbe 一样：在容器里写 readinessProbe，包含 httpGet、path 和 port。可以拿 vitrine 的那个当模板。"
+        errors:
+          - "Deployment checkout 还没有 80 端口上的 HTTP readinessProbe"
+          - "checkout 的新 pod 还在预热"
+      - name: "一个做对了的 Deployment"
+        description: "创建 Deployment painel，使用镜像 nginx:1.28-alpine，2 个副本。每个容器预留 10m CPU 和 16Mi 内存，最多可使用 32Mi 内存，并在 80 端口配置 HTTP 的 readinessProbe 和 livenessProbe。"
+        success: "给调度器看的预留、保护邻居的上限，以及两个职责不同的检查。这是一个要上生产环境的 Deployment 的最低要求。"
+        tips:
+          - title: "起点"
+            content: "kubectl create deployment painel --image=nginx:1.28-alpine --replicas=2 --dry-run=client -o yaml 会生成基础清单，由你来补全。"
+        errors:
+          - "等待 Deployment painel：2 个副本，镜像 nginx:1.28-alpine"
+          - "painel 的资源配置与要求不符：requests 为 10m 和 16Mi，内存限制为 32Mi"
+          - "缺少 80 端口上的 HTTP readinessProbe 和 livenessProbe"
+          - "painel 的 pod 还没有就绪"
+    outputs:
+      "# de # prontos": "#/# 就绪"
+      "pede": "申请"
+      "de memória": "内存"
+      "nada": "0"
+      "limite ": "限制："
+      "nenhum": "未设置"
+      "nenhum node comporta": "任何节点都放不下"
+      "rodando, ainda não pronto": "运行中但尚未就绪"
+      "pronto": "就绪"
+      "encerrando": "正在终止"
+      "# reinícios": "重启 # 次"
+      "último fim: ": "上次终止："

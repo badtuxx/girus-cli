@@ -38,7 +38,7 @@ func CheckSource(address string) error {
 	}
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" {
-		return fmt.Errorf("endereço inválido: %q", address)
+		return fmt.Errorf(common.Tr("endereço inválido: %q"), address)
 	}
 	if parsed.Scheme == "https" {
 		return nil
@@ -47,7 +47,7 @@ func CheckSource(address string) error {
 	if ip := net.ParseIP(host); parsed.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback())) {
 		return nil
 	}
-	return fmt.Errorf("o endereço precisa usar https: %q", address)
+	return fmt.Errorf(common.Tr("o endereço precisa usar https: %q"), address)
 }
 
 var sourceClient = &http.Client{
@@ -55,7 +55,7 @@ var sourceClient = &http.Client{
 	// Um redirecionamento não pode rebaixar o download para HTTP
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
-			return errors.New("redirecionamentos demais")
+			return errors.New(common.Tr("redirecionamentos demais"))
 		}
 		return CheckSource(req.URL.String())
 	},
@@ -75,14 +75,14 @@ func fetch(address string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("o servidor respondeu %d", resp.StatusCode)
+		return nil, fmt.Errorf(common.Tr("o servidor respondeu %d"), resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > maxDownload {
-		return nil, errors.New("o arquivo passa de 1 MiB")
+		return nil, errors.New(common.Tr("o arquivo passa de 1 MiB"))
 	}
 	return data, nil
 }
@@ -95,7 +95,7 @@ func verifyDigest(data []byte, digest string) error {
 	}
 	sum := sha256.Sum256(data)
 	if got := hex.EncodeToString(sum[:]); got != want {
-		return fmt.Errorf("o laboratório baixado não confere com o sha256 do índice (esperado %s, recebido %s)", want, got)
+		return fmt.Errorf(common.Tr("o laboratório baixado não confere com o sha256 do índice (esperado %s, recebido %s)"), want, got)
 	}
 	return nil
 }

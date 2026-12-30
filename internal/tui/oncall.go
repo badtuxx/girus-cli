@@ -56,7 +56,7 @@ func OnCall(ctx context.Context, shell func(live.State) *exec.Cmd) error {
 	session := &live.Session{OnAlert: func(m live.Mark) {
 		// \a toca o sino do terminal: é o pager. No terminal do aluno, o aviso vai junto.
 		if inShell.Load() {
-			fmt.Fprintf(os.Stderr, "\r\n\a%s\r\n%s\r\n", danger.Render(m.Text), warn.Render(t("Saia com exit para assumir no painel.", "Salga con exit para asumir en el panel.")))
+			fmt.Fprintf(os.Stderr, "\r\n\a%s\r\n%s\r\n", danger.Render(m.Text), warn.Render(t("Saia com exit para assumir no painel.", "Salga con exit para asumir el incidente en el panel.")))
 		} else {
 			fmt.Fprint(os.Stderr, "\a")
 		}
@@ -79,7 +79,7 @@ func input(placeholder string, limit int) textinput.Model {
 func (m *onCall) open(f form) tea.Cmd {
 	m.form, m.field, m.saved = f, 0, ""
 	if f == formUpdate {
-		m.inputs = []textinput.Model{input(t("Identificamos a falha e estamos corrigindo", "Identificamos la falla y la estamos corrigiendo"), 280)}
+		m.inputs = []textinput.Model{input(t("Identificamos a falha e estamos corrigindo", "Identificamos el fallo y lo estamos corrigiendo"), 280)}
 	} else {
 		m.inputs = []textinput.Model{
 			input(t("O que o cliente sentiu, e por quanto tempo?", "¿Qué sintió el cliente y por cuánto tiempo?"), 2000),
@@ -279,7 +279,7 @@ func upTo[T any](items []T, at int64, when func(T) int64) []T {
 func (m onCall) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
-	v.WindowTitle = "Girus: plantão"
+	v.WindowTitle = tr("Girus: plantão")
 	if m.width == 0 {
 		return v
 	}
@@ -289,7 +289,7 @@ func (m onCall) View() tea.View {
 		return v
 	}
 	if stageOf(view) == live.StageOpen {
-		v.WindowTitle = "ALERTA: loja fora do ar"
+		v.WindowTitle = tr("ALERTA: loja fora do ar")
 	}
 
 	at := m.moment(view)
@@ -519,7 +519,7 @@ func (m onCall) panel(v live.View, marks []live.Mark, width, height int) string 
 	b.WriteString("\n")
 	if inc == nil || inc.Stage == "" {
 		if v.State.OnCall {
-			b.WriteString(led(good, m.ticks%14 < 8) + " " + title.Render(t("Você está de plantão", "Está de guardia")) + "\n\n")
+			b.WriteString(led(good, m.ticks%14 < 8) + " " + title.Render(t("Você está de plantão", "Usted está de guardia")) + "\n\n")
 			add(muted, t("Tudo calmo, por enquanto. Algo vai quebrar de verdade, sem aviso.", "Todo tranquilo, por ahora. Algo se va a romper de verdad, sin aviso."))
 		} else {
 			b.WriteString(title.Render(t("Pronto para o plantão?", "¿Listo para la guardia?")) + "\n\n")
@@ -557,15 +557,29 @@ func (m onCall) panel(v live.View, marks []live.Mark, width, height int) string 
 		}
 		return title.Render(live.Clock(at - inc.OpenedAt))
 	}
-	b.WriteString("\n" + muted.Render(t("assumir ", "asumir ")) + since(inc.AckAt) + muted.Render(t("  mitigar ", "  mitigar ")) + since(inc.MitigatedAt) +
-		muted.Render(t("  erros ", "  errores ")) + title.Render(fmt.Sprint(inc.Failed)) + "\n\n")
+	labels := []string{t("assumir ", "asumir "), t("  mitigar ", "  mitigar "), t("  erros ", "  errores ")}
+	values := []string{since(inc.AckAt), since(inc.MitigatedAt), title.Render(fmt.Sprint(inc.Failed))}
+	line := ""
+	for i, label := range labels {
+		line += muted.Render(label) + values[i]
+	}
+	if lipgloss.Width(line) > width {
+		// Em um idioma de palavras mais compridas, os números quebram de linha em vez
+		// de serem cortados
+		numbers := make([]string, len(labels))
+		for i, label := range labels {
+			numbers[i] = muted.Render(strings.TrimLeft(label, " ")) + values[i]
+		}
+		line = flow(width, numbers...)
+	}
+	b.WriteString("\n" + line + "\n\n")
 
 	switch inc.Stage {
 	case live.StageAck:
 		add(muted, t("Os clientes estão sem a loja. Aperte t para investigar no terminal.", "Los clientes están sin la tienda. Presione t para investigar en la terminal."))
 		b.WriteString("\n")
 	case live.StageMitigated:
-		add(good, t("Voltou a responder. Só é resolvido depois de 15 segundos seguidos sem erro.", "Volvió a responder. Se resuelve tras 15 segundos seguidos sin errores."))
+		add(good, t("Voltou a responder. Só é resolvido depois de 15 segundos seguidos sem erro.", "Volvió a responder. Solo se da por resuelto tras 15 segundos seguidos sin errores."))
 		b.WriteString("\n")
 	case live.StageResolved:
 		add(good, t("Estável. A causa real aparece quando você entregar o post mortem.", "Estable. La causa real aparece cuando entregue el post mortem."))
@@ -574,7 +588,7 @@ func (m onCall) panel(v live.View, marks []live.Mark, width, height int) string 
 		add(title, t("O que realmente quebrou", "Lo que realmente se rompió"))
 		add(muted, inc.Cause)
 		b.WriteString("\n")
-		add(title, t("Para levar", "Para llevar"))
+		add(title, t("Para levar", "Para recordar"))
 		add(muted, inc.Lesson)
 		b.WriteString("\n")
 		if m.saved != "" {
@@ -619,7 +633,7 @@ func (m onCall) panel(v live.View, marks []live.Mark, width, height int) string 
 func stages(current string, width int) string {
 	names := []struct{ id, name string }{
 		{live.StageOpen, t("aberto", "abierto")}, {live.StageAck, t("assumido", "asumido")}, {live.StageMitigated, t("mitigado", "mitigado")},
-		{live.StageResolved, t("resolvido", "resuelto")}, {live.StageClosed, "post mortem"},
+		{live.StageResolved, t("resolvido", "resuelto")}, {live.StageClosed, tr("post mortem")},
 	}
 	position := slices.IndexFunc(names, func(s struct{ id, name string }) bool { return s.id == current })
 	var parts []string
@@ -633,19 +647,28 @@ func stages(current string, width int) string {
 			parts = append(parts, lipgloss.NewStyle().Foreground(line).Render(s.name))
 		}
 	}
-	separator := " › "
-	if width < 54 {
-		separator = " "
+	// Os nomes mudam de tamanho com o idioma: o separador encolhe quando a linha
+	// não cabe, e a linha quebra se ainda assim não couber
+	if joined := strings.Join(parts, lipgloss.NewStyle().Foreground(line).Render(" › ")); lipgloss.Width(joined) <= width {
+		return joined
 	}
-	return strings.Join(parts, lipgloss.NewStyle().Foreground(line).Render(separator))
+	if joined := strings.Join(parts, " "); lipgloss.Width(joined) <= width {
+		return joined
+	}
+	return flow(max(width, 10), parts...)
 }
 
 func (m onCall) footer(v live.View) string {
 	if m.leaving {
-		return bad.Render(t("A loja ainda está fora do ar. Sair mesmo assim? ", "La tienda sigue caída. ¿Salir de todos modos? ")) + keys("s", t("sair", "salir"), t("outra tecla", "otra tecla"), t("ficar", "quedarse"))
+		question := t("A loja ainda está fora do ar. Sair mesmo assim? ", "La tienda sigue caída. ¿Salir de todos modos? ")
+		hints := keys("s", t("sair", "salir"), t("outra tecla", "otra tecla"), t("ficar", "quedarse"))
+		if lipgloss.Width(question)+lipgloss.Width(hints) > m.width {
+			return wrap(bad, m.width, strings.TrimSpace(question)) + "\n" + flow(m.width, keyHints("s", t("sair", "salir"), t("outra tecla", "otra tecla"), t("ficar", "quedarse"))...)
+		}
+		return bad.Render(question) + hints
 	}
 	if m.form != formNone {
-		return keys("tab", t("próximo campo", "siguiente campo"), "enter", t("avançar e enviar", "avanzar y enviar"), "esc", t("voltar", "volver"))
+		return flow(m.width, keyHints("tab", t("próximo campo", "siguiente campo"), "enter", t("avançar e enviar", "avanzar y enviar"), "esc", t("voltar", "volver"))...)
 	}
 	pairs := []string{"t", t("terminal", "terminal")}
 	switch stageOf(v) {
@@ -656,7 +679,7 @@ func (m onCall) footer(v live.View) string {
 	case live.StageMitigated:
 		pairs = append(pairs, "c", t("comunicado", "comunicado"))
 	case live.StageClosed:
-		pairs = append(pairs, "r", t("rever", "revisar"), "s", t("salvar post mortem", "guardar post mortem"), "enter", t("outro plantão", "otra guardia"))
+		pairs = append(pairs, "r", t("rever", "volver a ver"), "s", t("salvar post mortem", "guardar post mortem"), "enter", t("outro plantão", "otra guardia"))
 	}
-	return keys(append(pairs, "q", t("sair", "salir"))...)
+	return flow(m.width, keyHints(append(pairs, "q", t("sair", "salir"))...)...)
 }

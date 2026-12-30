@@ -28,29 +28,29 @@ var listCmd = &cobra.Command{
 
 var listClustersCmd = &cobra.Command{
 	Use:   "clusters",
-	Short: common.T("Lista os clusters Kind disponíveis", "Lista los clusters Kind disponibles"),
-	Long:  common.T("Lista todos os clusters Kind disponíveis no sistema, destacando os que executam o Girus.", "Lista todos los clusters Kind disponibles en el sistema, destacando los que ejecutan Girus."),
+	Short: common.T("Lista os clusters Kind disponíveis", "Lista los clústeres Kind disponibles"),
+	Long:  common.T("Lista todos os clusters Kind disponíveis no sistema, destacando os que executam o Girus.", "Lista todos los clústeres Kind disponibles en el sistema, destacando los que ejecutan Girus."),
 	Run: func(cmd *cobra.Command, args []string) {
 
-		fmt.Println(headerColor(common.T("CLUSTERS KIND", "CLUSTERS KIND")))
+		fmt.Println(headerColor(common.T("CLUSTERS KIND", "CLÚSTERES KIND")))
 		fmt.Println(strings.Repeat("─", 80))
-		fmt.Println(common.T("Obtendo lista de clusters Kind...", "Obteniendo lista de clusters Kind..."))
+		fmt.Println(common.T("Obtendo lista de clusters Kind...", "Obteniendo la lista de clústeres Kind..."))
 
 		getCmd := exec.Command("kind", "get", "clusters")
 		output, err := getCmd.Output()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter clusters Kind", "Error al obtener clusters Kind"), err)
+			fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao obter clusters Kind", "Error al obtener los clústeres Kind"), err)
 			os.Exit(1)
 		}
 
 		clusters := strings.Split(strings.TrimSpace(string(output)), "\n")
 
 		if len(clusters) == 0 || (len(clusters) == 1 && clusters[0] == "") {
-			fmt.Println(common.T("Nenhum cluster Kind encontrado.", "Ningún cluster Kind encontrado."))
+			fmt.Println(common.T("Nenhum cluster Kind encontrado.", "No se encontró ningún clúster Kind."))
 			return
 		}
 
-		fmt.Println("\n" + headerColor(common.T("Clusters Kind disponíveis:", "Clusters Kind disponibles:")))
+		fmt.Println("\n" + headerColor(common.T("Clusters Kind disponíveis:", "Clústeres Kind disponibles:")))
 
 		for _, cluster := range clusters {
 			if cluster == "" {
@@ -67,7 +67,7 @@ var listClustersCmd = &cobra.Command{
 			isGirus := strings.Contains(string(checkOutput), "girus")
 
 			if isGirus {
-				fmt.Printf("%s Cluster %s (%s)\n", green(common.T("ATIVO", "ACTIVO")), magenta(cluster), "cluster Girus")
+				fmt.Printf(common.Tr("%s Cluster %s (%s)\n"), green(common.T("ATIVO", "ACTIVO")), magenta(cluster), common.Tr("cluster Girus"))
 
 				// Verificar o status dos pods no namespace girus
 				podsCmd := exec.Command("kubectl", "--context", clusterContext, "get", "pods", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,STATUS:.status.phase,READY:.status.containerStatuses[0].ready", "--no-headers")
@@ -83,7 +83,7 @@ var listClustersCmd = &cobra.Command{
 					}
 				}
 			} else {
-				fmt.Printf("%s Cluster %s (%s)\n", red(common.T("INATIVO", "INACTIVO")), magenta(cluster), "cluster não-Girus")
+				fmt.Printf(common.Tr("%s Cluster %s (%s)\n"), red(common.T("INATIVO", "INACTIVO")), magenta(cluster), common.Tr("cluster não-Girus"))
 			}
 		}
 	},
@@ -92,7 +92,7 @@ var listClustersCmd = &cobra.Command{
 // Para compatibilidade, mantemos o comando singular, mas ele chamará o plural
 var listClusterCmd = &cobra.Command{
 	Use:    "cluster",
-	Short:  common.T("Lista os clusters Kind disponíveis (alias para 'clusters')", "Lista los clusters Kind disponibles (alias de 'clusters')"),
+	Short:  common.T("Lista os clusters Kind disponíveis (alias para 'clusters')", "Lista los clústeres Kind disponibles (alias de 'clusters')"),
 	Hidden: true,
 	Run: func(cmd *cobra.Command, args []string) {
 		listClustersCmd.Run(cmd, args)
@@ -114,7 +114,7 @@ type LabListResponse struct {
 var listLabsCmd = &cobra.Command{
 	Use:   "labs",
 	Short: common.T("Lista os laboratórios disponíveis no Girus", "Lista los laboratorios disponibles en Girus"),
-	Long:  common.T("Lista todos os laboratórios disponíveis no cluster Girus ativo.", "Lista todos los laboratorios disponibles en el cluster Girus activo."),
+	Long:  common.T("Lista todos os laboratórios disponíveis no cluster Girus ativo.", "Lista todos los laboratorios disponibles en el clúster Girus activo."),
 	Run: func(cmd *cobra.Command, args []string) {
 		// Criar formatadores de cores
 		red := color.New(color.FgRed).SprintFunc()
@@ -126,14 +126,14 @@ var listLabsCmd = &cobra.Command{
 
 		fmt.Println(headerColor(common.T("LABORATÓRIOS DISPONÍVEIS", "LABORATORIOS DISPONIBLES")))
 		fmt.Println(strings.Repeat("─", 80))
-		fmt.Println(common.T("Obtendo lista de laboratórios do Girus...", "Obteniendo lista de laboratorios de Girus..."))
+		fmt.Println(common.T("Obtendo lista de laboratórios do Girus...", "Obteniendo la lista de laboratorios de Girus..."))
 
 		// Verificar se há um cluster Girus ativo
 		checkCmd := k8s.Kubectl("get", "namespace", "girus", "--no-headers", "--ignore-not-found")
 		checkOutput, err := checkCmd.Output()
 		if err != nil || !strings.Contains(string(checkOutput), "girus") {
-			fmt.Fprintf(os.Stderr, "%s %s\n", red("ERRO:"), common.T("Nenhum cluster Girus ativo encontrado", "Ningún cluster Girus activo encontrado"))
-			fmt.Println(common.T("Use 'girus create cluster' para criar um cluster ou 'girus list clusters' para ver os clusters disponíveis.", "Use 'girus create cluster' para crear un cluster o 'girus list clusters' para ver los clusters disponibles."))
+			fmt.Fprintf(os.Stderr, "%s %s\n", red(common.T("ERRO:", "ERROR:")), common.T("Nenhum cluster Girus ativo encontrado", "No se encontró ningún clúster Girus activo"))
+			fmt.Println(common.T("Use 'girus create cluster' para criar um cluster ou 'girus list clusters' para ver os clusters disponíveis.", "Use 'girus create cluster' para crear un clúster o 'girus list clusters' para ver los clústeres disponibles."))
 			os.Exit(1)
 		}
 
@@ -141,7 +141,7 @@ var listLabsCmd = &cobra.Command{
 		backendCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
 		backendOutput, err := backendCmd.Output()
 		if err != nil || string(backendOutput) != "Running" {
-			fmt.Fprintf(os.Stderr, "%s %s\n", red("ERRO:"), common.T("O backend do Girus não está em execução", "El backend de Girus no está en ejecución"))
+			fmt.Fprintf(os.Stderr, "%s %s\n", red(common.T("ERRO:", "ERROR:")), common.T("O backend do Girus não está em execução", "El backend de Girus no está en ejecución"))
 			fmt.Println(common.T("Verifique o status dos pods com 'kubectl get pods -n girus'", "Verifique el estado de los pods con 'kubectl get pods -n girus'"))
 			os.Exit(1)
 		}
@@ -150,12 +150,12 @@ var listLabsCmd = &cobra.Command{
 		// chamadas com o token do cluster. Se a conexão com o Girus caiu, ela é refeita antes.
 		ctx := commandContext(cmd)
 		if err := ensureBackend(ctx); err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
+			fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
 			os.Exit(1)
 		}
 		installed, err := live.Labs(ctx)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
+			fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
 			fmt.Println(common.T("Verifique se o serviço do backend está respondendo.", "Verifique si el servicio del backend está respondiendo."))
 			os.Exit(1)
 		}
@@ -166,7 +166,7 @@ var listLabsCmd = &cobra.Command{
 
 		// Exibir a lista de laboratórios
 		if len(response.Templates) == 0 {
-			fmt.Printf("\n%s %s\n", yellow("AVISO:"), common.T("Nenhum laboratório disponível.", "Ningún laboratorio disponible."))
+			fmt.Printf("\n%s %s\n", yellow(common.T("AVISO:", "AVISO:")), common.T("Nenhum laboratório disponível.", "Ningún laboratorio disponible."))
 			return
 		}
 
@@ -178,7 +178,7 @@ var listLabsCmd = &cobra.Command{
 				fmt.Printf(" (%s)", lab.Duration)
 			}
 			fmt.Println()
-			fmt.Printf("   %s: %s\n", cyan("ID"), magenta(lab.Name))
+			fmt.Printf(common.Tr("   %s: %s\n"), cyan("ID"), magenta(lab.Name))
 			if lab.Description != "" {
 				fmt.Printf("   %s\n", lab.Description)
 			}
@@ -211,12 +211,12 @@ var listRepoLabsCmd = &cobra.Command{
 		// Obter o index.yaml
 		index, err := repo.GetLabsIndex(listRepoIndexURL)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s %v\n", red("ERRO:"), err)
+			fmt.Fprintf(os.Stderr, "%s %v\n", red(common.T("ERRO:", "ERROR:")), err)
 			os.Exit(1)
 		}
 
 		if len(index.Labs) == 0 {
-			fmt.Printf("\n%s %s\n", yellow("AVISO:"), common.T("Nenhum laboratório disponível no repositório.", "Ningún laboratorio disponible en el repositorio."))
+			fmt.Printf("\n%s %s\n", yellow(common.T("AVISO:", "AVISO:")), common.T("Nenhum laboratório disponível no repositório.", "Ningún laboratorio disponible en el repositorio."))
 			return
 		}
 
@@ -229,22 +229,22 @@ var listRepoLabsCmd = &cobra.Command{
 				fmt.Println(strings.Repeat("─", 60))
 			}
 
-			fmt.Printf("%s: %s\n", cyan("ID"), magenta(lab.ID))
-			fmt.Printf("%s: %s\n", cyan("Título"), bold(lab.Title))
+			fmt.Printf(common.Tr("%s: %s\n"), cyan("ID"), magenta(lab.ID))
+			fmt.Printf(common.Tr("%s: %s\n"), cyan(common.Tr("Título")), bold(lab.Title))
 
 			if lab.Description != "" {
-				fmt.Printf("%s: %s\n", cyan("Descrição"), lab.Description)
+				fmt.Printf(common.Tr("%s: %s\n"), cyan(common.Tr("Descrição")), lab.Description)
 			}
 
 			if lab.Duration != "" {
-				fmt.Printf("%s: %s\n", cyan("Duração"), lab.Duration)
+				fmt.Printf(common.Tr("%s: %s\n"), cyan(common.Tr("Duração")), lab.Duration)
 			}
 
 			if lab.Version != "" {
-				fmt.Printf("%s: %s\n", cyan("Versão"), lab.Version)
+				fmt.Printf(common.Tr("%s: %s\n"), cyan(common.Tr("Versão")), lab.Version)
 			}
 
-			fmt.Printf("%s: %s\n", cyan("Tags"), repo.FormatTags(lab.Tags))
+			fmt.Printf(common.Tr("%s: %s\n"), cyan(common.Tr("Tags")), repo.FormatTags(lab.Tags))
 		}
 
 		fmt.Println(strings.Repeat("─", 60))
@@ -262,5 +262,5 @@ func init() {
 	listCmd.AddCommand(listRepoLabsCmd)
 
 	// Flags para o comando repo-labs
-	listRepoLabsCmd.Flags().StringVarP(&listRepoIndexURL, "url", "u", "", "URL do arquivo index.yaml (opcional)")
+	listRepoLabsCmd.Flags().StringVarP(&listRepoIndexURL, "url", "u", "", common.Tr("URL do arquivo index.yaml (opcional)"))
 }

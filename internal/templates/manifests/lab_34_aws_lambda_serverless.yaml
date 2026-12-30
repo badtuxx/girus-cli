@@ -170,3 +170,304 @@ data:
           - command: "aws lambda get-alias --function-name frete --name producao --query FunctionVersion --output text 2>/dev/null | grep -c '^[0-9][0-9]*$'"
             expectedOutput: "1"
             errorMessage: "Ainda não existe o apelido producao apontando para uma versão numerada da função frete"
+  i18n.en: |
+    title: "The function that calculates shipping"
+    description: "The Giropops shipping calculation is becoming a Lambda function. Publish the function, test it right here with the official emulator, fix what breaks and deliver a stable version to the site."
+    groups:
+      funções: functions
+      emulador: emulator
+      arquivos: files
+    tasks:
+      - name: "Publish the function"
+        description: "The code is in ~/frete/handler.py. Package it into ~/frete/frete.zip and publish it as the function frete, with runtime python3.13, handler handler.handler and the role lambda-frete, which already exists."
+        success: "The function is published. You did not choose a server, an operating system or a port: you just handed over the code and said where it starts."
+        tips:
+          - title: "The package"
+            content: "Lambda takes the code in a zip, with the file at the root. Go into ~/frete before zipping, so the path is not included."
+          - title: "The role"
+            content: "Every function runs with an IAM role, and you pass the role as a full ARN. aws iam get-role --role-name lambda-frete --query Role.Arn shows the ARN."
+          - title: "The options"
+            content: "aws lambda create-function takes --function-name, --runtime, --handler, --role and --zip-file fileb://FILE. The handler is FILE.FUNCTION, without the extension."
+        errors:
+          - "Waiting for the function frete with runtime python3.13 and handler handler.handler"
+          - "The function must use the role lambda-frete"
+      - name: "Test here before connecting the site"
+        description: "Start the Lambda emulator in the background, from ~/frete, with its output in ~/frete/emulador.log. Then invoke the function with ~/frete/evento.json. It will respond with an error: read what it says."
+        success: "KeyError: 'TAXA_KM'. The code reads the rate per kilometer from an environment variable that nobody set. In the cloud the response would be the same."
+        tips:
+          - title: "The emulator"
+            content: "aws-lambda-rie is the official emulator of the Lambda environment. It runs the same runtime as the cloud: aws-lambda-rie python -m awslambdaric handler.handler."
+          - title: "Background"
+            content: "End the line with > ~/frete/emulador.log 2>&1 & to free the terminal and keep the log."
+          - title: "Invoking"
+            content: "The emulator listens on port 8080 and receives the event by POST: curl -d @evento.json localhost:8080/2015-03-31/functions/function/invocations"
+        errors:
+          - "The emulator is not responding on port 8080 yet"
+          - "The emulator is up. You still need to invoke the function, with the log in ~/frete/emulador.log"
+      - name: "Set the rate per kilometer"
+        description: "The function needs the environment variable TAXA_KM, with the value 3. Set the variable on the published frete function and restart the emulator with it, so the local invocation returns the shipping cost."
+        success: "Ten kilometers at R$ 3 each come to R$ 30 in shipping. The same function can work with another price list: just change the variable, with no new package."
+        tips:
+          - title: "In the cloud"
+            content: "An environment variable is part of the function configuration, not of the code: aws lambda update-function-configuration with --environment 'Variables={NAME=VALUE}'."
+          - title: "In the emulator"
+            content: "The emulator passes along the variables of the terminal where it starts. Stop the one that is running with pkill aws-lambda-rie and start another with TAXA_KM=3 in front of the command."
+        errors:
+          - "The published function does not have TAXA_KM set to 3 yet"
+          - "The running emulator did not get TAXA_KM=3. Stop it and start it again with the variable"
+      - name: "Handle what the site sends"
+        description: "The site was connected to the function and real orders are failing. The file ~/frete/evento-site.json is one of them. Find the error, fix ~/frete/handler.py so it accepts this event, rebuild ~/frete/frete.zip and update the code of the published function."
+        success: "The TypeError came from multiplying a string by a number. You reproduced the failure with the real event, fixed it and tested the fix before publishing, which is the right order."
+        tips:
+          - title: "Reproduce it"
+            content: "Invoke the emulator with evento-site.json and compare the result with evento.json. The response has errorType and errorMessage, and the log shows the line of code that failed."
+          - title: "The cause"
+            content: "The site sends km as a string, in quotes. Convert it with float() before the calculation."
+          - title: "Publishing the fix"
+            content: "Rebuild the zip and upload it with aws lambda update-function-code --zip-file. The emulator loads the code when it starts: restart it to test the fix."
+        errors:
+          - "handler.py does not yet calculate the shipping for evento-site.json (expected 37.5) and for evento.json (expected 30.0)"
+          - "~/frete/frete.zip still has the old handler.py"
+          - "The published function still runs the old code. Upload the new zip"
+      - name: "Deliver a stable version"
+        description: "The site cannot point to code that changes with every fix. Publish a version of the function and create the alias producao pointing to it."
+        success: "The site calls frete:producao. Promoting a fix means pointing the alias to the new version, and rolling back means pointing it to the previous one."
+        tips:
+          - title: "Version"
+            content: "$LATEST is the code you just uploaded, and it changes with every upload. publish-version makes a numbered copy that never changes again."
+          - title: "Alias"
+            content: "An alias is a name that points to a version. The site calls frete:producao, and you swap the version behind it without touching the site. See aws lambda create-alias help."
+        errors:
+          - "The alias producao pointing to a numbered version of the function frete does not exist yet"
+    outputs:
+      "sem variáveis": "no variables"
+      "publicada": "published"
+      "apelido da versão": "alias for version"
+      "sem TAXA_KM": "TAXA_KM not set"
+      "porta 8080": "port 8080"
+  i18n.es: |
+    title: "La función que calcula el envío"
+    description: "El cálculo del costo de envío de Giropops se va a convertir en una función Lambda. Publique la función, pruébela aquí mismo con el emulador oficial, arregle lo que falle y entregue una versión estable para el sitio."
+    groups:
+      funções: funciones
+      emulador: emulador
+      arquivos: archivos
+    tasks:
+      - name: "Publique la función"
+        description: "El código está en ~/frete/handler.py. Empaquételo en ~/frete/frete.zip y publíquelo como la función frete, con runtime python3.13, handler handler.handler y el role lambda-frete, que ya existe."
+        success: "La función está publicada. Usted no eligió servidor, sistema operativo ni puerto: solo entregó el código y dijo por dónde empieza."
+        tips:
+          - title: "El paquete"
+            content: "Lambda recibe el código en un zip, con el archivo en la raíz. Entre a ~/frete antes de comprimir, para que la ruta no quede incluida."
+          - title: "El role"
+            content: "Toda función se ejecuta con un role de IAM, indicado por su ARN completo. aws iam get-role --role-name lambda-frete --query Role.Arn muestra el ARN."
+          - title: "Las opciones"
+            content: "aws lambda create-function pide --function-name, --runtime, --handler, --role y --zip-file fileb://ARCHIVO. El handler es ARCHIVO.FUNCIÓN, sin la extensión."
+        errors:
+          - "Esperando la función frete con runtime python3.13 y handler handler.handler"
+          - "La función debe usar el role lambda-frete"
+      - name: "Pruebe aquí antes de conectar el sitio"
+        description: "Levante el emulador de Lambda en segundo plano, desde ~/frete, con la salida en ~/frete/emulador.log. Después invoque la función con ~/frete/evento.json. Va a responder con un error: lea lo que dice."
+        success: "KeyError: 'TAXA_KM'. El código lee la tarifa por kilómetro de una variable de entorno que nadie definió. En la nube la respuesta sería la misma."
+        tips:
+          - title: "El emulador"
+            content: "aws-lambda-rie es el emulador oficial del entorno de Lambda. Ejecuta el mismo runtime de la nube: aws-lambda-rie python -m awslambdaric handler.handler."
+          - title: "Segundo plano"
+            content: "Termine la línea con > ~/frete/emulador.log 2>&1 & para liberar la terminal y guardar el log."
+          - title: "Invocar"
+            content: "El emulador escucha en el puerto 8080 y recibe el evento por POST: curl -d @evento.json localhost:8080/2015-03-31/functions/function/invocations"
+        errors:
+          - "El emulador todavía no responde en el puerto 8080"
+          - "El emulador está en marcha. Falta invocar la función, con el log en ~/frete/emulador.log"
+      - name: "Configure la tarifa por kilómetro"
+        description: "La función necesita la variable de entorno TAXA_KM, que vale 3. Defina la variable en la función frete publicada y reinicie el emulador con ella, para que la invocación local responda con el costo de envío."
+        success: "Diez kilómetros a R$ 3 dan R$ 30 de envío. La misma función sirve para otra tabla de precios con solo cambiar la variable, sin un paquete nuevo."
+        tips:
+          - title: "En la nube"
+            content: "Una variable de entorno es configuración de la función, no del código: aws lambda update-function-configuration con --environment 'Variables={NOMBRE=VALOR}'."
+          - title: "En el emulador"
+            content: "El emulador le pasa a la función las variables de la terminal donde se levanta. Detenga el que está corriendo con pkill aws-lambda-rie y levante otro con TAXA_KM=3 delante del comando."
+        errors:
+          - "La función publicada todavía no tiene TAXA_KM igual a 3"
+          - "El emulador que está corriendo no recibió TAXA_KM=3. Deténgalo y levántelo de nuevo con la variable"
+      - name: "Arregle la función para lo que envía el sitio"
+        description: "El sitio se conectó a la función y los pedidos reales fallan. El archivo ~/frete/evento-site.json es uno de ellos. Descubra el error, corrija ~/frete/handler.py para que acepte ese evento, vuelva a generar ~/frete/frete.zip y actualice el código de la función publicada."
+        success: "Texto por número era el TypeError. Usted reprodujo la falla con el evento real, la corrigió y probó la corrección antes de publicar, que es el orden correcto."
+        tips:
+          - title: "Reproduzca"
+            content: "Invoque el emulador con evento-site.json y compare con evento.json. La respuesta trae errorType y errorMessage, y el log trae la línea del código."
+          - title: "La causa"
+            content: "El sitio manda km como texto, entre comillas. Conviértalo con float() antes de hacer la cuenta."
+          - title: "Publicar la corrección"
+            content: "Vuelva a generar el zip y envíelo con aws lambda update-function-code --zip-file. El emulador carga el código al levantarse: reinícielo para probar la corrección."
+        errors:
+          - "El handler.py todavía no calcula el envío de evento-site.json (esperado 37.5) y de evento.json (esperado 30.0)"
+          - "El ~/frete/frete.zip todavía tiene el handler.py anterior"
+          - "La función publicada todavía ejecuta el código anterior. Envíe el zip nuevo"
+      - name: "Entregue una versión estable"
+        description: "El sitio no puede apuntar a un código que cambia con cada corrección. Publique una versión de la función y cree el alias producao, que apunte a ella."
+        success: "El sitio llama a frete:producao. Promover una corrección es apuntar el alias a la versión nueva, y volver atrás es apuntarlo a la anterior."
+        tips:
+          - title: "Versión"
+            content: "$LATEST es el código que usted acaba de enviar, y cambia con cada envío. publish-version saca una copia numerada que ya no cambia."
+          - title: "Alias"
+            content: "Un alias es un nombre que apunta a una versión. El sitio llama a frete:producao, y usted cambia la versión que está detrás sin tocar el sitio. Vea aws lambda create-alias help."
+        errors:
+          - "Todavía no existe un alias producao que apunte a una versión numerada de la función frete"
+    outputs:
+      "sem variáveis": "sin variables"
+      "apelido da versão": "alias de la versión"
+      "sem TAXA_KM": "sin TAXA_KM"
+      "porta 8080": "puerto 8080"
+  i18n.fr: |
+    title: "La fonction qui calcule les frais de livraison"
+    description: "Le calcul des frais de livraison de Giropops va devenir une fonction Lambda. Publiez la fonction, testez-la sur place avec l'émulateur officiel, corrigez ce qui casse et livrez une version stable pour le site."
+    groups:
+      funções: fonctions
+      emulador: émulateur
+      arquivos: fichiers
+    tasks:
+      - name: "Publiez la fonction"
+        description: "Le code est dans ~/frete/handler.py. Empaquetez-le dans ~/frete/frete.zip et publiez-le comme fonction frete, avec le runtime python3.13, le handler handler.handler et le role lambda-frete, qui existe déjà."
+        success: "La fonction est publiée. Vous n'avez choisi ni serveur, ni système, ni port : vous avez seulement livré le code et indiqué par où il commence."
+        tips:
+          - title: "Le paquet"
+            content: "Lambda reçoit le code dans un zip, avec le fichier à la racine. Placez-vous dans ~/frete avant de compresser, pour que le chemin ne soit pas inclus."
+          - title: "Le role"
+            content: "Toute fonction s'exécute avec un role IAM, indiqué par son ARN complet. aws iam get-role --role-name lambda-frete --query Role.Arn affiche l'ARN."
+          - title: "Les options"
+            content: "aws lambda create-function attend --function-name, --runtime, --handler, --role et --zip-file fileb://FICHIER. Le handler s'écrit FICHIER.FONCTION, sans l'extension."
+        errors:
+          - "En attente de la fonction frete avec le runtime python3.13 et le handler handler.handler"
+          - "La fonction doit utiliser le role lambda-frete"
+      - name: "Testez ici avant de brancher le site"
+        description: "Lancez l'émulateur Lambda en arrière-plan, depuis ~/frete, avec la sortie dans ~/frete/emulador.log. Invoquez ensuite la fonction avec ~/frete/evento.json. Elle va répondre par une erreur : lisez ce qu'elle dit."
+        success: "KeyError: 'TAXA_KM'. Le code lit le tarif au kilomètre dans une variable d'environnement que personne n'a définie. Dans le cloud, la réponse serait la même."
+        tips:
+          - title: "L'émulateur"
+            content: "aws-lambda-rie est l'émulateur officiel de l'environnement Lambda. Il exécute le même runtime que le cloud : aws-lambda-rie python -m awslambdaric handler.handler."
+          - title: "Arrière-plan"
+            content: "Terminez la ligne par > ~/frete/emulador.log 2>&1 & pour libérer le terminal et conserver le log."
+          - title: "Invoquer"
+            content: "L'émulateur écoute sur le port 8080 et reçoit l'événement par POST : curl -d @evento.json localhost:8080/2015-03-31/functions/function/invocations"
+        errors:
+          - "L'émulateur ne répond pas encore sur le port 8080"
+          - "L'émulateur est démarré. Il reste à invoquer la fonction, avec le log dans ~/frete/emulador.log"
+      - name: "Configurez le tarif au kilomètre"
+        description: "La fonction a besoin de la variable d'environnement TAXA_KM, qui vaut 3. Définissez la variable sur la fonction frete publiée et redémarrez l'émulateur avec cette variable, pour que l'invocation locale renvoie les frais de livraison."
+        success: "Dix kilomètres à R$ 3 font R$ 30 de frais de livraison. La même fonction s'adapte à une autre grille tarifaire : il suffit de changer la variable, sans nouveau paquet."
+        tips:
+          - title: "Dans le cloud"
+            content: "Une variable d'environnement relève de la configuration de la fonction, pas du code : aws lambda update-function-configuration avec --environment 'Variables={NOM=VALEUR}'."
+          - title: "Dans l'émulateur"
+            content: "L'émulateur reprend les variables du terminal où il démarre. Arrêtez celui qui tourne avec pkill aws-lambda-rie et lancez-en un autre avec TAXA_KM=3 devant la commande."
+        errors:
+          - "La fonction publiée n'a pas encore TAXA_KM égal à 3"
+          - "L'émulateur qui tourne n'a pas reçu TAXA_KM=3. Arrêtez-le et relancez-le avec la variable"
+      - name: "Gérez ce que le site envoie"
+        description: "Le site a été branché sur la fonction et les requêtes réelles la font échouer. Le fichier ~/frete/evento-site.json en est une. Trouvez l'erreur, corrigez ~/frete/handler.py pour qu'il accepte cet événement, refaites ~/frete/frete.zip et mettez à jour le code de la fonction publiée."
+        success: "Du texte multiplié par un nombre, voilà le TypeError. Vous avez reproduit l'erreur avec l'événement réel, corrigé, puis vérifié avant de publier : c'est le bon ordre."
+        tips:
+          - title: "Reproduisez"
+            content: "Invoquez l'émulateur avec evento-site.json et comparez avec evento.json. La réponse contient errorType et errorMessage, et le log donne la ligne du code."
+          - title: "La cause"
+            content: "Le site envoie km sous forme de chaîne, entre guillemets. Convertissez-le avec float() avant le calcul."
+          - title: "Publier le correctif"
+            content: "Refaites le zip et envoyez-le avec aws lambda update-function-code --zip-file. L'émulateur charge le code au démarrage : redémarrez-le pour tester le correctif."
+        errors:
+          - "handler.py ne calcule pas encore les frais pour evento-site.json (attendu 37.5) et pour evento.json (attendu 30.0)"
+          - "~/frete/frete.zip contient encore l'ancien handler.py"
+          - "La fonction publiée exécute encore l'ancien code. Envoyez le nouveau zip"
+      - name: "Livrez une version stable"
+        description: "Le site ne peut pas pointer vers un code qui change à chaque correctif. Publiez une version de la fonction et créez l'alias producao qui pointe vers cette version."
+        success: "Le site appelle frete:producao. Promouvoir un correctif, c'est pointer l'alias vers la nouvelle version, et revenir en arrière, c'est le pointer vers la précédente."
+        tips:
+          - title: "Version"
+            content: "$LATEST est le code que vous venez d'envoyer, et il change à chaque envoi. publish-version en tire une copie numérotée qui ne change plus."
+          - title: "Alias"
+            content: "Un alias est un nom qui pointe vers une version. Le site appelle frete:producao, et vous changez la version derrière sans toucher au site. Consultez aws lambda create-alias help."
+        errors:
+          - "L'alias producao pointant vers une version numérotée de la fonction frete n'existe pas encore"
+    outputs:
+      "sem variáveis": "aucune variable"
+      "publicada": "publiée"
+      "apelido da versão": "alias de la version"
+      "sem TAXA_KM": "sans TAXA_KM"
+      "porta 8080": "port 8080"
+      "# bytes": "# octets"
+  i18n.zh: |
+    title: "计算运费的函数"
+    description: "Giropops 的运费计算要改成一个 Lambda 函数。发布函数，直接在这里用官方模拟器测试，修好出问题的地方，再给网站交付一个稳定的版本。"
+    groups:
+      funções: 函数
+      emulador: 模拟器
+      arquivos: 文件
+    tasks:
+      - name: "发布函数"
+        description: "代码在 ~/frete/handler.py。把它打包成 ~/frete/frete.zip，并发布为函数 frete：runtime 为 python3.13，handler 为 handler.handler，使用已经存在的 role lambda-frete。"
+        success: "函数已发布。你没有选服务器、操作系统或端口，只是交出了代码，并说明从哪里开始执行。"
+        tips:
+          - title: "打包"
+            content: "Lambda 接收 zip 格式的代码，文件要放在 zip 的根目录。先进入 ~/frete 再压缩，这样路径就不会被打进包里。"
+          - title: "role"
+            content: "每个函数都以一个 IAM role（角色）的身份运行，需要填写完整的 ARN。aws iam get-role --role-name lambda-frete --query Role.Arn 可以查看这个 ARN。"
+          - title: "选项"
+            content: "aws lambda create-function 需要 --function-name、--runtime、--handler、--role 和 --zip-file fileb://文件。handler 的写法是 文件名.函数名，不带扩展名。"
+        errors:
+          - "还没有找到函数 frete（要求 runtime 为 python3.13，handler 为 handler.handler）"
+          - "函数必须使用 role lambda-frete"
+      - name: "接入网站之前先在这里测试"
+        description: "从 ~/frete 目录在后台启动 Lambda 模拟器，输出写到 ~/frete/emulador.log。然后用 ~/frete/evento.json 调用函数。它会返回一个错误：读一读错误内容。"
+        success: "KeyError: 'TAXA_KM'。代码要从一个环境变量读取每公里的费率，但没有人设置它。在云上也会得到同样的结果。"
+        tips:
+          - title: "模拟器"
+            content: "aws-lambda-rie 是 Lambda 运行环境的官方模拟器，运行的 runtime 和云上相同：aws-lambda-rie python -m awslambdaric handler.handler。"
+          - title: "后台运行"
+            content: "在命令末尾加上 > ~/frete/emulador.log 2>&1 &，这样可以释放终端并保存日志。"
+          - title: "调用"
+            content: "模拟器监听 8080 端口，通过 POST 接收事件：curl -d @evento.json localhost:8080/2015-03-31/functions/function/invocations"
+        errors:
+          - "模拟器还没有在 8080 端口响应"
+          - "模拟器已经启动。还需要调用函数，日志写到 ~/frete/emulador.log"
+      - name: "配置每公里的费率"
+        description: "函数需要环境变量 TAXA_KM，值为 3。在已发布的函数 frete 上设置这个变量，并带着它重启模拟器，让本地调用返回运费。"
+        success: "十公里，每公里 R$ 3，运费就是 R$ 30。换一套价格只需要修改这个变量，同一个函数照样能用，不用重新打包。"
+        tips:
+          - title: "在云上"
+            content: "环境变量属于函数的配置，而不是代码：使用 aws lambda update-function-configuration，加上 --environment 'Variables={名称=值}'。"
+          - title: "在模拟器中"
+            content: "模拟器会继承启动它的终端里的变量。用 pkill aws-lambda-rie 停掉正在运行的模拟器，再在命令前面加上 TAXA_KM=3 重新启动。"
+        errors:
+          - "已发布的函数还没有把 TAXA_KM 设为 3"
+          - "正在运行的模拟器没有拿到 TAXA_KM=3。停掉它，带上这个变量重新启动"
+      - name: "处理网站发来的数据"
+        description: "网站已经接入这个函数，但真实订单的运费计算都失败了。文件 ~/frete/evento-site.json 就是其中一个订单的事件。找出错误，修改 ~/frete/handler.py 让它能处理这个事件，重新生成 ~/frete/frete.zip，并更新已发布函数的代码。"
+        success: "字符串乘以数字，这就是 TypeError 的来源。你用真实事件复现了故障，修复后先验证再发布，这才是正确的顺序。"
+        tips:
+          - title: "复现"
+            content: "用 evento-site.json 调用模拟器，并和 evento.json 对比。响应中有 errorType 和 errorMessage，日志里有出错的代码行。"
+          - title: "原因"
+            content: "网站发来的 km 是带引号的字符串。计算之前先用 float() 转换。"
+          - title: "发布修复"
+            content: "重新生成 zip，用 aws lambda update-function-code --zip-file 上传。模拟器在启动时加载代码：重启它才能测试修复。"
+        errors:
+          - "handler.py 还不能算出 evento-site.json（应为 37.5）和 evento.json（应为 30.0）的运费"
+          - "~/frete/frete.zip 里还是旧的 handler.py"
+          - "已发布的函数还在运行旧代码。上传新的 zip"
+      - name: "交付一个稳定的版本"
+        description: "网站不能指向一份每次修复都会变的代码。发布函数的一个版本，并创建别名 producao 指向它。"
+        success: "网站调用的是 frete:producao。发布修复就是把别名指向新版本，回滚就是把它指回上一个版本。"
+        tips:
+          - title: "版本"
+            content: "$LATEST 是你刚上传的代码，每次上传都会变。publish-version 会生成一个带编号的副本，之后不再改变。"
+          - title: "别名"
+            content: "别名（alias）是指向某个版本的名称。网站调用 frete:producao，你可以更换它背后的版本，而不用改动网站。参见 aws lambda create-alias help。"
+        errors:
+          - "还没有指向函数 frete 某个编号版本的别名 producao"
+    outputs:
+      "sem variáveis": "没有环境变量"
+      "publicada": "已发布"
+      "apelido da versão": "别名，指向版本"
+      "sem TAXA_KM": "没有 TAXA_KM"
+      "porta 8080": "端口 8080"
+      "# bytes": "# 字节"

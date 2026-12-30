@@ -247,3 +247,302 @@ data:
           - command: "echo $(kubectl -n lab-rbac auth can-i get secrets --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null) $(kubectl -n lab-rbac auth can-i delete pods --as=system:serviceaccount:lab-rbac:suporte 2>/dev/null)"
             expectedOutput: "no no"
             errorMessage: "A ServiceAccount suporte consegue ler Secrets ou apagar pods, e não deveria"
+  i18n.en: |
+    title: "Who can do what"
+    description: "At Giropops, a dashboard cannot read the pods, the pipeline uses a person's account and the intern can delete the whole store. Fix the permissions with ServiceAccounts, Roles and RoleBindings, always granting only what is needed."
+    groups:
+      contas: accounts
+      permissões: permissions
+      pods: pods
+    tasks:
+      - name: "The dashboard sees nothing"
+        description: "The painel pod should show how many pods the store has running, but it only logs errors. Read its log and confirm the suspicion by asking the cluster whether the painel ServiceAccount can list pods."
+        success: "The answer is no. A ServiceAccount starts out with no permissions at all: everything it can do has to be granted."
+        tips:
+          - title: "The pod's identity"
+            content: "Every pod talks to the API using a ServiceAccount. Its full name has the form system:serviceaccount:NAMESPACE:NAME, and your namespace is lab-rbac."
+          - title: "Asking"
+            content: "kubectl auth can-i VERB RESOURCE answers yes or no. With the --as=IDENTITY option, the question is asked on behalf of another account."
+        errors:
+          - "Waiting for you to ask with kubectl auth can-i, using --as, what the painel ServiceAccount can do"
+      - name: "Give the dashboard only what it needs"
+        description: "Create the leitor-pods Role, which allows get, list and watch on pods, and the painel-leitor RoleBinding, which gives that Role to the painel ServiceAccount. The dashboard must not gain any other power."
+        success: "The dashboard is counting the pods again without a restart: the permission takes effect immediately. And it still cannot delete anything or read Secrets."
+        tips:
+          - title: "Two pieces"
+            content: "The Role says what can be done. The RoleBinding says who gets the Role. One does not work without the other."
+          - title: "Creating"
+            content: "kubectl create role NAME --verb=VERBS --resource=RESOURCES creates the Role. kubectl create rolebinding NAME --role=ROLE --serviceaccount=NAMESPACE:ACCOUNT connects the two."
+        errors:
+          - "The painel ServiceAccount cannot list pods yet"
+          - "The painel ServiceAccount can delete pods: it should only read"
+          - "The painel ServiceAccount can read Secrets: it should only read pods"
+      - name: "An identity for the pipeline"
+        description: "The deploy pipeline currently uses someone's personal account. Create the deploy-bot ServiceAccount and allow it to view and update Deployments (get, list, patch and update) in this namespace. It must not be able to delete Deployments or read Secrets."
+        success: "The pipeline now has its own name and a limited scope. If its token leaks, the worst possible damage is changing the store version, not reading the database password."
+        tips:
+          - title: "Same recipe"
+            content: "ServiceAccount, Role and RoleBinding, in that order. kubectl create serviceaccount NAME creates the account."
+          - title: "Testing for real"
+            content: "The --as option works with any kubectl command, not only can-i. You can try a kubectl rollout restart as deploy-bot."
+        errors:
+          - "The deploy-bot ServiceAccount does not exist yet"
+          - "deploy-bot needs get, list, patch and update on Deployments (answers: {output})"
+          - "deploy-bot can delete Deployments, and it should not"
+          - "deploy-bot can read Secrets, and it should not"
+      - name: "The intern who can do everything"
+        description: "The audit showed that the estagiario ServiceAccount can read Secrets and delete Deployments. Find out where this power comes from and replace it with read-only access, without Secrets. The view ClusterRole, which already comes with the cluster, gives exactly that."
+        success: "A binding named acesso-temporario (temporary access) gave out the admin role, and it was never temporary. Reviewing who gets what is routine work, and kubectl auth can-i --list shows the result all at once."
+        tips:
+          - title: "Follow the link"
+            content: "kubectl get rolebindings -o wide shows, for each binding, which role is given and to which accounts."
+          - title: "A ClusterRole in a namespace"
+            content: "A RoleBinding can point to a ClusterRole. The power still applies only in the namespace of the binding. In kubectl create rolebinding, the option is --clusterrole."
+        errors:
+          - "The estagiario ServiceAccount can still read Secrets"
+          - "The estagiario ServiceAccount can still delete Deployments"
+          - "The estagiario ServiceAccount must still be able to read pods and Deployments"
+      - name: "On-call support"
+        description: "Create the suporte ServiceAccount for the on-call team. It can list pods and read their logs, and it can do get and patch only on the loja Deployment, which is what a rollout restart needs. For any other Deployment, for Secrets and for deleting pods, the answer must be no."
+        success: "The on-call team reads logs and restarts the store, and only the store. Permissions by subresource and by object name are what make least privilege possible in practice."
+        tips:
+          - title: "Finer than the resource"
+            content: "The log is a subresource, written pods/log. And a rule can apply to a single object, with resourceNames in the manifest or --resource-name in kubectl create role."
+        errors:
+          - "The suporte ServiceAccount must be able to list pods and read their logs (answers: {output})"
+          - "The suporte ServiceAccount needs get and patch on the loja Deployment (answers: {output})"
+          - "The suporte ServiceAccount can change Deployments other than loja"
+          - "The suporte ServiceAccount can read Secrets or delete pods, and it should not"
+    outputs:
+      "recebe:": "gets:"
+      "sem nenhuma permissão": "no permissions at all"
+      " em ": " on "
+      "(só ": "(only "
+      " para ": " to "
+      ", conta ": ", account "
+      "pronto": "ready"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "Quién puede qué"
+    description: "En Giropops, un panel no logra leer los pods, el pipeline usa la cuenta de una persona y el pasante puede borrar la tienda entera. Ordene los permisos con ServiceAccounts, Roles y RoleBindings, dando siempre solo lo necesario."
+    groups:
+      contas: cuentas
+      permissões: permisos
+      pods: pods
+    tasks:
+      - name: "El panel no ve nada"
+        description: "El pod painel debería mostrar cuántos pods tiene la tienda en línea, pero solo registra errores. Lea su log y confirme la sospecha preguntándole al clúster si la ServiceAccount painel puede listar pods."
+        success: "La respuesta es no. Una ServiceAccount nace sin ningún permiso: todo lo que puede hacer hay que concedérselo."
+        tips:
+          - title: "Identidad del pod"
+            content: "Todo pod habla con la API usando una ServiceAccount. Su nombre completo tiene la forma system:serviceaccount:NAMESPACE:NOMBRE, y el namespace en el que usted trabaja es lab-rbac."
+          - title: "Preguntar"
+            content: "kubectl auth can-i VERBO RECURSO responde yes o no. Con la opción --as=IDENTIDAD, la pregunta se hace en nombre de otra cuenta."
+        errors:
+          - "Aún falta preguntar con kubectl auth can-i, usando --as, qué puede hacer la ServiceAccount painel"
+      - name: "Dele al panel solo lo que necesita"
+        description: "Cree el Role leitor-pods, que permite get, list y watch en pods, y el RoleBinding painel-leitor, que entrega ese Role a la ServiceAccount painel. El panel no debe ganar ningún otro poder."
+        success: "El panel volvió a contar los pods sin reiniciarse: el permiso se aplica al instante. Y sigue sin poder borrar nada ni leer Secrets."
+        tips:
+          - title: "Dos piezas"
+            content: "El Role dice qué se puede hacer. El RoleBinding dice quién recibe el Role. Uno no funciona sin el otro."
+          - title: "Crear"
+            content: "kubectl create role NOMBRE --verb=VERBOS --resource=RECURSOS crea el Role. kubectl create rolebinding NOMBRE --role=ROLE --serviceaccount=NAMESPACE:CUENTA hace el enlace."
+        errors:
+          - "La ServiceAccount painel todavía no puede listar pods"
+          - "La ServiceAccount painel puede borrar pods: solo debería leer"
+          - "La ServiceAccount painel puede leer Secrets: solo debería leer pods"
+      - name: "Una identidad para el pipeline"
+        description: "El pipeline de deploy usa hoy la cuenta personal de alguien. Cree la ServiceAccount deploy-bot y permítale ver y actualizar Deployments (get, list, patch y update) en este namespace. No debe poder borrar Deployments ni leer Secrets."
+        success: "Ahora el pipeline tiene nombre propio y alcance limitado. Si su token se filtra, el daño posible es cambiar la versión de la tienda, y no leer la contraseña de la base de datos."
+        tips:
+          - title: "La misma receta"
+            content: "ServiceAccount, Role y RoleBinding, en ese orden. kubectl create serviceaccount NOMBRE crea la cuenta."
+          - title: "Probar de verdad"
+            content: "La opción --as funciona en cualquier comando de kubectl, no solo en can-i. Se puede intentar un kubectl rollout restart como si fuera deploy-bot."
+        errors:
+          - "La ServiceAccount deploy-bot todavía no existe"
+          - "deploy-bot necesita get, list, patch y update en Deployments (respuestas: {output})"
+          - "deploy-bot puede borrar Deployments, y no debería"
+          - "deploy-bot puede leer Secrets, y no debería"
+      - name: "El pasante que lo puede todo"
+        description: "La auditoría mostró que la ServiceAccount estagiario puede leer Secrets y borrar Deployments. Descubra de dónde viene ese poder y cámbielo por acceso de solo lectura, sin Secrets. El ClusterRole view, que ya viene en el clúster, da exactamente eso."
+        success: "Un binding llamado acesso-temporario entregaba el rol admin, y temporal nunca fue. Revisar quién recibe qué es rutina, y kubectl auth can-i --list muestra el resultado de una vez."
+        tips:
+          - title: "Seguir el enlace"
+            content: "kubectl get rolebindings -o wide muestra, para cada binding, qué rol se entrega y a qué cuentas."
+          - title: "Un ClusterRole en un namespace"
+            content: "Un RoleBinding puede apuntar a un ClusterRole. El poder sigue valiendo solo en el namespace del binding. En kubectl create rolebinding, la opción es --clusterrole."
+        errors:
+          - "La ServiceAccount estagiario todavía puede leer Secrets"
+          - "La ServiceAccount estagiario todavía puede borrar Deployments"
+          - "La ServiceAccount estagiario debe seguir pudiendo leer pods y Deployments"
+      - name: "Soporte de guardia"
+        description: "Cree la ServiceAccount suporte para el equipo de guardia. Puede listar pods y leer sus logs, y puede hacer get y patch solo en el Deployment loja, que es lo necesario para un rollout restart. En cualquier otro Deployment, en Secrets y para borrar pods, la respuesta tiene que ser no."
+        success: "La guardia lee logs y reinicia la tienda, y solo la tienda. Los permisos por subrecurso y por nombre de objeto son lo que hace posible el mínimo privilegio en la práctica."
+        tips:
+          - title: "Más fino que el recurso"
+            content: "El log es un subrecurso, escrito pods/log. Y una regla puede valer para un único objeto, con resourceNames en el manifiesto o --resource-name en kubectl create role."
+        errors:
+          - "La ServiceAccount suporte debe poder listar pods y leer sus logs (respuestas: {output})"
+          - "La ServiceAccount suporte necesita get y patch en el Deployment loja (respuestas: {output})"
+          - "La ServiceAccount suporte puede modificar otros Deployments además de loja"
+          - "La ServiceAccount suporte puede leer Secrets o borrar pods, y no debería"
+    outputs:
+      "recebe:": "recibe:"
+      "sem nenhuma permissão": "sin ningún permiso"
+      " em ": " en "
+      "(só ": "(solo "
+      ", conta ": ", cuenta "
+      "pronto": "listo"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "Qui peut faire quoi"
+    description: "Chez Giropops, un tableau de bord n'arrive pas à lire les pods, le pipeline utilise le compte d'une personne et le stagiaire peut supprimer toute la boutique. Remettez les permissions en ordre avec des ServiceAccounts, des Roles et des RoleBindings, en ne donnant jamais plus que le nécessaire."
+    groups:
+      contas: comptes
+      permissões: permissions
+      pods: pods
+    tasks:
+      - name: "Le tableau de bord ne voit rien"
+        description: "Le pod painel devrait afficher combien de pods la boutique a en ligne, mais il n'enregistre que des erreurs. Lisez son log et confirmez le soupçon en demandant au cluster si le ServiceAccount painel peut lister les pods."
+        success: "La réponse est no. Un ServiceAccount naît sans aucune permission : tout ce qu'il peut faire doit lui être accordé."
+        tips:
+          - title: "L'identité du pod"
+            content: "Chaque pod parle à l'API avec un ServiceAccount. Son nom complet a la forme system:serviceaccount:NAMESPACE:NOM, et votre namespace est lab-rbac."
+          - title: "Poser la question"
+            content: "kubectl auth can-i VERBE RESSOURCE répond yes ou no. Avec l'option --as=IDENTITÉ, la question est posée à la place d'un autre compte."
+        errors:
+          - "Il vous reste à demander avec kubectl auth can-i, en utilisant --as, ce que le ServiceAccount painel peut faire"
+      - name: "Donnez au tableau de bord seulement ce qu'il lui faut"
+        description: "Créez le Role leitor-pods, qui autorise get, list et watch sur les pods, et le RoleBinding painel-leitor, qui donne ce Role au ServiceAccount painel. Le tableau de bord ne doit gagner aucun autre pouvoir."
+        success: "Le tableau de bord recompte les pods sans avoir redémarré : la permission s'applique tout de suite. Et il ne peut toujours rien supprimer, ni lire les Secrets."
+        tips:
+          - title: "Deux pièces"
+            content: "Le Role dit ce qui peut être fait. Le RoleBinding dit qui reçoit le Role. L'un ne fonctionne pas sans l'autre."
+          - title: "Créer"
+            content: "kubectl create role NOM --verb=VERBES --resource=RESSOURCES crée le Role. kubectl create rolebinding NOM --role=ROLE --serviceaccount=NAMESPACE:COMPTE fait le lien."
+        errors:
+          - "Le ServiceAccount painel ne peut pas encore lister les pods"
+          - "Le ServiceAccount painel peut supprimer des pods : il ne devrait que lire"
+          - "Le ServiceAccount painel peut lire les Secrets : il ne devrait lire que les pods"
+      - name: "Une identité pour le pipeline"
+        description: "Le pipeline de déploiement utilise aujourd'hui le compte personnel de quelqu'un. Créez le ServiceAccount deploy-bot et autorisez-le à voir et à mettre à jour les Deployments (get, list, patch et update) dans ce namespace. Il ne doit pouvoir ni supprimer des Deployments ni lire des Secrets."
+        success: "Le pipeline a maintenant son propre nom et une portée limitée. En cas de fuite de son token, le pire dégât possible est de changer la version de la boutique, pas de lire le mot de passe de la base de données."
+        tips:
+          - title: "La même recette"
+            content: "ServiceAccount, Role et RoleBinding, dans cet ordre. kubectl create serviceaccount NOM crée le compte."
+          - title: "Tester pour de vrai"
+            content: "L'option --as fonctionne avec n'importe quelle commande kubectl, pas seulement can-i. Vous pouvez tenter un kubectl rollout restart à la place de deploy-bot."
+        errors:
+          - "Le ServiceAccount deploy-bot n'existe pas encore"
+          - "deploy-bot a besoin de get, list, patch et update sur les Deployments (réponses : {output})"
+          - "deploy-bot peut supprimer des Deployments, et il ne devrait pas"
+          - "deploy-bot peut lire des Secrets, et il ne devrait pas"
+      - name: "Le stagiaire qui peut tout faire"
+        description: "L'audit a montré que le ServiceAccount estagiario peut lire des Secrets et supprimer des Deployments. Trouvez d'où vient ce pouvoir et remplacez-le par un accès en lecture seule, sans les Secrets. Le ClusterRole view, déjà présent dans le cluster, donne exactement cela."
+        success: "Un binding nommé acesso-temporario (accès temporaire) donnait le rôle admin, et temporaire, il ne l'a jamais été. Vérifier qui reçoit quoi fait partie de la routine, et kubectl auth can-i --list montre le résultat d'un seul coup."
+        tips:
+          - title: "Suivre le lien"
+            content: "kubectl get rolebindings -o wide montre, pour chaque binding, quel rôle est donné et à quels comptes."
+          - title: "Un ClusterRole dans un namespace"
+            content: "Un RoleBinding peut pointer vers un ClusterRole. Le pouvoir ne vaut toujours que dans le namespace du binding. Avec kubectl create rolebinding, l'option est --clusterrole."
+        errors:
+          - "Le ServiceAccount estagiario peut encore lire des Secrets"
+          - "Le ServiceAccount estagiario peut encore supprimer des Deployments"
+          - "Le ServiceAccount estagiario doit pouvoir continuer à lire les pods et les Deployments"
+      - name: "Support d'astreinte"
+        description: "Créez le ServiceAccount suporte pour l'équipe d'astreinte. Il peut lister les pods et lire leurs logs, et il peut faire get et patch uniquement sur le Deployment loja, ce qu'il faut pour un rollout restart. Pour tout autre Deployment, pour les Secrets et pour supprimer des pods, la réponse doit être no."
+        success: "L'astreinte lit les logs et redémarre la boutique, et seulement la boutique. Les permissions par sous-ressource et par nom d'objet sont ce qui rend le moindre privilège possible en pratique."
+        tips:
+          - title: "Plus fin que la ressource"
+            content: "Le log est une sous-ressource, écrite pods/log. Et une règle peut ne valoir que pour un seul objet, avec resourceNames dans le manifeste ou --resource-name dans kubectl create role."
+        errors:
+          - "Le ServiceAccount suporte doit pouvoir lister les pods et lire leurs logs (réponses : {output})"
+          - "Le ServiceAccount suporte a besoin de get et patch sur le Deployment loja (réponses : {output})"
+          - "Le ServiceAccount suporte peut modifier d'autres Deployments que loja"
+          - "Le ServiceAccount suporte peut lire des Secrets ou supprimer des pods, et il ne devrait pas"
+    outputs:
+      "recebe:": "reçoit :"
+      "sem nenhuma permissão": "aucune permission"
+      " em ": " sur "
+      "(só ": "(seulement "
+      " para ": " pour "
+      ", conta ": ", compte "
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "谁能做什么"
+    description: "在 Giropops，一个面板读不到 pod，流水线用的是某个人的账号，实习生能删掉整个商店。用 ServiceAccount、Role 和 RoleBinding 把权限理顺，始终只给必要的权限。"
+    groups:
+      contas: 账号
+      permissões: 权限
+      pods: pods
+    tasks:
+      - name: "面板什么都看不到"
+        description: "pod painel 本该显示商店有多少个 pod 在线，现在却只在报错。读一下它的日志，再问问集群 ServiceAccount painel 能不能列出 pod，确认你的猜测。"
+        success: "答案是 no。ServiceAccount 一创建出来什么权限都没有：它能做的每一件事都要另外授予。"
+        tips:
+          - title: "pod 的身份"
+            content: "每个 pod 都通过一个 ServiceAccount 和 API 通信。它的完整名称形如 system:serviceaccount:NAMESPACE:NAME，你所在的 namespace 是 lab-rbac。"
+          - title: "怎么问"
+            content: "kubectl auth can-i VERB RESOURCE 会回答 yes 或 no。加上 --as=IDENTITY 选项，就是以另一个账号的身份来问。"
+        errors:
+          - "还没有用 kubectl auth can-i 加 --as 询问 ServiceAccount painel 能做什么"
+      - name: "只给面板所需的权限"
+        description: "创建 Role leitor-pods，允许对 pods 执行 get、list 和 watch；再创建 RoleBinding painel-leitor，把这个 Role 交给 ServiceAccount painel。面板不能得到任何其他权限。"
+        success: "面板不用重启就又能数 pod 了：权限立即生效。它仍然不能删除任何东西，也读不了 Secret。"
+        tips:
+          - title: "两个部件"
+            content: "Role 说明能做什么。RoleBinding 说明谁得到这个 Role。两者缺一不可。"
+          - title: "创建"
+            content: "kubectl create role NAME --verb=VERBS --resource=RESOURCES 创建 Role。kubectl create rolebinding NAME --role=ROLE --serviceaccount=NAMESPACE:ACCOUNT 完成绑定。"
+        errors:
+          - "ServiceAccount painel 还不能列出 pod"
+          - "ServiceAccount painel 能删除 pod：它应该只能读"
+          - "ServiceAccount painel 能读取 Secret：它应该只能读 pod"
+      - name: "给流水线一个身份"
+        description: "部署流水线现在用的是某个人的个人账号。创建 ServiceAccount deploy-bot，允许它在这个 namespace 里查看和更新 Deployment（get、list、patch 和 update）。它不能删除 Deployment，也不能读取 Secret。"
+        success: "现在流水线有了自己的名字，权限范围也有限。就算它的 token 泄露，最坏也只是商店的版本被换掉，而不是数据库密码被读走。"
+        tips:
+          - title: "还是老配方"
+            content: "ServiceAccount、Role、RoleBinding，按这个顺序来。kubectl create serviceaccount NAME 创建账号。"
+          - title: "实际测一下"
+            content: "--as 选项适用于 kubectl 的任何命令，不只是 can-i。可以试着以 deploy-bot 的身份执行 kubectl rollout restart。"
+        errors:
+          - "ServiceAccount deploy-bot 还不存在"
+          - "deploy-bot 需要对 Deployment 有 get、list、patch 和 update 权限（回答：{output}）"
+          - "deploy-bot 能删除 Deployment，这不应该"
+          - "deploy-bot 能读取 Secret，这不应该"
+      - name: "无所不能的实习生"
+        description: "审计发现 ServiceAccount estagiario 能读取 Secret，还能删除 Deployment。找出这个权限从哪里来，把它换成不含 Secret 的只读访问。集群自带的 ClusterRole view 正好就是这样。"
+        success: "一个名叫 acesso-temporario（意为“临时访问”）的 binding 把 admin 角色交了出去，而它从来就不是临时的。检查谁拿到了什么权限是日常工作，kubectl auth can-i --list 可以一次看到全部结果。"
+        tips:
+          - title: "顺着绑定查"
+            content: "kubectl get rolebindings -o wide 会显示每个 binding 把哪个角色交给了哪些账号。"
+          - title: "在 namespace 里用 ClusterRole"
+            content: "RoleBinding 可以指向 ClusterRole。权限仍然只在 binding 所在的 namespace 里有效。在 kubectl create rolebinding 中，对应的选项是 --clusterrole。"
+        errors:
+          - "ServiceAccount estagiario 仍然能读取 Secret"
+          - "ServiceAccount estagiario 仍然能删除 Deployment"
+          - "ServiceAccount estagiario 必须仍然能读取 pod 和 Deployment"
+      - name: "值班支持"
+        description: "为值班团队创建 ServiceAccount suporte。它可以列出 pod 并读取它们的日志，并且只能对 Deployment loja 执行 get 和 patch，这正是 rollout restart 所需要的。对其他任何 Deployment、对 Secret，以及删除 pod，答案都必须是 no。"
+        success: "值班人员可以读日志、重启商店，而且只能重启商店。按子资源和按对象名称授权，才让最小权限原则在实践中行得通。"
+        tips:
+          - title: "比资源更细的粒度"
+            content: "log 是一个子资源，写作 pods/log。一条规则也可以只对单个对象生效：在清单里用 resourceNames，或者在 kubectl create role 里用 --resource-name。"
+        errors:
+          - "ServiceAccount suporte 需要能列出 pod 并读取它们的日志（回答：{output}）"
+          - "ServiceAccount suporte 需要对 Deployment loja 有 get 和 patch 权限（回答：{output}）"
+          - "ServiceAccount suporte 还能修改 loja 以外的其他 Deployment"
+          - "ServiceAccount suporte 能读取 Secret 或删除 pod，这不应该"
+    outputs:
+      "recebe: ": "获得："
+      "sem nenhuma permissão": "没有任何权限"
+      " em ": " 作用于 "
+      "(só ": "(仅 "
+      " para ": " 授予 "
+      ", conta ": ", 账号 "
+      "pronto": "就绪"
+      "encerrando": "正在终止"

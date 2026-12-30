@@ -261,3 +261,318 @@ data:
           - command: "terraform -chdir=$HOME/producao plan -detailed-exitcode -lock=false -input=false >/dev/null 2>&1; echo $?"
             expectedOutput: "0"
             errorMessage: "O plano ainda propõe mudanças: o bloco da tabela auditoria continua no código?"
+  i18n.en: |
+    title: "Someone touched production"
+    description: "After an overnight incident, Giropops production no longer matches Terraform: people changed things in the console and created resources outside Terraform. Find out what changed, decide what stays and adjust the state without destroying anything that is in use."
+    groups:
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "See how bad the damage is"
+        description: "Production is described in ~/producao and was last applied before the incident. Read ~/producao/PLANTAO.txt, left by the on-call engineer, and run a plan to see what Terraform sees as different."
+        success: "The plan wants to turn versioning back on and also lower the table read capacity to 5. The queue created by hand does not even appear: Terraform only sees what is in its state."
+        tips:
+          - title: "Drift"
+            content: "It is the gap between what the code describes and what really exists. It appears when someone changes a resource outside Terraform."
+          - title: "How to see it"
+            content: "terraform plan queries the cloud before comparing with the code. Everything it proposes to change when you have not edited anything is drift."
+        errors:
+          - "Waiting for you to run a plan in ~/producao"
+      - name: "Decide what stays"
+        description: "Not all drift is a mistake. Versioning on the bucket giropops-prod-dados must be turned back on, and the read capacity of the table pedidos must stay at 20. In the end, a plan must propose no changes."
+        success: "You solved the same problem in two ways: for versioning, the cloud went back to the code, and for capacity, the code caught up with the cloud. Applying blindly would have brought the table down again."
+        tips:
+          - title: "Two cases"
+            content: "When the code is right, just apply: Terraform undoes the manual change. When reality is right, it is the code that needs updating."
+          - title: "Careful with apply"
+            content: "If you apply without editing anything, the table read capacity goes back to 5 and the overnight incident happens again. Update read_capacity in main.tf first."
+        errors:
+          - "Versioning on the bucket giropops-prod-dados is still off"
+          - "The read capacity of the table pedidos is {output}, but the on-call note asked for 20. Adjust the code and apply again"
+          - "The plan still proposes changes: the code and the cloud do not match"
+      - name: "Adopt the queue created by hand"
+        description: "The queue pedidos-urgentes is in use and outside Terraform. Declare the queue in the code, with the resource name urgentes, and bring the existing queue into the state. It must not be recreated or changed: the message in it and the visibility timeout of 120 seconds must stay."
+        success: "The queue changed owners and nobody noticed: same URL, same message. The 120 seconds had to go into the code because the real queue did not use the provider default, and it was the plan that showed it."
+        tips:
+          - title: "Importing"
+            content: "Importing links a resource that already exists to a block in the code. First write the resource block, then tell Terraform which real resource corresponds to it."
+          - title: "How"
+            content: "terraform import ADDRESS ID writes straight to the state. The other way is an import block in the code, import { to = ADDRESS  id = \"ID\" }, applied with terraform apply. For SQS, the ID is the queue URL. To see it, run aws sqs get-queue-url --queue-name pedidos-urgentes."
+          - title: "After importing"
+            content: "Run the plan. If it proposes changing the queue, your block says something different from the real queue. Copy the real value into the code, until the plan shows no changes."
+        errors:
+          - "The state does not have aws_sqs_queue.urgentes linked to the queue pedidos-urgentes yet"
+          - "The message that was in the queue was lost: the queue was recreated. Send a message to pedidos-urgentes again"
+          - "The queue visibility timeout changed to {output} seconds. It must stay at 120: declare the value in the code and apply"
+          - "The plan still proposes changes: the queue block in the code does not match the existing queue"
+      - name: "Give the bucket a decent name"
+        description: "In the code, the data bucket is called bucket1, and nobody knows what that is. Rename the resource to dados, so its address becomes aws_s3_bucket.dados, without destroying the bucket, which holds the November orders."
+        success: "The plan shows no changes: for the cloud nothing changed, only the name by which Terraform knows the bucket."
+        tips:
+          - title: "The risk"
+            content: "Changing only the name in the code makes Terraform plan to destroy bucket1 and create dados. Run the plan before any apply and check."
+          - title: "Moving in the state"
+            content: "terraform state mv SOURCE DESTINATION changes the address of a resource in the state. The moved block does the same through code. In both cases, also update whatever references the old name."
+        errors:
+          - "In the state, the bucket must be called aws_s3_bucket.dados (now: {output})"
+          - "The file pedidos-2026-11.csv is gone from the bucket giropops-prod-dados"
+          - "The plan still proposes changes: check that all the code uses the new name"
+      - name: "Hand the audit table over to the security team"
+        description: "The table auditoria will now be managed by the security team, in another project. Remove the table from this Terraform project, from the state and from the code, without deleting it from the cloud."
+        success: "The table is still in the cloud, with its data, and this project no longer touches it. Import, move and remove: the state is just a map, and you learned to fix the map without touching the territory."
+        tips:
+          - title: "The risk"
+            content: "Deleting the block from the code and applying destroys the table auditoria, with the audit trail inside."
+          - title: "Forgetting without destroying"
+            content: "terraform state rm ADDRESS makes Terraform forget the resource, which continues to exist. After that, remove the block from the code."
+        errors:
+          - "The state still holds the table auditoria (tables in the state: {output})"
+          - "The table auditoria, with the record that was in it, must still exist in the cloud"
+          - "The plan still proposes changes: is the block for the table auditoria still in the code?"
+    outputs:
+      "fora do Terraform": "outside Terraform"
+      "tabela": "table"
+      "fila": "queue"
+      "versionamento": "versioning"
+      "ligado": "enabled"
+      "desligado": "disabled"
+      "objetos: #": "objects: #"
+      "leitura": "read capacity:"
+      "sob demanda": "on demand"
+      "mensagens: #": "messages: #"
+  i18n.es: |
+    title: "Alguien tocó producción"
+    description: "Después de un incidente de madrugada, la producción de Giropops ya no coincide con Terraform: cambiaron cosas desde la consola y crearon recursos por fuera. Descubra qué cambió, decida qué se queda y ajuste el state sin destruir nada que esté en uso."
+    groups:
+      state: state
+      nuvem: nube
+    tasks:
+      - name: "Vea el tamaño del daño"
+        description: "Producción está descrita en ~/producao y se aplicó por última vez antes del incidente. Lea ~/producao/PLANTAO.txt, que dejó quien estaba de guardia, y ejecute un plan para ver qué encuentra distinto Terraform."
+        success: "El plan quiere reactivar el versionado y también bajar la capacidad de lectura de la tabla a 5. La cola creada a mano ni aparece: Terraform solo ve lo que está en su state."
+        tips:
+          - title: "Drift"
+            content: "Es la distancia entre lo que el código describe y lo que existe de verdad. Aparece cuando alguien cambia un recurso por fuera de Terraform."
+          - title: "Cómo verlo"
+            content: "terraform plan consulta la nube antes de comparar con el código. Todo lo que propone cambiar sin que usted haya editado nada es drift."
+        errors:
+          - "Esperando a que usted ejecute un plan en ~/producao"
+      - name: "Decida qué se queda"
+        description: "No todo drift es un error. El versionado del bucket giropops-prod-dados tiene que volver a estar activado, y la capacidad de lectura de la tabla pedidos tiene que seguir en 20. Al final, un plan no puede proponer ningún cambio."
+        success: "Usted resolvió el mismo problema de dos maneras: en el versionado, la nube volvió al código, y en la capacidad, el código alcanzó a la nube. Aplicar a ciegas habría tumbado la tabla otra vez."
+        tips:
+          - title: "Dos casos"
+            content: "Cuando el código está bien, basta con aplicar: Terraform deshace el cambio manual. Cuando la realidad está bien, es el código el que hay que actualizar."
+          - title: "Cuidado con el apply"
+            content: "Si aplica sin editar nada, la capacidad de lectura de la tabla vuelve a 5 y el incidente de la madrugada se repite. Actualice read_capacity en el main.tf antes."
+        errors:
+          - "El versionado del bucket giropops-prod-dados sigue desactivado"
+          - "La capacidad de lectura de la tabla pedidos está en {output}, y la nota de la guardia pidió 20. Ajuste el código y aplique de nuevo"
+          - "El plan todavía propone cambios: el código y la nube no coinciden"
+      - name: "Adopte la cola creada a mano"
+        description: "La cola pedidos-urgentes está en uso y fuera de Terraform. Declare la cola en el código, con el nombre de recurso urgentes, y traiga la cola que ya existe al state. No se puede recrear ni modificar: el mensaje que tiene y los 120 segundos de visibilidad tienen que conservarse."
+        success: "La cola cambió de dueño sin que nadie se diera cuenta: misma URL, mismo mensaje. Los 120 segundos tuvieron que ir al código porque la cola real no usaba el valor por defecto del provider, y fue el plan el que lo mostró."
+        tips:
+          - title: "Importar"
+            content: "Importar vincula un recurso que ya existe con un bloque del código. Primero escriba el bloque resource, después dígale a Terraform qué recurso real le corresponde."
+          - title: "Cómo"
+            content: "terraform import DIRECCIÓN ID escribe directo en el state. La otra forma es un bloque import { to = DIRECCIÓN  id = \"ID\" } en el código, aplicado con terraform apply. Para SQS, el ID es la URL de la cola, que se obtiene con aws sqs get-queue-url --queue-name pedidos-urgentes."
+          - title: "Después de importar"
+            content: "Ejecute el plan. Si propone modificar la cola, es porque su bloque dice algo distinto de la cola real. Copie el valor real al código, hasta que el plan salga limpio."
+        errors:
+          - "El state todavía no tiene aws_sqs_queue.urgentes vinculado a la cola pedidos-urgentes"
+          - "El mensaje que estaba en la cola se perdió: la cola fue recreada. Envíe de nuevo un mensaje a pedidos-urgentes"
+          - "La visibilidad de la cola cambió a {output} segundos. Tiene que seguir en 120: declare el valor en el código y aplique"
+          - "El plan todavía propone cambios: el bloque de la cola en el código no coincide con la cola que existe"
+      - name: "Dele un nombre decente al bucket"
+        description: "En el código, el bucket de datos se llama bucket1, y nadie sabe qué es. Renombre el recurso a dados, para que su dirección sea aws_s3_bucket.dados, sin destruir el bucket, que guarda los pedidos de noviembre."
+        success: "El plan salió limpio: para la nube no cambió nada, solo el nombre con el que Terraform conoce el bucket."
+        tips:
+          - title: "El riesgo"
+            content: "Cambiar solo el nombre en el código hace que Terraform planee destruir bucket1 y crear dados. Ejecute el plan antes de cualquier apply y revise."
+          - title: "Mover en el state"
+            content: "terraform state mv ORIGEN DESTINO cambia la dirección de un recurso en el state. El bloque moved hace lo mismo desde el código. En los dos casos, actualice también lo que hace referencia al nombre anterior."
+        errors:
+          - "En el state, el bucket debe llamarse aws_s3_bucket.dados (ahora: {output})"
+          - "El archivo pedidos-2026-11.csv desapareció del bucket giropops-prod-dados"
+          - "El plan todavía propone cambios: revise que todo el código use el nombre nuevo"
+      - name: "Entregue la auditoría al equipo de seguridad"
+        description: "La tabla auditoria pasa a ser gestionada por el equipo de seguridad, en otro proyecto. Saque la tabla de este Terraform, del state y del código, sin borrarla de la nube."
+        success: "La tabla sigue en la nube, con los datos, y este proyecto ya no la toca. Importar, mover y quitar: el state es solo un mapa, y usted aprendió a corregir el mapa sin tocar el territorio."
+        tips:
+          - title: "El riesgo"
+            content: "Borrar el bloque del código y aplicar destruye la tabla auditoria, con el registro de auditoría adentro."
+          - title: "Olvidar sin destruir"
+            content: "terraform state rm DIRECCIÓN hace que Terraform olvide el recurso, que sigue existiendo. Después de eso, quite el bloque del código."
+        errors:
+          - "El state todavía guarda la tabla auditoria (tablas en el state: {output})"
+          - "La tabla auditoria, con el registro que tenía, debe seguir existiendo en la nube"
+          - "El plan todavía propone cambios: ¿el bloque de la tabla auditoria sigue en el código?"
+    outputs:
+      "fora do Terraform": "fuera de Terraform"
+      "tabela": "tabla"
+      "fila": "cola"
+      "versionamento": "versionado"
+      "ligado": "activado"
+      "desligado": "desactivado"
+      "leitura": "capacidad de lectura:"
+      "sob demanda": "bajo demanda"
+      "mensagens: #": "mensajes: #"
+  i18n.fr: |
+    title: "Quelqu'un a touché à la production"
+    description: "Après un incident en pleine nuit, la production de Giropops ne correspond plus à Terraform : des choses ont été modifiées depuis la console et des ressources créées à côté. Trouvez ce qui a changé, décidez de ce que vous gardez et ajustez le state sans rien détruire de ce qui est utilisé."
+    groups:
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Mesurez l'étendue des dégâts"
+        description: "La production est décrite dans ~/producao et a été appliquée pour la dernière fois avant l'incident. Lisez ~/producao/PLANTAO.txt, laissé par la personne d'astreinte, et lancez un plan pour voir ce que Terraform trouve de différent."
+        success: "Le plan veut réactiver le versioning et aussi redescendre la capacité de lecture de la table à 5. La file créée à la main n'apparaît même pas : Terraform ne voit que ce qui est dans son state."
+        tips:
+          - title: "Drift"
+            content: "C'est l'écart entre ce que le code décrit et ce qui existe réellement. Il apparaît quand quelqu'un modifie une ressource en dehors de Terraform."
+          - title: "Comment le voir"
+            content: "terraform plan interroge le cloud avant de comparer avec le code. Tout ce qu'il propose de modifier alors que vous n'avez rien édité, c'est du drift."
+        errors:
+          - "En attente d'un plan lancé dans ~/producao"
+      - name: "Décidez de ce que vous gardez"
+        description: "Tout drift n'est pas une erreur. Le versioning du bucket giropops-prod-dados doit être réactivé, et la capacité de lecture de la table pedidos doit rester à 20. À la fin, un plan ne doit proposer aucun changement."
+        success: "Vous avez résolu le même problème de deux façons : pour le versioning, le cloud est revenu au code, et pour la capacité, le code a rattrapé le cloud. Appliquer à l'aveugle aurait de nouveau fait tomber la table."
+        tips:
+          - title: "Deux cas"
+            content: "Quand le code a raison, il suffit d'appliquer : Terraform annule la modification manuelle. Quand la réalité a raison, c'est le code qu'il faut mettre à jour."
+          - title: "Attention à l'apply"
+            content: "Si vous appliquez sans rien éditer, la capacité de lecture de la table revient à 5 et l'incident de la nuit se reproduit. Mettez d'abord à jour read_capacity dans main.tf."
+        errors:
+          - "Le versioning du bucket giropops-prod-dados est toujours désactivé"
+          - "La capacité de lecture de la table pedidos est à {output}, et la note d'astreinte demandait 20. Ajustez le code et appliquez de nouveau"
+          - "Le plan propose encore des changements : le code et le cloud ne sont pas identiques"
+      - name: "Adoptez la file créée à la main"
+        description: "La file pedidos-urgentes est utilisée et se trouve en dehors de Terraform. Déclarez la file dans le code, avec le nom de ressource urgentes, et faites entrer la file existante dans le state. Elle ne doit être ni recréée ni modifiée : le message qu'elle contient et les 120 secondes de visibilité doivent être conservés."
+        success: "La file a changé de propriétaire sans que personne ne s'en aperçoive : même URL, même message. Les 120 secondes ont dû aller dans le code parce que la file réelle n'utilisait pas la valeur par défaut du provider, et c'est le plan qui l'a montré."
+        tips:
+          - title: "Importer"
+            content: "Importer relie une ressource qui existe déjà à un bloc du code. Écrivez d'abord le bloc resource, puis indiquez à Terraform quelle ressource réelle lui correspond."
+          - title: "Comment"
+            content: "terraform import ADRESSE ID écrit directement dans le state. L'autre façon est un bloc import { to = ADRESSE  id = \"ID\" } dans le code, appliqué avec terraform apply. Pour SQS, l'ID est l'URL de la file, affichée par aws sqs get-queue-url --queue-name pedidos-urgentes."
+          - title: "Après l'import"
+            content: "Lancez le plan. S'il propose de modifier la file, c'est que votre bloc dit autre chose que la file réelle. Recopiez la valeur réelle dans le code, jusqu'à ce que le plan soit propre."
+        errors:
+          - "Le state ne contient pas encore aws_sqs_queue.urgentes relié à la file pedidos-urgentes"
+          - "Le message qui était dans la file a été perdu : la file a été recréée. Renvoyez un message à pedidos-urgentes"
+          - "La visibilité de la file est passée à {output} secondes. Elle doit rester à 120 : déclarez la valeur dans le code et appliquez"
+          - "Le plan propose encore des changements : le bloc de la file dans le code ne correspond pas à la file existante"
+      - name: "Donnez un nom correct au bucket"
+        description: "Dans le code, le bucket de données s'appelle bucket1, et personne ne sait ce que c'est. Renommez la ressource en dados, pour que son adresse devienne aws_s3_bucket.dados, sans détruire le bucket, qui contient les commandes clients de novembre."
+        success: "Le plan est propre : pour le cloud, rien n'a changé ; seul a changé le nom sous lequel Terraform connaît le bucket."
+        tips:
+          - title: "Le risque"
+            content: "Changer seulement le nom dans le code amène Terraform à planifier la destruction de bucket1 et la création de dados. Lancez le plan avant tout apply et vérifiez."
+          - title: "Déplacer dans le state"
+            content: "terraform state mv SOURCE DESTINATION change l'adresse d'une ressource dans le state. Le bloc moved fait la même chose par le code. Dans les deux cas, mettez aussi à jour ce qui référence l'ancien nom."
+        errors:
+          - "Dans le state, le bucket doit s'appeler aws_s3_bucket.dados (actuellement : {output})"
+          - "Le fichier pedidos-2026-11.csv a disparu du bucket giropops-prod-dados"
+          - "Le plan propose encore des changements : vérifiez que tout le code utilise le nouveau nom"
+      - name: "Confiez l'audit à l'équipe sécurité"
+        description: "La table auditoria sera désormais gérée par l'équipe sécurité, dans un autre projet. Retirez la table de ce projet Terraform, du state comme du code, sans la supprimer du cloud."
+        success: "La table est toujours dans le cloud, avec ses données, et ce projet n'y touche plus. Importer, déplacer et retirer : le state n'est qu'une carte, et vous avez appris à corriger la carte sans toucher au territoire."
+        tips:
+          - title: "Le risque"
+            content: "Supprimer le bloc du code puis appliquer détruit la table auditoria, avec la piste d'audit qu'elle contient."
+          - title: "Oublier sans détruire"
+            content: "terraform state rm ADRESSE fait oublier la ressource à Terraform, et elle continue d'exister. Ensuite, retirez le bloc du code."
+        errors:
+          - "Le state contient encore la table auditoria (tables dans le state : {output})"
+          - "La table auditoria, avec l'enregistrement qu'elle contenait, doit continuer d'exister dans le cloud"
+          - "Le plan propose encore des changements : le bloc de la table auditoria est-il toujours dans le code ?"
+    outputs:
+      "fora do Terraform": "en dehors de Terraform"
+      "tabela": "table"
+      "fila": "file"
+      "versionamento": "versioning"
+      "ligado": "activé"
+      "desligado": "désactivé"
+      "objetos: #": "objets : #"
+      "leitura": "capacité de lecture :"
+      "sob demanda": "à la demande"
+      "mensagens: #": "messages : #"
+  i18n.zh: |
+    title: "有人动了生产环境"
+    description: "凌晨的一次故障之后，Giropops 的生产环境和 Terraform 对不上了：有人在控制台上改了配置，还绕过 Terraform 创建了资源。查清楚哪些地方变了，决定哪些要保留，并在不破坏任何在用资源的前提下调整状态文件。"
+    groups:
+      state: 状态文件
+      nuvem: 云端
+    tasks:
+      - name: "看看问题有多大"
+        description: "生产环境的定义在 ~/producao 中，上一次 apply 是在故障之前。阅读值班同事留下的 ~/producao/PLANTAO.txt，然后运行一次 plan，看看 Terraform 发现了哪些差异。"
+        success: "plan 想重新开启版本控制，还想把表的读取容量降回 5。手工创建的队列根本没有出现：Terraform 只能看到自己状态文件里的资源。"
+        tips:
+          - title: "漂移"
+            content: "漂移（drift）是代码描述的样子与云上实际情况之间的差距。当有人绕过 Terraform 修改资源时，就会出现漂移。"
+          - title: "如何发现"
+            content: "terraform plan 会先查询云上的实际情况，再和代码比较。你什么都没改，它却提议要修改的内容，就是漂移。"
+        errors:
+          - "等待你在 ~/producao 中运行一次 plan"
+      - name: "决定哪些要保留"
+        description: "不是所有的漂移都是错误。存储桶 giropops-prod-dados 的版本控制必须重新开启，表 pedidos 的读取容量必须保持在 20。最后，plan 不能再提议任何变更。"
+        success: "同一个问题，你用了两种方式解决：版本控制是让云端回到代码描述的样子，读取容量是让代码跟上云端的实际情况。盲目 apply 会再次把这张表拖垮。"
+        tips:
+          - title: "两种情况"
+            content: "如果代码是对的，直接 apply 就行：Terraform 会撤销手工的改动。如果现实是对的，那么需要更新的是代码。"
+          - title: "小心 apply"
+            content: "如果什么都不改就 apply，表的读取容量会回到 5，凌晨的故障会重演。先更新 main.tf 中的 read_capacity。"
+        errors:
+          - "存储桶 giropops-prod-dados 的版本控制仍然是关闭的"
+          - "表 pedidos 的读取容量是 {output}，而值班记录要求 20。修改代码后重新 apply"
+          - "plan 仍然提议变更：代码和云端还不一致"
+      - name: "接管手工创建的队列"
+        description: "队列 pedidos-urgentes 正在使用中，但不受 Terraform 管理。在代码中声明这个队列，资源名为 urgentes，并把已有的队列纳入状态文件。它不能被重建，也不能被修改：其中的消息和 120 秒的可见性超时都必须保留。"
+        success: "队列换了主人，却没有人察觉：URL 没变，消息也还在。120 秒之所以要写进代码，是因为真实的队列用的不是 provider 的默认值，而这一点正是 plan 指出来的。"
+        tips:
+          - title: "导入"
+            content: "导入就是把一个已经存在的资源和代码中的一个块关联起来。先写好 resource 块，再告诉 Terraform 它对应哪个真实的资源。"
+          - title: "怎么做"
+            content: "terraform import 地址 ID 会直接写入状态文件。另一种方式是在代码中写一个 import { to = 地址  id = \"ID\" } 块，再用 terraform apply 应用。对 SQS 来说，ID 就是队列的 URL，可以用 aws sqs get-queue-url --queue-name pedidos-urgentes 查看。"
+          - title: "导入之后"
+            content: "运行 plan。如果它提议修改队列，说明你写的块和真实的队列不一致。把真实的值抄到代码里，直到 plan 没有任何变更。"
+        errors:
+          - "状态文件中还没有与队列 pedidos-urgentes 关联的 aws_sqs_queue.urgentes"
+          - "队列中原有的消息丢了：队列被重建了。请重新向 pedidos-urgentes 发送一条消息"
+          - "队列的可见性超时变成了 {output} 秒。它必须保持 120 秒：在代码中声明这个值，然后 apply"
+          - "plan 仍然提议变更：代码中队列的块和实际的队列不一致"
+      - name: "给存储桶起个像样的名字"
+        description: "在代码里，存放数据的存储桶叫 bucket1，没人知道它是干什么的。把这个资源重命名为 dados，让它的地址变成 aws_s3_bucket.dados，但不能销毁存储桶，里面存着十一月的订单。"
+        success: "plan 没有任何变更：对云端来说什么都没变，变的只是 Terraform 称呼这个存储桶的名字。"
+        tips:
+          - title: "风险"
+            content: "如果只在代码里改名，Terraform 会计划销毁 bucket1 并创建 dados。在任何 apply 之前先运行 plan 确认一下。"
+          - title: "在状态文件中移动"
+            content: "terraform state mv 源地址 目标地址 会修改资源在状态文件中的地址。moved 块可以通过代码做同样的事。无论用哪种方式，都要同时更新引用旧名称的地方。"
+        errors:
+          - "在状态文件中，存储桶应该叫 aws_s3_bucket.dados（现在是：{output}）"
+          - "文件 pedidos-2026-11.csv 从存储桶 giropops-prod-dados 中消失了"
+          - "plan 仍然提议变更：检查代码中是否全部改用了新名称"
+      - name: "把审计表移交给安全团队"
+        description: "表 auditoria 今后由安全团队在另一个项目中管理。把这张表从当前的 Terraform 项目中移除，包括状态文件（state）和代码，但不要把它从云上删除。"
+        success: "这张表还在云上，数据也都在，而这个项目不会再碰它。导入、移动和移除：状态文件只是一张地图，你学会了只改地图而不动实地。"
+        tips:
+          - title: "风险"
+            content: "从代码中删掉这个块再 apply，会销毁表 auditoria，连同里面的审计记录。"
+          - title: "忘记而不销毁"
+            content: "terraform state rm 地址 会让 Terraform 忘记这个资源，而资源本身继续存在。之后再从代码中移除对应的块。"
+        errors:
+          - "状态文件中仍然有表 auditoria（状态文件中的表：{output}）"
+          - "表 auditoria 以及其中的记录必须继续存在于云上"
+          - "plan 仍然提议变更：表 auditoria 的块是不是还在代码里？"
+    outputs:
+      " fora do Terraform": "（不受 Terraform 管理）"
+      "tabela": "表"
+      "fila": "队列"
+      "versionamento ": "版本控制"
+      "ligado": "已开启"
+      "desligado": "已关闭"
+      "objetos: #": "对象数：#"
+      "leitura ": "读取容量："
+      "sob demanda": "按需"
+      "mensagens: #": "消息数：#"

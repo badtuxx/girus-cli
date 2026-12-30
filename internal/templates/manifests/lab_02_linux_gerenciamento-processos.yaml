@@ -232,3 +232,334 @@ data:
           - command: "ps -C vitrine,worker-pedidos -o stat= | grep -vc Z"
             expectedOutput: "2"
             errorMessage: "vitrine e worker-pedidos precisam continuar no ar. Inicie de novo com setsid ~/app/bin/NOME &"
+  i18n.en: |
+    title: "Who is slowing the server down?"
+    description: "The order server is slow, one process does not obey and another comes back every time someone stops it. Find out who is who and control each one with the right signal."
+    groups:
+      serviços: services
+      trabalhos: jobs
+    outputs:
+      "PID #, #% de CPU, nice": "PID #, #% CPU, nice"
+      "PID #, já deveria ter parado": "PID #, should have stopped by now"
+      "PID #, travado": "PID #, stuck"
+      "parado": "not running"
+    tasks:
+      - name: "Find who is using the CPU"
+        description: "People are complaining that things are slow. Find out which process uses the most CPU and write its number (PID) to ~/suspeito.txt."
+        success: "It is gerador, which builds the monthly report. Measuring before acting keeps you from taking down the wrong process."
+        tips:
+          - title: "Watch it live"
+            content: "top shows the processes sorted by CPU usage. Press q to quit."
+          - title: "Take a snapshot"
+            content: "ps -eo pid,comm,%cpu --sort=-%cpu lists everything, from the greediest to the quietest. Ignore ps itself, which has only just started."
+        errors:
+          - "Waiting for the PID in ~/suspeito.txt"
+          - "The PID in ~/suspeito.txt is not the PID of the process that uses the most CPU"
+      - name: "Lower the priority without stopping the work"
+        description: "The report is important and cannot be interrupted. Make the process you found give way to the others: it must keep running with a nice value of 10 or higher."
+        success: "The report carries on, and the others go ahead when they need to. Not every heavy process has to die."
+        tips:
+          - title: "What nice is"
+            content: "The value goes from -20 to 19. The higher it is, the nicer the process: it only uses the CPU that is left over."
+          - title: "Changing it after the start"
+            content: "nice sets the priority when the process starts. For a process that is already running, use renice with -n VALUE and -p PID."
+        errors:
+          - "The gerador process must keep running. If it stopped, start it again: setsid ~/app/bin/gerador &"
+          - "Its nice value is still {output}. It must be 10 or higher"
+      - name: "Change the configuration without taking the service down"
+        description: "worker-pedidos needs to serve 4 queues. Change filas to 4 in ~/app/worker.conf and make the process reread the file with the HUP signal, without restarting it. What it is using shows up in ~/app/worker.status."
+        success: "Same PID, new configuration and not one order lost. Nginx and many other services reload this way."
+        tips:
+          - title: "Editing"
+            content: "nano ~/app/worker.conf opens the file. Ctrl+O saves and Ctrl+X exits. sed also does the job."
+          - title: "Signals are not only for killing"
+            content: "kill sends a signal to a PID. By convention, -HUP asks the service to reread its configuration. pkill does the same by name."
+        errors:
+          - "The ~/app/worker.conf file does not have filas=4 yet"
+          - "worker-pedidos is not running. Start it again with setsid ~/app/bin/worker-pedidos & and send it the HUP signal"
+          - "The process has not reread the configuration with the HUP signal yet"
+      - name: "Stop the one that does not obey"
+        description: "importador is stuck and the team has agreed that you can stop it. Try the polite way first. If it ignores you, use the signal no process can ignore."
+        success: "TERM first, KILL only afterwards. If it still shows up as <defunct>, it is a zombie: it is already dead, and the parent process just has to collect the record."
+        tips:
+          - title: "The polite way"
+            content: "kill PID sends TERM, which asks the process to exit and gives it time to close files. Check afterwards whether it still exists."
+          - title: "The last resort"
+            content: "KILL, number 9, is carried out by the kernel. The process never hears about it, so it may leave work half done."
+        errors:
+          - "importador is still alive"
+      - name: "Keep it running after you leave"
+        description: "Start ~/app/bin/notificador in the background, with its output in ~/app/notificador.log. It must stay alive when your terminal closes, which means it cannot depend on the HUP signal the terminal sends on exit."
+        success: "You can close the terminal and the notices keep going out. In production a service manager, such as systemd, takes care of this."
+        tips:
+          - title: "Background"
+            content: "The & at the end of the line gives the terminal back. But the process is still a child of the terminal and receives HUP when it closes."
+          - title: "Detaching from the terminal"
+            content: "Put nohup or setsid before the command. nohup ignores HUP. setsid puts the process in another session."
+          - title: "The output"
+            content: "Send the messages and the errors to the file with > FILE 2>&1, before the &."
+        errors:
+          - "notificador is not running"
+          - "The notificador output is not in ~/app/notificador.log yet"
+          - "notificador dies together with the terminal. Stop it and start it again, detached from the terminal"
+      - name: "The process that comes back on its own"
+        description: "cobranca is an old version and must stop for good, but it comes back every time someone stops it. Find out who does that and get rid of both, without taking down vitrine or worker-pedidos."
+        success: "The cause was the watcher, not cobranca. When something comes back on its own, look for whoever is looking after it: systemd, Docker and Kubernetes play this role."
+        tips:
+          - title: "Every process has a parent"
+            content: "Someone starts cobranca again. The PPID column of ps -ef shows the PID of whoever created each process."
+          - title: "See the family"
+            content: "ps -ef --forest draws the tree. pstree -p does too. Look at who is above cobranca."
+          - title: "Order matters"
+            content: "Stop the parent first. If you start with the child, it gets a replacement within a second."
+        errors:
+          - "There are still {output} processes tied to cobranca"
+          - "vitrine and worker-pedidos must keep running. Start them again with setsid ~/app/bin/NAME &"
+  i18n.es: |
+    title: "¿Quién está frenando el servidor?"
+    description: "El servidor de pedidos está lento, un proceso no obedece y otro vuelve cada vez que alguien lo termina. Descubra quién es quién y controle cada uno con la señal correcta."
+    groups:
+      serviços: servicios
+      trabalhos: trabajos
+    outputs:
+      "PID #, já deveria ter parado": "PID #, ya debería haberse detenido"
+      "PID #, travado": "PID #, colgado"
+      "parado": "detenido"
+    tasks:
+      - name: "Encuentre quién consume la CPU"
+        description: "La gente se queja de lentitud. Descubra qué proceso usa más CPU y escriba su número (PID) en ~/suspeito.txt."
+        success: "Es gerador, que arma el informe mensual. Medir antes de actuar evita tumbar el proceso equivocado."
+        tips:
+          - title: "Ver en vivo"
+            content: "top muestra los procesos ordenados por uso de CPU. Salga con la tecla q."
+          - title: "Ver una foto"
+            content: "ps -eo pid,comm,%cpu --sort=-%cpu lista todo, del más glotón al más tranquilo. Ignore al propio ps, que acaba de nacer."
+        errors:
+          - "Esperando el PID en ~/suspeito.txt"
+          - "El PID en ~/suspeito.txt no es el del proceso que más usa CPU"
+      - name: "Baje la prioridad sin detener el trabajo"
+        description: "El informe es importante y no se puede interrumpir. Haga que el proceso que encontró ceda el paso a los demás: debe seguir ejecutándose con nice 10 o mayor."
+        success: "El informe sigue, y los demás pasan primero cuando lo necesitan. No todo proceso pesado tiene que morir."
+        tips:
+          - title: "Qué es nice"
+            content: "El valor va de -20 a 19. Cuanto mayor, más amable es el proceso: solo usa la CPU que sobra."
+          - title: "Cambiar después de iniciado"
+            content: "nice define la prioridad al iniciar. Para un proceso que ya está en ejecución, use renice con -n VALOR y -p PID."
+        errors:
+          - "El proceso gerador debe seguir ejecutándose. Si se detuvo, inícielo de nuevo: setsid ~/app/bin/gerador &"
+          - "Su nice todavía es {output}. Debe ser 10 o mayor"
+      - name: "Cambie la configuración sin tumbar el servicio"
+        description: "worker-pedidos debe atender 4 colas. Cambie filas a 4 en ~/app/worker.conf y haga que el proceso relea el archivo con la señal HUP, sin reiniciarlo. Lo que está usando aparece en ~/app/worker.status."
+        success: "Mismo PID, configuración nueva y ningún pedido perdido. Nginx y muchos otros servicios se recargan así."
+        tips:
+          - title: "Editar"
+            content: "nano ~/app/worker.conf abre el archivo. Ctrl+O guarda y Ctrl+X sale. sed también sirve."
+          - title: "Las señales no solo sirven para matar"
+            content: "kill envía una señal a un PID. Por convención, -HUP pide que el servicio relea la configuración. pkill hace lo mismo por nombre."
+        errors:
+          - "El archivo ~/app/worker.conf todavía no tiene filas=4"
+          - "worker-pedidos no está en ejecución. Inícielo de nuevo con setsid ~/app/bin/worker-pedidos & y envíe el HUP"
+          - "El proceso todavía no releyó la configuración con la señal HUP"
+      - name: "Termine al que no obedece"
+        description: "importador se colgó y el equipo autorizó terminarlo. Intente primero por las buenas. Si lo ignora, use la señal que ningún proceso puede ignorar."
+        success: "Primero TERM, KILL solo después. Si todavía aparece como <defunct>, es un zombi: ya murió, y solo falta que el proceso padre recoja el registro."
+        tips:
+          - title: "Por las buenas"
+            content: "kill PID envía TERM, que pide al proceso que salga y le da tiempo de cerrar archivos. Revise después si todavía existe."
+          - title: "El último recurso"
+            content: "KILL, número 9, lo ejecuta el kernel. El proceso no se entera, así que puede dejar trabajo a medias."
+        errors:
+          - "importador sigue vivo"
+      - name: "Déjelo en ejecución después de salir"
+        description: "Inicie ~/app/bin/notificador en segundo plano, con la salida en ~/app/notificador.log. Debe seguir vivo cuando su terminal se cierre, es decir, no puede depender de la señal HUP que la terminal envía al salir."
+        success: "Puede cerrar la terminal: los avisos siguen saliendo. En producción de esto se encarga un gestor de servicios, como systemd."
+        tips:
+          - title: "Segundo plano"
+            content: "El & al final de la línea devuelve la terminal. Pero el proceso sigue siendo hijo de ella y recibe el HUP cuando se cierra."
+          - title: "Desconectar de la terminal"
+            content: "Ponga nohup o setsid antes del comando. nohup ignora el HUP. setsid pone el proceso en otra sesión."
+          - title: "La salida"
+            content: "Envíe los mensajes y los errores al archivo con > ARCHIVO 2>&1, antes del &."
+        errors:
+          - "notificador no está en ejecución"
+          - "La salida de notificador todavía no está en ~/app/notificador.log"
+          - "notificador muere junto con la terminal. Termínelo e inícielo de nuevo, desconectado de ella"
+      - name: "El proceso que vuelve solo"
+        description: "cobranca es una versión antigua y debe detenerse definitivamente, pero vuelve cada vez que alguien la termina. Descubra quién hace eso y acabe con los dos, sin tumbar vitrine ni worker-pedidos."
+        success: "La causa era el vigía, no cobranca. Cuando algo vuelve solo, busque quién lo está cuidando: systemd, Docker y Kubernetes cumplen ese papel."
+        tips:
+          - title: "Todo proceso tiene un padre"
+            content: "Alguien inicia cobranca de nuevo. La columna PPID de ps -ef muestra el PID de quien creó cada proceso."
+          - title: "Ver la familia"
+            content: "ps -ef --forest dibuja el árbol. pstree -p también. Mire quién está encima de cobranca."
+          - title: "El orden importa"
+            content: "Termine primero al padre. Si empieza por el hijo, este recibe un reemplazo en un segundo."
+        errors:
+          - "Todavía hay {output} procesos relacionados con cobranca"
+          - "vitrine y worker-pedidos deben seguir en ejecución. Inícielos de nuevo con setsid ~/app/bin/NOMBRE &"
+  i18n.fr: |
+    title: "Qui ralentit le serveur ?"
+    description: "Le serveur des commandes clients est lent, un processus n'obéit pas et un autre revient chaque fois que quelqu'un l'arrête. Découvrez qui est qui et contrôlez chacun avec le bon signal."
+    groups:
+      serviços: services
+      trabalhos: tâches
+    outputs:
+      "PID #, #% de CPU, nice": "PID #, # % de CPU, nice"
+      "PID #, já deveria ter parado": "PID #, aurait déjà dû s'arrêter"
+      "PID #, travado": "PID #, bloqué"
+      "parado": "à l'arrêt"
+    tasks:
+      - name: "Trouvez qui consomme le CPU"
+        description: "L'équipe se plaint de lenteurs. Trouvez quel processus utilise le plus de CPU et écrivez son numéro (PID) dans ~/suspeito.txt."
+        success: "C'est gerador, qui prépare le rapport mensuel. Mesurer avant d'agir évite d'arrêter le mauvais processus."
+        tips:
+          - title: "Voir en direct"
+            content: "top affiche les processus triés par utilisation du CPU. Quittez avec la touche q."
+          - title: "Prendre un instantané"
+            content: "ps -eo pid,comm,%cpu --sort=-%cpu liste tout, du plus gourmand au plus discret. Ignorez ps lui-même, qui vient tout juste de démarrer."
+        errors:
+          - "En attente du PID dans ~/suspeito.txt"
+          - "Le PID dans ~/suspeito.txt n'est pas celui du processus qui utilise le plus de CPU"
+      - name: "Baissez la priorité sans arrêter le travail"
+        description: "Le rapport est important et ne peut pas être interrompu. Faites en sorte que le processus que vous avez trouvé laisse passer les autres : il doit continuer à tourner avec un nice de 10 ou plus."
+        success: "Le rapport continue, et les autres passent devant quand ils en ont besoin. Un processus lourd n'a pas forcément à mourir."
+        tips:
+          - title: "Ce qu'est nice"
+            content: "La valeur va de -20 à 19. Plus elle est élevée, plus le processus est gentil : il n'utilise que le CPU qui reste."
+          - title: "Changer après le démarrage"
+            content: "nice définit la priorité au démarrage. Pour un processus déjà lancé, utilisez renice avec -n VALEUR et -p PID."
+        errors:
+          - "Le processus gerador doit continuer à tourner. S'il s'est arrêté, relancez-le : setsid ~/app/bin/gerador &"
+          - "Son nice est encore à {output}. Il doit être de 10 ou plus"
+      - name: "Changez la configuration sans rien arrêter"
+        description: "worker-pedidos doit traiter 4 files d'attente. Passez filas à 4 dans ~/app/worker.conf et faites relire le fichier au processus avec le signal HUP, sans le redémarrer. Ce qu'il utilise apparaît dans ~/app/worker.status."
+        success: "Même PID, nouvelle configuration et aucune commande client perdue. Nginx et beaucoup d'autres services se rechargent ainsi."
+        tips:
+          - title: "Éditer"
+            content: "nano ~/app/worker.conf ouvre le fichier. Ctrl+O enregistre et Ctrl+X quitte. sed fait aussi l'affaire."
+          - title: "Les signaux ne servent pas qu'à tuer"
+            content: "kill envoie un signal à un PID. Par convention, -HUP demande au service de relire sa configuration. pkill fait la même chose à partir du nom."
+        errors:
+          - "Le fichier ~/app/worker.conf ne contient pas encore filas=4"
+          - "worker-pedidos ne tourne pas. Relancez-le avec setsid ~/app/bin/worker-pedidos & et envoyez le HUP"
+          - "Le processus n'a pas encore relu la configuration avec le signal HUP"
+      - name: "Arrêtez celui qui n'obéit pas"
+        description: "importador est bloqué et l'équipe a autorisé son arrêt. Essayez d'abord la manière douce. S'il vous ignore, utilisez le signal qu'aucun processus ne peut ignorer."
+        success: "TERM d'abord, KILL seulement ensuite. S'il apparaît encore comme <defunct>, c'est un zombie : il est déjà mort, et il ne reste au processus parent qu'à récupérer son entrée."
+        tips:
+          - title: "La manière douce"
+            content: "kill PID envoie TERM, qui demande au processus de se terminer et lui laisse le temps de fermer ses fichiers. Vérifiez ensuite s'il existe encore."
+          - title: "Le dernier recours"
+            content: "KILL, le numéro 9, est exécuté par le noyau. Le processus n'en sait rien, il peut donc laisser un travail à moitié fait."
+        errors:
+          - "importador est toujours vivant"
+      - name: "Laissez-le tourner après votre départ"
+        description: "Lancez ~/app/bin/notificador en arrière-plan, avec la sortie dans ~/app/notificador.log. Il doit rester en vie quand votre terminal se ferme : il ne peut donc pas dépendre du signal HUP que le terminal envoie en se fermant."
+        success: "Vous pouvez fermer le terminal, les notifications continuent. En production, c'est un gestionnaire de services, comme systemd, qui s'en occupe."
+        tips:
+          - title: "Arrière-plan"
+            content: "Le & en fin de ligne vous rend le terminal. Mais le processus reste l'enfant de ce terminal et reçoit le HUP quand celui-ci se ferme."
+          - title: "Détacher du terminal"
+            content: "Placez nohup ou setsid avant la commande. nohup ignore le HUP. setsid place le processus dans une autre session."
+          - title: "La sortie"
+            content: "Envoyez les messages et les erreurs dans le fichier avec > FICHIER 2>&1, avant le &."
+        errors:
+          - "notificador ne tourne pas"
+          - "La sortie de notificador n'est pas encore dans ~/app/notificador.log"
+          - "notificador meurt avec le terminal. Arrêtez-le et relancez-le, détaché du terminal"
+      - name: "Le processus qui revient tout seul"
+        description: "cobranca est une ancienne version et doit s'arrêter pour de bon, mais elle revient chaque fois que quelqu'un l'arrête. Trouvez qui fait cela et arrêtez les deux, sans faire tomber vitrine ni worker-pedidos."
+        success: "La cause était le surveillant (vigia-cobranca), pas cobranca. Quand quelque chose revient tout seul, cherchez qui s'en occupe : systemd, Docker et Kubernetes jouent ce rôle."
+        tips:
+          - title: "Tout processus a un parent"
+            content: "Quelqu'un relance cobranca. La colonne PPID de ps -ef indique le PID de celui qui a créé chaque processus."
+          - title: "Voir la famille"
+            content: "ps -ef --forest dessine l'arbre. pstree -p aussi. Regardez qui se trouve au-dessus de cobranca."
+          - title: "L'ordre compte"
+            content: "Arrêtez d'abord le parent. Si vous commencez par l'enfant, il est remplacé en une seconde."
+        errors:
+          - "Il reste {output} processus liés à cobranca"
+          - "vitrine et worker-pedidos doivent continuer à tourner. Relancez-les avec setsid ~/app/bin/NOM &"
+  i18n.zh: |
+    title: "谁在拖慢服务器？"
+    description: "订单服务器变慢了，一个进程不听话，另一个每次被结束后又会回来。弄清楚谁是谁，用正确的信号控制每一个进程。"
+    groups:
+      serviços: 服务
+      trabalhos: 作业
+    outputs:
+      "PID #, #% de CPU, nice": "PID #，CPU #%，nice"
+      "PID #, já deveria ter parado": "PID #，早就该停了"
+      "PID #, travado": "PID #，卡住了"
+      "parado": "没有在运行"
+    tasks:
+      - name: "找出谁在占用 CPU"
+        description: "大家都在抱怨慢。找出哪个进程占用的 CPU 最多，把它的进程号（PID）写入 ~/suspeito.txt。"
+        success: "是 gerador，它在生成月度报告。先测量再动手，才不会误杀进程。"
+        tips:
+          - title: "实时查看"
+            content: "top 按 CPU 使用率排序显示进程。按 q 键退出。"
+          - title: "拍一张快照"
+            content: "ps -eo pid,comm,%cpu --sort=-%cpu 列出所有进程，从最吃 CPU 的到最安静的。忽略 ps 自己，它才刚刚启动。"
+        errors:
+          - "等待你把 PID 写入 ~/suspeito.txt"
+          - "~/suspeito.txt 中的 PID 不是占用 CPU 最多的那个进程"
+      - name: "降低优先级，但不中断工作"
+        description: "这份报告很重要，不能中断。让你找到的那个进程给其他进程让路：它必须继续运行，nice 值为 10 或更高。"
+        success: "报告继续生成，其他进程需要时可以先走。不是每个占用资源多的进程都非杀不可。"
+        tips:
+          - title: "nice 是什么"
+            content: "取值范围是 -20 到 19。值越大，进程越谦让：它只用剩下的 CPU。"
+          - title: "启动之后再修改"
+            content: "nice 在启动时设定优先级。对已经在运行的进程，用 renice 加上 -n 值 和 -p PID。"
+        errors:
+          - "gerador 进程必须继续运行。如果它停了，重新启动：setsid ~/app/bin/gerador &"
+          - "它的 nice 值还是 {output}。需要是 10 或更高"
+      - name: "修改配置，但不停服务"
+        description: "worker-pedidos 需要处理 4 个队列。在 ~/app/worker.conf 中把 filas 改为 4，然后用 HUP 信号让进程重新读取这个文件，不要重启。它当前使用的配置显示在 ~/app/worker.status 中。"
+        success: "PID 没变，配置是新的，一个订单都没丢。Nginx 和很多其他服务都是这样重新加载的。"
+        tips:
+          - title: "编辑"
+            content: "nano ~/app/worker.conf 打开文件。Ctrl+O 保存，Ctrl+X 退出。用 sed 也可以。"
+          - title: "信号不只是用来杀进程"
+            content: "kill 向一个 PID 发送信号。按照惯例，-HUP 是请服务重新读取配置。pkill 按名字做同样的事。"
+        errors:
+          - "~/app/worker.conf 文件里还没有 filas=4"
+          - "worker-pedidos 没有在运行。用 setsid ~/app/bin/worker-pedidos & 重新启动，再发送 HUP"
+          - "进程还没有通过 HUP 信号重新读取配置"
+      - name: "结束不听话的进程"
+        description: "importador 卡住了，团队已经同意结束它。先试试礼貌的方式。如果它不理会，就用任何进程都无法忽略的信号。"
+        success: "先 TERM，不行再 KILL。如果它还显示为 <defunct>，那就是僵尸进程：它已经死了，只等父进程来回收记录。"
+        tips:
+          - title: "礼貌的方式"
+            content: "kill PID 发送 TERM，请进程退出，并给它时间关闭文件。之后检查它是否还在。"
+          - title: "最后的手段"
+            content: "KILL，编号 9，由内核执行。进程自己并不知情，所以可能留下做到一半的工作。"
+        errors:
+          - "importador 还活着"
+      - name: "让它在你离开后继续运行"
+        description: "在后台启动 ~/app/bin/notificador，把输出写到 ~/app/notificador.log。终端关闭后它必须还活着，也就是说，它不能受终端退出时发送的 HUP 信号影响。"
+        success: "现在可以关掉终端，通知会继续发送。在生产环境中，这件事由 systemd 这样的服务管理器负责。"
+        tips:
+          - title: "后台"
+            content: "行尾的 & 把终端还给你。但进程仍然是终端的子进程，终端关闭时它会收到 HUP。"
+          - title: "脱离终端"
+            content: "在命令前面加上 nohup 或 setsid。nohup 会忽略 HUP。setsid 把进程放进另一个会话。"
+          - title: "输出"
+            content: "在 & 之前用 > 文件 2>&1 把消息和错误都写到文件里。"
+        errors:
+          - "notificador 没有在运行"
+          - "notificador 的输出还没有写到 ~/app/notificador.log"
+          - "notificador 会随终端一起退出。结束它，再以脱离终端的方式重新启动"
+      - name: "会自己回来的进程"
+        description: "cobranca 是旧版本，应该彻底停掉，但每次有人结束它，它都会回来。找出是谁在这么做，把两个都结束掉，不要影响 vitrine 和 worker-pedidos。"
+        success: "原因是那个看守进程，而不是 cobranca。当某个东西会自己回来时，去找是谁在照看它：systemd、Docker 和 Kubernetes 扮演的就是这个角色。"
+        tips:
+          - title: "每个进程都有父进程"
+            content: "有人在重新启动 cobranca。ps -ef 的 PPID 列显示创建每个进程的那个进程的 PID。"
+          - title: "查看进程家族"
+            content: "ps -ef --forest 会画出进程树。pstree -p 也可以。看看 cobranca 的上面是谁。"
+          - title: "顺序很重要"
+            content: "先结束父进程。如果从子进程开始，一秒钟之内它就会有替身。"
+        errors:
+          - "还有 {output} 个与 cobranca 相关的进程"
+          - "vitrine 和 worker-pedidos 必须继续运行。用 setsid ~/app/bin/名称 & 重新启动"
