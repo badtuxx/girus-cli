@@ -217,6 +217,9 @@ func fetchAndParseIndex(url string) (*Index, error) {
 	if err := yaml.Unmarshal(data, &index); err != nil {
 		return nil, fmt.Errorf("erro ao decodificar índice: %v", err)
 	}
+	for i := range index.Labs {
+		index.Labs[i].clean()
+	}
 	return &index, nil
 }
 

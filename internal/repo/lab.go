@@ -114,6 +114,9 @@ func (lm *LabManager) getIndex(repo Repository) (*Index, error) {
 			if err == nil {
 				var index Index
 				if err := yaml.Unmarshal(data, &index); err == nil {
+					for i := range index.Labs {
+						index.Labs[i].clean()
+					}
 					return &index, nil
 				}
 			}
@@ -133,6 +136,9 @@ func (lm *LabManager) getIndex(repo Repository) (*Index, error) {
 	var index Index
 	if err := yaml.Unmarshal(data, &index); err != nil {
 		return nil, fmt.Errorf("erro ao decodificar índice do repositório: %v", err)
+	}
+	for i := range index.Labs {
+		index.Labs[i].clean()
 	}
 
 	// Salva no cache

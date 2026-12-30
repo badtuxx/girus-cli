@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"io"
 	"net"
 	"net/http"
@@ -74,7 +75,12 @@ func call(ctx context.Context, method, path string, body, into any) (int, error)
 		return resp.StatusCode, nil
 	}
 	// O backend é local, mas a resposta tem teto: um impostor na porta não enche a memória
-	return resp.StatusCode, json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(into)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return resp.StatusCode, err
+	}
+	// Títulos e mensagens vêm dos laboratórios instalados e vão para a tela
+	return resp.StatusCode, json.Unmarshal(common.CleanJSON(raw), into)
 }
 
 const maxResponse = 8 << 20
@@ -188,7 +194,11 @@ func (s *Session) connect(ctx context.Context) {
 	s.mu.Unlock()
 	for {
 		var m message
-		if err := conn.ReadJSON(&m); err != nil {
+		_, raw, err := conn.ReadMessage()
+		if err == nil {
+			err = json.Unmarshal(common.CleanJSON(raw), &m)
+		}
+		if err != nil {
 			break
 		}
 		if s.apply(m) && s.OnAlert != nil {

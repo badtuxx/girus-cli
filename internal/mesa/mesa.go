@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"io"
 	"net"
 	"net/http"
@@ -18,7 +19,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-	"unicode"
 )
 
 const (
@@ -48,22 +48,8 @@ var (
 	userCode  = regexp.MustCompile(`^[A-Z0-9]{2,8}(?:-[A-Z0-9]{2,8}){0,3}$`)
 )
 
-// Clean tira caracteres de controle e de direção de um texto que veio de fora e vai
-// para o terminal, e limita o tamanho. Sem isso, uma resposta do servidor poderia
-// mover o cursor, trocar o título da janela ou escrever na área de transferência.
-func Clean(text string, limit int) string {
-	var out strings.Builder
-	for _, r := range text {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
-			continue
-		}
-		out.WriteRune(r)
-		if out.Len() >= limit {
-			break
-		}
-	}
-	return strings.TrimSpace(out.String())
-}
+// Clean tira de um texto vindo do servidor o que poderia comandar o terminal
+func Clean(text string, limit int) string { return common.Clean(text, limit) }
 
 // Device é o pedido de login aguardando o aluno confirmar
 type Device struct {

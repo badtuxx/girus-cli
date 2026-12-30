@@ -72,6 +72,9 @@ func GetLabsIndex(indexURL string) (*IndexFile, error) {
 			}
 		}
 	}
+	for i := range filtered {
+		filtered[i].clean()
+	}
 	index.Labs = filtered
 
 	return &index, nil

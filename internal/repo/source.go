@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"io"
 	"net"
 	"net/http"
@@ -97,4 +98,24 @@ func verifyDigest(data []byte, digest string) error {
 		return fmt.Errorf("o laboratório baixado não confere com o sha256 do índice (esperado %s, recebido %s)", want, got)
 	}
 	return nil
+}
+
+// cleanText tira dos campos de um índice o que poderia comandar o terminal: eles vêm
+// de um repositório de terceiros e são impressos em listas
+func cleanText(text string, limit int) string { return common.Clean(text, limit) }
+
+func (e *LabEntry) clean() {
+	e.ID, e.Title, e.Description = cleanText(e.ID, 120), cleanText(e.Title, 200), cleanText(e.Description, 600)
+	e.Version, e.Duration = cleanText(e.Version, 40), cleanText(e.Duration, 40)
+	for i := range e.Tags {
+		e.Tags[i] = cleanText(e.Tags[i], 40)
+	}
+}
+
+func (l *Lab) clean() {
+	l.ID, l.Title, l.Description = cleanText(l.ID, 120), cleanText(l.Title, 200), cleanText(l.Description, 600)
+	l.Version, l.Duration = cleanText(l.Version, 40), cleanText(l.Duration, 40)
+	for i := range l.Tags {
+		l.Tags[i] = cleanText(l.Tags[i], 40)
+	}
 }
