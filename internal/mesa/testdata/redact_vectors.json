@@ -314,5 +314,57 @@
   {
     "in": "git commit -m \"corrige senha: usa variável de ambiente\"",
     "out": "git commit -m \"corrige senha: *** variável de ambiente\""
+  },
+  {
+    "in": "curl --user=aluno:SenhaDoAluno1 https://loja.exemplo.io",
+    "out": "curl --user=aluno:*** https://loja.exemplo.io"
+  },
+  {
+    "in": "curl -ualuno:SenhaDoAluno1 https://loja.exemplo.io",
+    "out": "curl -ualuno:*** https://loja.exemplo.io"
+  },
+  {
+    "in": "mysql -uroot -h banco loja",
+    "out": "mysql -uroot -h banco loja"
+  },
+  {
+    "in": "redis-cli -aMinhaSenha9 ping",
+    "out": "redis-cli -a*** ping"
+  },
+  {
+    "in": "openssl passwd -1 MinhaSenha9",
+    "out": "openssl passwd -1 ***"
+  },
+  {
+    "in": "unzip -P MinhaSenha9 backup.zip",
+    "out": "unzip -P *** backup.zip"
+  },
+  {
+    "in": "ssh-keygen -t ed25519 -N MinhaSenha9 -f ~/.ssh/id_loja",
+    "out": "ssh-keygen -t ed25519 -N *** -f ~/.ssh/id_loja"
+  },
+  {
+    "in": "echo MinhaSenha9 | sudo -S apt update",
+    "out": "echo *** | sudo -S apt update"
+  },
+  {
+    "in": "export PASSWORD=$(cat /run/secrets/db)",
+    "out": "export PASSWORD=$(cat /run/secrets/db)"
+  },
+  {
+    "in": "export DB_PASSWORD=$SENHA_DO_COFRE",
+    "out": "export DB_PASSWORD=$SENHA_DO_COFRE"
+  },
+  {
+    "in": "docker run -e DB_PASSWORD=\"${DB_PASSWORD}\" loja",
+    "out": "docker run -e DB_PASSWORD=*** loja"
+  },
+  {
+    "in": "vault kv get -field=password secret/loja",
+    "out": "vault kv get -field=password secret/loja"
+  },
+  {
+    "in": "ssh-keygen -t ed25519 -N \"\" -f ~/.ssh/id_loja",
+    "out": "ssh-keygen -t ed25519 -N *** -f ~/.ssh/id_loja"
   }
 ]

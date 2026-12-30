@@ -22,8 +22,14 @@ func Redact(command string) string {
 
 const redactMask = "***"
 
-// quoted casa um valor entre aspas ou uma palavra
+// quoted casa um valor entre aspas
 const quoted = `"[^"]*"|'[^']*'`
+
+// subst casa uma substituição de comando inteira, como $(cat arquivo)
+const subst = `\$\([^)]*\)`
+
+// indirect diz se o valor é uma referência ($VAR, ${VAR}, $(comando)) e não o segredo
+func indirect(value string) bool { return strings.HasPrefix(value, "$") }
 
 // secretName é o miolo de um nome que indica segredo
 const secretName = `pass(?:word|wd)?|pwd|senha|secret|segredo|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|passphrase`
@@ -98,7 +104,7 @@ var redactRules = []func(string) string{
 	replace(`(?i)\b((?:proxy-)?authorization|(?:set-)?cookie|x-[a-z0-9-]*(?:auth|token|key|secret)[a-z0-9-]*)(\s*:\s*)([^'"\n]+)`, maskLast),
 
 	// 4. usuário:senha em -u e --user. Só usuário, ou uid:gid, ficam como estão.
-	replace(`(\s(?:-u|--user)\s+)(`+quoted+`|\S+)`, func(g []string, _ string) string {
+	replace(`(\s(?:--user(?:=|\s+)|-u\s*))(`+quoted+`|\S+)`, func(g []string, _ string) string {
 		value := unquote(g[2])
 		user, password, found := strings.Cut(value, ":")
 		if !found || password == "" || strings.Contains(value, "://") || uidGid.MatchString(value) {
@@ -112,25 +118,29 @@ var redactRules = []func(string) string{
 	replace(`(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)(`+quoted+`|[^\s-]\S*)`, maskLast),
 	replace(`(?i)(\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
 	replace(`(?i)(\bredis-cli\b[^|;&]*?\s(?:-a|--pass)\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(?i)(\bredis-cli\b[^|;&]*?\s-a)([^\s*-]\S*)`, maskLast),
+	replace(`(\b(?:unzip|zip|7z)\b[^|;&]*?\s-[Pp]\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
+	replace(`(\bssh-keygen\b[^|;&]*?\s-[NP]\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(\bopenssl\s+passwd(?:\s+-\S+)*\s+)(`+quoted+`|[^\s-]\S*)`, maskLast),
 	replace(`(?i)(\blogin\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
 	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|\S+)`, maskLast),
 	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|\S+)`, maskLast),
 
 	// 6. texto entregue por pipe a quem consome segredo: echo "senha" | docker login --password-stdin
-	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b)`, func(g []string, _ string) string {
+	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*(?:\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b|\bsudo\s+-S))`, func(g []string, _ string) string {
 		return g[1] + redactMask + g[3]
 	}),
 
 	// 7. nome que indica segredo, com = ou : antes do valor: SENHA=x, "password": "x"
-	replace(`(?i)(^|[\s'"{,;&?(=])([A-Za-z0-9_.-]*(?:`+secretName+`)[A-Za-z0-9_.-]*)("?\s*[=:]\s*)(`+quoted+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
-		if harmless.MatchString(unquote(g[4])) || describes.MatchString(g[2]) {
+	replace(`(?i)(^|[\s'"{,;&?(=])([A-Za-z0-9_.-]*(?:`+secretName+`)[A-Za-z0-9_.-]*)("?\s*[=:]\s*)(`+quoted+`|`+subst+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
+		if harmless.MatchString(unquote(g[4])) || describes.MatchString(g[2]) || indirect(g[4]) {
 			return g[0]
 		}
 		return g[1] + g[2] + g[3] + redactMask
 	}),
 	// variáveis de ambiente KEY, PAT e PWD, sozinhas ou no fim do nome
-	replace(`(^|[\s'"{,;&?(=])((?:[A-Z][A-Z0-9_]*_)?(?:KEY|PAT|PWD)=)(`+quoted+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
-		if harmless.MatchString(unquote(g[3])) {
+	replace(`(^|[\s'"{,;&?(=])((?:[A-Z][A-Z0-9_]*_)?(?:KEY|PAT|PWD)=)(`+quoted+`|`+subst+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
+		if harmless.MatchString(unquote(g[3])) || indirect(g[3]) {
 			return g[0]
 		}
 		return g[1] + g[2] + redactMask
@@ -139,8 +149,11 @@ var redactRules = []func(string) string{
 	replace(`(?i)([?&](?:key|token|access_token|api_key|apikey|auth|signature|sig)=)([^&\s'"]+)`, maskLast),
 
 	// 8. opção que indica segredo, com espaço antes do valor: --password x, --token x
-	replace(`(?i)(^|\s)(--?[a-z0-9-]*(?:pass(?:word|wd)?|senha|secret|token|api-?key|access-?key|passphrase)[a-z0-9-]*)(\s+)(`+quoted+`|[^\s'"-][^\s'"]*)`, func(g []string, _ string) string {
+	replace(`(?i)(^|\s)(--[a-z0-9-]*(?:pass(?:word|wd)?|senha|secret|token|api-?key|access-?key|passphrase)[a-z0-9-]*|-(?:pass(?:word|wd)?|senha|secret|token))(\s+)(`+quoted+`|`+subst+`|[^\s'"-][^\s'"]*)`, func(g []string, _ string) string {
 		value := unquote(g[4])
+		if indirect(g[4]) {
+			return g[0]
+		}
 		// --secret id=x,src=y do docker build descreve o segredo, não o carrega
 		if harmless.MatchString(value) || strings.HasPrefix(value, "id=") || describes.MatchString(g[2]) {
 			return g[0]
