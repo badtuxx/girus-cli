@@ -10,7 +10,17 @@
 `girus logout` revoga o token na MESA e apaga a cópia local. `girus whoami` mostra a conta ligada.
 
 ## O que é enviado
-Só depois do login, e só isto: nome do lab, título, tecnologia, quando terminou, duração, número de tarefas e de dicas usadas. Comandos digitados e gravações da sessão não saem da máquina.
+Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois últimos começam desligados:
+
+| Dado | Quando |
+|---|---|
+| Lab concluído: nome, título, tecnologia, quando terminou, duração, número de tarefas e de dicas | Sempre, depois do login |
+| Como foi cada tarefa: tempo, dicas, quantos comandos, e em que tarefa um lab foi abandonado | Só se o aluno aceitar |
+| Comandos digitados nos labs, com senhas e tokens mascarados | Só se o aluno aceitar, em uma pergunta separada |
+
+O `girus login` faz as duas perguntas, com "não" como resposta padrão, e `girus privacy` mostra e muda as escolhas. Gravações da sessão nunca saem da máquina.
+
+O mascaramento troca por `***` o que parece segredo: valores de variáveis e opções com nome de senha, token ou chave, credenciais em endereços, cabeçalhos de autorização, chaves de formato conhecido, e-mails e sequências longas. É uma rede de proteção, não uma garantia, e por isso os comandos dependem de consentimento próprio.
 
 ## Token
 - Opaco, com prefixo `mesa_girus_`, de escopo restrito: `girus:perfil` (ler o próprio perfil) e `girus:pratica` (registrar prática). Não serve para mais nada na MESA.
@@ -47,7 +57,7 @@ Com `Authorization: Bearer <token>`. Resposta 200:
 ```json
 {"nick": "fulano", "name": "Nome público", "tier": "Pinguim-azul", "xp": 1234, "profile_url": "https://.../@fulano"}
 ```
-`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Sem token válido: 401.
+`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. Sem token válido: 401.
 
 ### `POST /girus/practice`
 Com o token. Pedido, com até 50 labs por chamada:
@@ -58,6 +68,17 @@ Com o token. Pedido, com até 50 labs por chamada:
 Resposta 200: `{"accepted": 1, "rejected": 0}`. Repetir o mesmo lab e horário não duplica, e um item fora do formato é pulado sem derrubar o lote.
 
 Como o lab roda em uma máquina que o aluno controla, a MESA trata esse registro como prática declarada, sem valor de prova.
+
+### `POST /girus/insights`
+Com o token. Só é chamado se o aluno aceitou compartilhar como foi cada tarefa. Até 10 passagens por chamada:
+```json
+{"commands_consent": false,
+ "attempts": [{"name": "docker-fundamentos", "category": "docker", "ended_at": "2026-12-30T13:00:00Z",
+               "duration_seconds": 840, "finished": false,
+               "tasks": [{"name": "Rode o primeiro container", "seconds": 95, "hints": 1, "commands": 4, "done": true}],
+               "commands": [{"task": 0, "text": "docker run --name ola alpine:3.22 echo oi"}]}]}
+```
+`commands` só existe quando `commands_consent` é `true`, e o servidor descarta comandos recebidos sem ele. Resposta 200: `{"accepted": 1}`. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
 
 ### `POST /girus/device/revoke`
 Com o token. Resposta 204. O token deixa de valer na hora.

@@ -20,6 +20,7 @@ const (
 	ChoiceCreate  Choice = "create"
 	ChoiceDoctor  Choice = "doctor"
 	ChoiceHelp    Choice = "help"
+	ChoiceNext    Choice = "next" // abrir o lab sugerido para o aluno
 )
 
 type (
@@ -39,7 +40,7 @@ type item struct {
 
 type home struct {
 	version       string
-	account       string // conta da MESA ligada, ou vazio
+	account       *Account // conta da MESA ligada, ou nil
 	width, height int
 	ticks         int
 	cursor        int
@@ -50,7 +51,7 @@ type home struct {
 }
 
 // Home abre o painel inicial e devolve a escolha
-func Home(ctx context.Context, version, account string) (Choice, error) {
+func Home(ctx context.Context, version string, account *Account) (Choice, error) {
 	m := home{version: version, account: account, check: func() []doctor.Check { return doctor.Run(ctx) }}
 	final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	if err != nil {
@@ -67,12 +68,16 @@ func (m home) items() []item {
 			{ChoiceHelp, t("Todos os comandos", "Todos los comandos"), t("Lista o que o girus faz", "Lista lo que hace girus")},
 		}
 	}
-	return []item{
+	var next []item
+	if m.account != nil && m.account.NextLab != "" {
+		next = []item{{ChoiceNext, t("Continuar: ", "Continuar: ") + m.account.NextLabTitle, t("O próximo lab da sua trilha", "El próximo lab de su ruta")}}
+	}
+	return append(next, []item{
 		{ChoiceOnCall, t("Entrar de plantão", "Entrar de guardia"), t("Um incidente real no seu cluster, do alerta ao post mortem", "Un incidente real en su clúster, de la alerta al post mortem")},
 		{ChoiceBrowser, t("Abrir os laboratórios", "Abrir los laboratorios"), t("Mapa vivo, guia e terminal no navegador", "Mapa vivo, guía y terminal en el navegador")},
 		{ChoiceDoctor, t("Diagnóstico", "Diagnóstico"), t("Confere tudo o que o Girus precisa", "Verifica todo lo que Girus necesita")},
 		{ChoiceHelp, t("Todos os comandos", "Todos los comandos"), t("Lista o que o girus faz", "Lista lo que hace girus")},
-	}
+	}...)
 }
 
 // clusterReady é verdadeiro se tudo até o cluster passou, mesmo sem port-forward
@@ -128,8 +133,8 @@ func (m home) View() tea.View {
 	}
 	var b strings.Builder
 	b.WriteString(header + "\n" + muted.Render("LINUXtips  "+m.version) + "\n")
-	if m.account != "" {
-		b.WriteString(led(good, true) + " " + title.Render(m.account) + "\n")
+	if m.account != nil {
+		b.WriteString(led(good, true) + " " + title.Render(m.account.Line()) + "\n")
 	}
 	b.WriteString("\n")
 

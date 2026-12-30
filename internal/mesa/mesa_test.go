@@ -166,3 +166,64 @@ func TestDeniedAndUnavailable(t *testing.T) {
 		t.Fatalf("esperava indisponível: %v", err)
 	}
 }
+
+func TestRedactHidesSecretsAndKeepsTheCommandReadable(t *testing.T) {
+	for command, want := range map[string]string{
+		"kubectl get pods -n loja":                                           "kubectl get pods -n loja",
+		"docker run -e DB_PASSWORD=giropops123 nginx":                        "docker run -e DB_PASSWORD=*** nginx",
+		"export AWS_SECRET_ACCESS_KEY='abc def'":                             "export AWS_SECRET_ACCESS_KEY=***",
+		"aws configure set aws_access_key_id AKIAABCDEFGHIJKLMNOP":           "aws configure set aws_access_key_id ***",
+		"curl -H 'Authorization: Bearer abc.def.ghi' https://api.exemplo.io": "curl -H 'Authorization: Bearer ***' https://api.exemplo.io",
+		"git clone https://fulano:s3nh4@github.com/x/y.git":                  "git clone https://***@github.com/x/y.git",
+		"mysql -uroot -pSuperSecreta loja":                                   "mysql -uroot -p*** loja",
+		"docker login --password minhasenha -u fulano":                       "docker login --password *** -u fulano",
+		"docker run -d -p 8080:80 --name site nginx":                         "docker run -d -p 8080:80 --name site nginx",
+		"mkdir -p ~/loja/config":                                             "mkdir -p ~/loja/config",
+		"aws secretsmanager list-secrets":                                    "aws secretsmanager list-secrets",
+		"git config user.email fulano@exemplo.com":                           "git config user.email ***@***",
+		"kubectl create secret generic db --from-literal=senha=abc123":       "kubectl create secret generic db --from-literal=senha=***",
+		"echo c2VuaGEtbXVpdG8tc2VjcmV0YS1kZS12ZXJkYWRlLTEyMzQ1Ng== | base64": "echo *** | base64",
+	} {
+		if got := Redact(command); got != want {
+			t.Errorf("Redact(%q)\n   = %q\nquero %q", command, got, want)
+		}
+	}
+}
+
+func TestInsightsRespectConsent(t *testing.T) {
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.Write([]byte(`{"accepted":1}`))
+	}))
+	defer server.Close()
+	t.Setenv("HOME", t.TempDir())
+	attempts := []Attempt{{Name: "docker-fundamentos", EndedAt: "2026-12-30T13:00:00Z", Tasks: []TaskInsight{{Name: "t1", Seconds: 30}},
+		Commands: []CommandInsight{{Task: 0, Text: "docker login -p segredo"}}}}
+
+	session := &Session{URL: server.URL, Token: "mesa_girus_abc"}
+	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 0 || len(bodies) != 0 {
+		t.Fatalf("enviou sem consentimento: %v %d %v", err, sent, bodies)
+	}
+	session.Consent.Learning = true
+	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 1 {
+		t.Fatalf("não enviou: %v %d", err, sent)
+	}
+	raw, _ := json.Marshal(bodies[0])
+	if strings.Contains(string(raw), "docker login") || bodies[0]["commands_consent"] != false {
+		t.Fatalf("comandos saíram sem consentimento: %s", raw)
+	}
+	if sent, _ := session.SendInsights(context.Background(), attempts); sent != 0 {
+		t.Fatal("reenviou a mesma tentativa")
+	}
+	session.Consent.Commands, session.Sent = true, nil
+	if _, err := session.SendInsights(context.Background(), attempts); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(bodies[1])
+	if !strings.Contains(string(raw), "docker login -p ***") || strings.Contains(string(raw), "segredo") {
+		t.Fatalf("comando não foi mascarado: %s", raw)
+	}
+}

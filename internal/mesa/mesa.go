@@ -57,6 +57,9 @@ type Profile struct {
 	Tier       string `json:"tier"`
 	XP         int64  `json:"xp"`
 	ProfileURL string `json:"profile_url"`
+	// NextTier e NextTierXP dizem o próximo nível e quanto XP ele pede, se houver
+	NextTier   string `json:"next_tier"`
+	NextTierXP int64  `json:"next_tier_xp"`
 }
 
 // Practice é um laboratório concluído na máquina do aluno
@@ -292,6 +295,7 @@ type Session struct {
 	URL     string          `json:"url"`
 	Token   string          `json:"token"`
 	Profile Profile         `json:"profile"`
+	Consent Consent         `json:"consent"`
 	Sent    map[string]bool `json:"sent,omitempty"`
 }
 

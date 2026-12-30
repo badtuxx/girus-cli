@@ -326,3 +326,55 @@ func ShowProfile(ctx context.Context, profile any) error {
 	_, err := call(ctx, method, "/api/v1/profile", profile, nil)
 	return err
 }
+
+// LabInfo é um laboratório instalado
+type LabInfo struct {
+	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Category string `json:"category"`
+	Level    string `json:"level"`
+}
+
+// Labs lista os laboratórios instalados neste cluster
+func Labs(ctx context.Context) ([]LabInfo, error) {
+	var out struct {
+		Templates []LabInfo `json:"templates"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/templates", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Templates, nil
+}
+
+// TaskAttempt e Attempt descrevem uma passagem por um laboratório
+type TaskAttempt struct {
+	Name     string `json:"name"`
+	Seconds  int64  `json:"seconds"`
+	Hints    int    `json:"hints"`
+	Commands int    `json:"commands"`
+	Done     bool   `json:"done"`
+}
+
+type Attempt struct {
+	Name            string        `json:"name"`
+	Category        string        `json:"category"`
+	EndedAt         string        `json:"endedAt"`
+	DurationSeconds int64         `json:"durationSeconds"`
+	Finished        bool          `json:"finished"`
+	Tasks           []TaskAttempt `json:"tasks"`
+	Commands        []struct {
+		Task int    `json:"task"`
+		Text string `json:"text"`
+	} `json:"commands"`
+}
+
+// Attempts lista as últimas passagens por laboratórios, com os comandos digitados
+func Attempts(ctx context.Context) ([]Attempt, error) {
+	var out struct {
+		Attempts []Attempt `json:"attempts"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/attempts", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Attempts, nil
+}
