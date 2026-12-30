@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -136,7 +134,7 @@ func buildAccount(ctx context.Context, p mesa.Profile) *tui.Account {
 
 // syncInsights envia, se o aluno autorizou, como foi cada passagem pelos labs
 func syncInsights(ctx context.Context, session *mesa.Session) (int, error) {
-	if !session.Consent.Learning || !live.Healthy(ctx) {
+	if !session.Profile.Sharing.Learning || !live.Healthy(ctx) {
 		return 0, nil
 	}
 	attempts, err := live.Attempts(ctx)
@@ -155,28 +153,6 @@ func syncInsights(ctx context.Context, session *mesa.Session) (int, error) {
 		out = append(out, item)
 	}
 	return session.SendInsights(ctx, out)
-}
-
-// askConsent pergunta, uma vez, o que o aluno aceita compartilhar além da conclusão
-// dos labs. As duas respostas começam em não, e sem terminal ninguém responde por ele.
-func askConsent(session *mesa.Session) {
-	if !interactive() {
-		return
-	}
-	reader := bufio.NewReader(os.Stdin)
-	yes := func(question string) bool {
-		fmt.Print(question + " [s/N] ")
-		answer, _ := reader.ReadString('\n')
-		answer = strings.ToLower(strings.TrimSpace(answer))
-		return answer == "s" || answer == "sim" || answer == "si" || answer == "sí" || answer == "y"
-	}
-	fmt.Println(common.T("\nDuas escolhas, que você muda quando quiser com girus privacy:", "\nDos elecciones, que cambia cuando quiera con girus privacy:"))
-	session.Consent.Learning = yes(common.T("Compartilhar como foi cada tarefa (tempo, dicas e onde você parou), para a LINUXtips melhorar os labs e apontar o que revisar?",
-		"¿Compartir cómo fue cada tarea (tiempo, pistas y dónde se detuvo), para que LINUXtips mejore los labs e indique qué repasar?"))
-	if session.Consent.Learning {
-		session.Consent.Commands = yes(common.T("Compartilhar também os comandos que você digita nos labs? Senhas e tokens são mascarados antes de sair, mas confira o que você digita.",
-			"¿Compartir también los comandos que escribe en los labs? Contraseñas y tokens se ocultan antes de salir, pero revise lo que escribe."))
-	}
 }
 
 // refreshAccount atualiza perfil e prática sem atrapalhar quem só quer usar o girus.
@@ -213,15 +189,15 @@ var loginCmd = &cobra.Command{
 Você confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.
 Depois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:
 vão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
-Como foi cada tarefa e os comandos digitados só vão se você aceitar, e o login pergunta.
-Veja e mude suas escolhas com girus privacy.`,
+Como foi cada tarefa e os comandos digitados só vão se você marcar isso na página de
+confirmação. Veja o que vale com girus privacy.`,
 		`Conecta Girus de esta máquina a su cuenta en MESA, la plataforma de los entrenamientos de LINUXtips.
 
 Usted confirma el acceso en el navegador, ya en su cuenta: la contraseña nunca pasa por la terminal.
 Después del login, los laboratorios que concluya aquí entran en su perfil como práctica:
 se envían el nombre del laboratorio, la tecnología, cuándo terminó, la duración y cuántas tareas y pistas.
-Cómo fue cada tarea y los comandos escritos solo se envían si usted acepta, y el login pregunta.
-Vea y cambie sus elecciones con girus privacy.`),
+Cómo fue cada tarea y los comandos escritos solo se envían si usted lo marca en la página de
+confirmación. Vea lo que vale con girus privacy.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -263,10 +239,6 @@ Vea y cambie sus elecciones con girus privacy.`),
 			return err
 		}
 		fmt.Printf(common.T("\nPronto. Girus ligado à conta %s.\n", "\nListo. Girus conectado a la cuenta %s.\n"), account(session.Profile))
-		askConsent(session)
-		if err := session.Save(); err != nil {
-			return err
-		}
 		publish(ctx, &session.Profile)
 		if sent, err := syncPractice(ctx, session); err == nil && sent > 0 {
 			fmt.Printf(common.T("%d laboratórios já concluídos entraram no seu perfil.\n", "%d laboratorios ya concluidos entraron en su perfil.\n"), sent)
@@ -375,23 +347,23 @@ var syncCmd = &cobra.Command{
 	},
 }
 
-var privacyLearning, privacyCommands string
-
 var privacyCmd = &cobra.Command{
 	Use:   "privacy",
-	Short: common.T("Mostra e muda o que este Girus compartilha com a MESA", "Muestra y cambia lo que este Girus comparte con MESA"),
-	Long: common.T(`Mostra o que este Girus envia para a MESA e deixa você mudar.
+	Short: common.T("Mostra o que este Girus compartilha com a MESA", "Muestra lo que este Girus comparte con MESA"),
+	Long: common.T(`Mostra o que este Girus envia para a MESA.
 
 Sempre, depois do login: nome do laboratório concluído, tecnologia, quando terminou, duração,
 número de tarefas e de dicas.
-Só se você ligar: como foi cada tarefa (--aprendizado on) e os comandos digitados, com
-senhas e tokens mascarados (--comandos on). Para parar tudo, use girus logout.`,
-		`Muestra lo que este Girus envía a MESA y le permite cambiarlo.
+Só se você autorizou na MESA: como foi cada tarefa e os comandos digitados, com senhas e
+tokens mascarados. Você liga e desliga isso na sua conta, na página do Girus.
+Para parar tudo, use girus logout.`,
+		`Muestra lo que este Girus envía a MESA.
 
 Siempre, después del login: nombre del laboratorio concluido, tecnología, cuándo terminó, duración,
 número de tareas y de pistas.
-Solo si lo activa: cómo fue cada tarea (--aprendizado on) y los comandos escritos, con
-contraseñas y tokens ocultos (--comandos on). Para detener todo, use girus logout.`),
+Solo si lo autorizó en MESA: cómo fue cada tarea y los comandos escritos, con contraseñas y
+tokens ocultos. Usted lo activa y desactiva en su cuenta, en la página de Girus.
+Para detener todo, use girus logout.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -403,26 +375,10 @@ contraseñas y tokens ocultos (--comandos on). Para detener todo, use girus logo
 		if err != nil {
 			return err
 		}
-		for _, change := range []struct {
-			value  string
-			target *bool
-		}{{privacyLearning, &session.Consent.Learning}, {privacyCommands, &session.Consent.Commands}} {
-			switch change.value {
-			case "":
-			case "on":
-				*change.target = true
-			case "off":
-				*change.target = false
-			default:
-				return errors.New(common.T("use on ou off", "use on u off"))
-			}
-		}
-		// Os comandos são parte do aprendizado: sem ele, não vão
-		if !session.Consent.Learning {
-			session.Consent.Commands = false
-		}
-		if err := session.Save(); err != nil {
-			return err
+		// A escolha mora na MESA: o terminal só mostra o que vale agora
+		if profile, err := session.Me(cmd.Context()); err == nil {
+			session.Profile = profile
+			_ = session.Save()
 		}
 		state := func(on bool) string {
 			if on {
@@ -430,15 +386,17 @@ contraseñas y tokens ocultos (--comandos on). Para detener todo, use girus logo
 			}
 			return common.T("desligado", "desactivado")
 		}
+		sharing := session.Profile.Sharing
 		fmt.Println(common.T("Conclusão dos laboratórios:        ligado (faz parte do login)", "Conclusión de los laboratorios:    activado (es parte del login)"))
-		fmt.Println(common.T("Como foi cada tarefa:              ", "Cómo fue cada tarea:               ") + state(session.Consent.Learning))
-		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, ocultos:        ") + state(session.Consent.Commands))
+		fmt.Println(common.T("Como foi cada tarefa:              ", "Cómo fue cada tarea:               ") + state(sharing.Learning))
+		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, ocultos:        ") + state(sharing.Learning && sharing.Commands))
+		if session.Profile.SettingsURL != "" {
+			fmt.Println(common.T("\nPara mudar: ", "\nPara cambiar: ") + session.Profile.SettingsURL)
+		}
 		return nil
 	},
 }
 
 func init() {
-	privacyCmd.Flags().StringVar(&privacyLearning, "aprendizado", "", "on ou off")
-	privacyCmd.Flags().StringVar(&privacyCommands, "comandos", "", "on ou off")
 	rootCmd.AddCommand(loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd)
 }

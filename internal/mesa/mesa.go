@@ -60,6 +60,9 @@ type Profile struct {
 	// NextTier e NextTierXP dizem o próximo nível e quanto XP ele pede, se houver
 	NextTier   string `json:"next_tier"`
 	NextTierXP int64  `json:"next_tier_xp"`
+	// Sharing é o que a conta autorizou compartilhar; SettingsURL é onde isso muda
+	Sharing     Sharing `json:"sharing"`
+	SettingsURL string  `json:"settings_url"`
 }
 
 // Practice é um laboratório concluído na máquina do aluno
@@ -242,6 +245,9 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 	if profile.ProfileURL != "" && !trusted(profile.ProfileURL) {
 		profile.ProfileURL = ""
 	}
+	if profile.SettingsURL != "" && !trusted(profile.SettingsURL) {
+		profile.SettingsURL = ""
+	}
 	return profile, nil
 }
 
@@ -295,7 +301,6 @@ type Session struct {
 	URL     string          `json:"url"`
 	Token   string          `json:"token"`
 	Profile Profile         `json:"profile"`
-	Consent Consent         `json:"consent"`
 	Sent    map[string]bool `json:"sent,omitempty"`
 }
 

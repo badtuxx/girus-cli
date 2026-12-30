@@ -6,9 +6,10 @@ import (
 	"regexp"
 )
 
-// Consent é o que o aluno aceitou compartilhar além da conclusão dos laboratórios.
-// Os dois começam desligados e só mudam por escolha dele.
-type Consent struct {
+// Sharing é o que o aluno autorizou na MESA além da conclusão dos laboratórios. A
+// escolha mora na conta dele: é feita na página de confirmação do login e muda na
+// página do Girus. O terminal só obedece.
+type Sharing struct {
 	// Learning: tempo e dicas por tarefa, e em que tarefa um laboratório foi abandonado
 	Learning bool `json:"learning"`
 	// Commands: os comandos digitados nos laboratórios, com segredos mascarados
@@ -75,10 +76,11 @@ func Redact(command string) string {
 	return command
 }
 
-// SendInsights envia as passagens ainda não enviadas, respeitando o consentimento,
-// e devolve quantas foram. Sem Learning, não envia nada.
+// SendInsights envia as passagens ainda não enviadas, dentro do que o aluno autorizou,
+// e devolve quantas foram. A MESA aplica a mesma regra do lado dela.
 func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, error) {
-	if !s.Consent.Learning {
+	sharing := s.Profile.Sharing
+	if !sharing.Learning {
 		return 0, nil
 	}
 	var pending []Attempt
@@ -86,7 +88,7 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 		if s.Sent["tentativa|"+a.Name+"|"+a.EndedAt] {
 			continue
 		}
-		if !s.Consent.Commands {
+		if !sharing.Commands {
 			a.Commands = nil
 		} else {
 			masked := make([]CommandInsight, len(a.Commands))
@@ -100,13 +102,14 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 	sent := 0
 	for len(pending) > 0 {
 		batch := pending[:min(10, len(pending))]
-		body := map[string]any{"commands_consent": s.Consent.Commands, "attempts": batch}
-		status, code, err := call(ctx, http.MethodPost, s.URL, "/girus/insights", s.Token, body, nil)
+		status, code, err := call(ctx, http.MethodPost, s.URL, "/girus/insights", s.Token, map[string][]Attempt{"attempts": batch}, nil)
 		if err != nil {
 			return sent, err
 		}
-		if status == http.StatusNotFound {
-			return sent, nil // a MESA ainda não recebe esses dados: fica para depois
+		// 404: a MESA ainda não recebe esses dados. 403: o aluno desligou o
+		// compartilhamento depois da última leitura do perfil. Nos dois, nada a fazer agora.
+		if status == http.StatusNotFound || status == http.StatusForbidden {
+			return sent, nil
 		}
 		if status != http.StatusOK {
 			return sent, unexpected(status, code)

@@ -207,18 +207,18 @@ func TestInsightsRespectConsent(t *testing.T) {
 	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 0 || len(bodies) != 0 {
 		t.Fatalf("enviou sem consentimento: %v %d %v", err, sent, bodies)
 	}
-	session.Consent.Learning = true
+	session.Profile.Sharing.Learning = true
 	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 1 {
 		t.Fatalf("não enviou: %v %d", err, sent)
 	}
 	raw, _ := json.Marshal(bodies[0])
-	if strings.Contains(string(raw), "docker login") || bodies[0]["commands_consent"] != false {
+	if strings.Contains(string(raw), "docker login") {
 		t.Fatalf("comandos saíram sem consentimento: %s", raw)
 	}
 	if sent, _ := session.SendInsights(context.Background(), attempts); sent != 0 {
 		t.Fatal("reenviou a mesma tentativa")
 	}
-	session.Consent.Commands, session.Sent = true, nil
+	session.Profile.Sharing.Commands, session.Sent = true, nil
 	if _, err := session.SendInsights(context.Background(), attempts); err != nil {
 		t.Fatal(err)
 	}

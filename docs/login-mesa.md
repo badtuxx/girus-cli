@@ -18,7 +18,7 @@ Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois �
 | Como foi cada tarefa: tempo, dicas, quantos comandos, e em que tarefa um lab foi abandonado | Só se o aluno aceitar |
 | Comandos digitados nos labs, com senhas e tokens mascarados | Só se o aluno aceitar, em uma pergunta separada |
 
-O `girus login` faz as duas perguntas, com "não" como resposta padrão, e `girus privacy` mostra e muda as escolhas. Gravações da sessão nunca saem da máquina.
+As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. O terminal não decide nada: `girus privacy` só mostra o que vale. Gravações da sessão nunca saem da máquina.
 
 O mascaramento troca por `***` o que parece segredo: valores de variáveis e opções com nome de senha, token ou chave, credenciais em endereços, cabeçalhos de autorização, chaves de formato conhecido, e-mails e sequências longas. É uma rede de proteção, não uma garantia, e por isso os comandos dependem de consentimento próprio.
 
@@ -57,7 +57,7 @@ Com `Authorization: Bearer <token>`. Resposta 200:
 ```json
 {"nick": "fulano", "name": "Nome público", "tier": "Pinguim-azul", "xp": 1234, "profile_url": "https://.../@fulano"}
 ```
-`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. Sem token válido: 401.
+`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. `sharing` diz o que a conta autorizou, como em `{"learning": true, "commands": false}`, e `settings_url` é a página onde isso muda. Sem token válido: 401.
 
 ### `POST /girus/practice`
 Com o token. Pedido, com até 50 labs por chamada:
@@ -70,15 +70,19 @@ Resposta 200: `{"accepted": 1, "rejected": 0}`. Repetir o mesmo lab e horário n
 Como o lab roda em uma máquina que o aluno controla, a MESA trata esse registro como prática declarada, sem valor de prova.
 
 ### `POST /girus/insights`
-Com o token. Só é chamado se o aluno aceitou compartilhar como foi cada tarefa. Até 10 passagens por chamada:
+Com o token. Até 10 passagens por chamada:
 ```json
-{"commands_consent": false,
- "attempts": [{"name": "docker-fundamentos", "category": "docker", "ended_at": "2026-12-30T13:00:00Z",
+{"attempts": [{"name": "docker-fundamentos", "category": "docker", "ended_at": "2026-12-30T13:00:00Z",
                "duration_seconds": 840, "finished": false,
                "tasks": [{"name": "Rode o primeiro container", "seconds": 95, "hints": 1, "commands": 4, "done": true}],
                "commands": [{"task": 0, "text": "docker run --name ola alpine:3.22 echo oi"}]}]}
 ```
-`commands` só existe quando `commands_consent` é `true`, e o servidor descarta comandos recebidos sem ele. Resposta 200: `{"accepted": 1}`. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
+Quem decide o que entra é a autorização gravada na conta, não o pedido:
+- sem a autorização de aprendizado, a resposta é 403 `sharing_off` e nada é gravado;
+- sem a autorização de comandos, o campo `commands` é descartado;
+- com ela, o servidor mascara os comandos de novo antes de gravar, com as mesmas regras do cliente.
+
+Resposta 200: `{"accepted": 1}`. Repetir a mesma passagem não duplica. Enquanto a MESA não tiver esta rota, ela responde 404 e o girus guarda os dados para depois.
 
 ### `POST /girus/device/revoke`
 Com o token. Resposta 204. O token deixa de valer na hora.
