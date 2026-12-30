@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -43,7 +45,21 @@ func publish(ctx context.Context, p *mesa.Profile) {
 		_ = live.ShowProfile(ctx, nil)
 		return
 	}
-	_ = live.ShowProfile(ctx, map[string]any{"nick": p.Nick, "name": p.Name, "tier": p.Tier, "xp": p.XP, "profileUrl": p.ProfileURL})
+	// Só o que a tela mostra, e só para o Girus desta máquina
+	_ = live.ShowProfile(ctx, map[string]any{"nick": p.Nick, "tier": p.Tier, "xp": p.XP, "profileUrl": p.ProfileURL})
+}
+
+// askYes pergunta no terminal e devolve a resposta; Enter vale o padrão
+func askYes(question string, fallback bool) bool {
+	fmt.Print(question)
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "":
+		return fallback
+	case "s", "sim", "si", "sí", "y", "yes":
+		return true
+	}
+	return false
 }
 
 // syncPractice envia para a MESA os labs concluídos que ainda não foram
@@ -175,8 +191,11 @@ func refreshAccount(ctx context.Context) *tui.Account {
 		session.Profile = profile
 		_ = session.Save()
 		publish(ctx, &profile)
-		_, _ = syncPractice(ctx, session)
-		_, _ = syncInsights(ctx, session)
+		// Sem a conta confirmada pelo aluno, nada sai desta máquina
+		if session.Confirmed {
+			_, _ = syncPractice(ctx, session)
+			_, _ = syncInsights(ctx, session)
+		}
 	}
 	return buildAccount(ctx, session.Profile)
 }
@@ -206,19 +225,29 @@ confirmación. Vea lo que vale con girus privacy.`),
 			fmt.Printf(common.T("Você já está ligado como %s. Para trocar de conta, rode girus logout antes.\n", "Ya está conectado como %s. Para cambiar de cuenta, ejecute girus logout antes.\n"), account(session.Profile))
 			return nil
 		}
+		// Um token de outro endereço da MESA não fica para trás, valendo sem ninguém ver
+		if old, err := mesa.Stored(); err == nil {
+			_ = old.Revoke(ctx)
+			_ = mesa.Forget()
+		}
 		base, device, err := mesa.Start(ctx, cliVersion())
 		if err != nil {
 			return err
 		}
-		fmt.Println(common.T("\nConfirme este código na MESA:", "\nConfirme este código en MESA:"))
-		fmt.Printf("\n    %s\n\n", device.UserCode)
-		fmt.Println("  " + device.VerificationURI)
+		if !mesa.Official(base) {
+			fmt.Printf(common.T("\nAVISO: este login não usa o endereço oficial da MESA, e sim %s\n", "\nAVISO: este login no usa la dirección oficial de MESA, sino %s\n"), base)
+		}
 		target := device.CompleteURI
 		if target == "" {
 			target = device.VerificationURI
 		}
+		fmt.Println(common.T("\nConfirme este código na MESA:", "\nConfirme este código en MESA:"))
+		fmt.Printf("\n    %s\n\n", device.UserCode)
+		fmt.Println("  " + target)
+		fmt.Println(common.T("\nSó autorize se o código na página for este e se foi você quem pediu.\nNão mostre o código em tela compartilhada: quem o vê pode ligar este Girus à conta dele.",
+			"\nAutorice solo si el código en la página es este y si fue usted quien lo pidió.\nNo muestre el código en pantalla compartida: quien lo ve puede conectar este Girus a su cuenta."))
 		if interactive() && helpers.OpenBrowser(target) == nil {
-			fmt.Println(common.T("\nAbri a página no navegador. Só autorize se o código for o mesmo.", "\nAbrí la página en el navegador. Autorice solo si el código es el mismo."))
+			fmt.Println(common.T("Abri esse endereço no navegador.", "Abrí esa dirección en el navegador."))
 		}
 		fmt.Println(common.T("Esperando a confirmação...", "Esperando la confirmación..."))
 
@@ -233,18 +262,36 @@ confirmación. Vea lo que vale con girus privacy.`),
 		}
 		session := &mesa.Session{URL: base, Token: token}
 		if session.Profile, err = session.Me(ctx); err != nil {
+			_ = session.Revoke(ctx)
 			return err
 		}
+		fmt.Printf(common.T("\nEste Girus foi ligado à conta %s.\n", "\nEste Girus fue conectado a la cuenta %s.\n"), account(session.Profile))
+		if !interactive() {
+			// Sem terminal não há quem confirme a conta: fica ligada, mas nada é enviado
+			if err := session.Save(); err != nil {
+				return err
+			}
+			publish(ctx, &session.Profile)
+			fmt.Println(common.T("Para enviar seus laboratórios, confirme a conta rodando: girus sync", "Para enviar sus laboratorios, confirme la cuenta ejecutando: girus sync"))
+			return nil
+		}
+		// Quem viu o código na tela pode ter confirmado com a conta dele: o aluno confere
+		// antes de qualquer envio
+		if !askYes(common.T("É a sua conta? [S/n] ", "¿Es su cuenta? [S/n] "), true) {
+			_ = session.Revoke(ctx)
+			fmt.Println(common.T("Login desfeito: o acesso foi revogado e nada foi enviado.", "Login deshecho: el acceso fue revocado y no se envió nada."))
+			return nil
+		}
+		session.Confirmed = true
 		if err := session.Save(); err != nil {
 			return err
 		}
-		fmt.Printf(common.T("\nPronto. Girus ligado à conta %s.\n", "\nListo. Girus conectado a la cuenta %s.\n"), account(session.Profile))
 		publish(ctx, &session.Profile)
 		if sent, err := syncPractice(ctx, session); err == nil && sent > 0 {
 			fmt.Printf(common.T("%d laboratórios já concluídos entraram no seu perfil.\n", "%d laboratorios ya concluidos entraron en su perfil.\n"), sent)
 		}
 		_, _ = syncInsights(ctx, session)
-		if !interactive() || !live.Healthy(ctx) {
+		if !live.Healthy(ctx) {
 			return nil
 		}
 		summary := buildAccount(ctx, session.Profile)
@@ -263,8 +310,11 @@ var logoutCmd = &cobra.Command{
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
-		session, err := mesa.Load()
+		// Vale a conta que está no disco, mesmo ligada por outro endereço da MESA: o
+		// token é revogado em quem o emitiu, e nunca fica para trás
+		session, err := mesa.Stored()
 		if errors.Is(err, mesa.ErrLoggedOut) {
+			_ = mesa.Forget()
 			fmt.Println(common.T("Nenhuma conta ligada.", "Ninguna cuenta conectada."))
 			return nil
 		}
@@ -325,6 +375,7 @@ var syncCmd = &cobra.Command{
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
 		session, err := mesa.Load()
 		if errors.Is(err, mesa.ErrLoggedOut) {
 			return errors.New(common.T("nenhuma conta ligada. Rode: girus login", "ninguna cuenta conectada. Ejecute: girus login"))
@@ -332,41 +383,91 @@ var syncCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if !live.Healthy(cmd.Context()) {
-			return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en línea. Ejecute: girus create cluster"))
+		// O que pode ser enviado é o que a conta autoriza agora, não o que estava
+		// guardado em disco: sem resposta da MESA, nada sai
+		profile, err := session.Me(ctx)
+		if errors.Is(err, mesa.ErrLoggedOut) {
+			_ = mesa.Forget()
+			publish(ctx, nil)
+			return errors.New(common.T("o acesso foi revogado na MESA. Rode girus login de novo", "el acceso fue revocado en MESA. Ejecute girus login de nuevo"))
 		}
-		sent, err := syncPractice(cmd.Context(), session)
 		if err != nil {
 			return err
 		}
-		if _, err := syncInsights(cmd.Context(), session); err != nil {
+		session.Profile = profile
+		if !live.Healthy(ctx) {
+			return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en línea. Ejecute: girus create cluster"))
+		}
+		fmt.Printf(common.T("Enviando para a conta %s.\n", "Enviando a la cuenta %s.\n"), account(profile))
+		// Pedir o envio, vendo a conta, é a confirmação de que ela é a do aluno
+		session.Confirmed = true
+		if err := session.Save(); err != nil {
 			return err
 		}
-		fmt.Printf(common.T("%d laboratórios enviados. %s\n", "%d laboratorios enviados. %s\n"), sent, strings.TrimSpace(common.T("O resto já estava no seu perfil.", "El resto ya estaba en su perfil.")))
+		sent, err := syncPractice(ctx, session)
+		if err != nil {
+			return err
+		}
+		if _, err := syncInsights(ctx, session); err != nil {
+			return err
+		}
+		fmt.Printf(common.T("%d laboratórios enviados. O resto já estava no seu perfil.\n", "%d laboratorios enviados. El resto ya estaba en su perfil.\n"), sent)
 		return nil
 	},
 }
 
+var (
+	privacyCommands string
+	privacyErase    bool
+)
+
 var privacyCmd = &cobra.Command{
 	Use:   "privacy",
-	Short: common.T("Mostra o que este Girus compartilha com a MESA", "Muestra lo que este Girus comparte con MESA"),
-	Long: common.T(`Mostra o que este Girus envia para a MESA.
+	Short: common.T("Mostra e limita o que este Girus guarda e compartilha", "Muestra y limita lo que este Girus guarda y comparte"),
+	Long: common.T(`Mostra o que este Girus guarda nesta máquina e o que envia para a MESA.
 
-Sempre, depois do login: nome do laboratório concluído, tecnologia, quando terminou, duração,
-número de tarefas e de dicas.
-Só se você autorizou na MESA: como foi cada tarefa e os comandos digitados, com senhas e
-tokens mascarados. Você liga e desliga isso na sua conta, na página do Girus.
-Para parar tudo, use girus logout.`,
-		`Muestra lo que este Girus envía a MESA.
+Nesta máquina, com ou sem login: os comandos digitados nas últimas passagens pelos
+laboratórios ficam no cluster do Girus, com senhas e tokens mascarados. Apague com
+--apagar. Um comando digitado com um espaço na frente não é registrado.
 
-Siempre, después del login: nombre del laboratorio concluido, tecnología, cuándo terminó, duración,
-número de tareas y de pistas.
-Solo si lo autorizó en MESA: cómo fue cada tarea y los comandos escritos, con contraseñas y
-tokens ocultos. Usted lo activa y desactiva en su cuenta, en la página de Girus.
-Para detener todo, use girus logout.`),
+Para a MESA, sempre depois do login: nome e título do laboratório concluído, tecnologia,
+quando terminou, duração, número de tarefas e de dicas.
+Para a MESA, só se você autorizou na sua conta: como foi cada tarefa (nome da tarefa,
+tempo, dicas, onde parou) e, à parte, os comandos digitados. Só vai o que aconteceu
+depois da autorização. O mascaramento é uma rede de proteção, não uma garantia.
+
+--comandos off faz este computador nunca enviar comandos, qualquer que seja a
+autorização da conta. Para parar tudo, use girus logout.`,
+		`Muestra lo que este Girus guarda en esta máquina y lo que envía a MESA.
+
+En esta máquina, con o sin login: los comandos escritos en los últimos pasos por los
+laboratorios quedan en el clúster de Girus, con contraseñas y tokens ocultos. Bórrelos con
+--apagar. Un comando escrito con un espacio delante no se registra.
+
+A MESA, siempre después del login: nombre y título del laboratorio concluido, tecnología,
+cuándo terminó, duración, número de tareas y de pistas.
+A MESA, solo si lo autorizó en su cuenta: cómo fue cada tarea (nombre de la tarea,
+tiempo, pistas, dónde se detuvo) y, aparte, los comandos escritos. Solo se envía lo que
+ocurrió después de la autorización. El ocultamiento es una red de protección, no una garantía.
+
+--comandos off hace que este computador nunca envíe comandos, sea cual sea la
+autorización de la cuenta. Para detener todo, use girus logout.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if privacyCommands != "" && privacyCommands != "on" && privacyCommands != "off" {
+			return errors.New(common.T("use --comandos on ou --comandos off", "use --comandos on o --comandos off"))
+		}
+		if privacyErase {
+			if !live.Healthy(ctx) {
+				return errors.New(common.T("o Girus não está no ar: não há o que apagar agora. Rode girus start e tente de novo", "Girus no está en línea: no hay nada que borrar ahora. Ejecute girus start e intente de nuevo"))
+			}
+			if err := live.ClearAttempts(ctx); err != nil {
+				return fmt.Errorf(common.T("não foi possível apagar: %v", "no fue posible borrar: %v"), err)
+			}
+			fmt.Println(common.T("Passagens e comandos guardados neste Girus foram apagados.", "Los pasos y comandos guardados en este Girus fueron borrados."))
+		}
 		session, err := mesa.Load()
 		if errors.Is(err, mesa.ErrLoggedOut) {
 			fmt.Println(common.T("Nenhuma conta ligada: este Girus não envia nada para a MESA.", "Ninguna cuenta conectada: este Girus no envía nada a MESA."))
@@ -375,10 +476,15 @@ Para detener todo, use girus logout.`),
 		if err != nil {
 			return err
 		}
-		// A escolha mora na MESA: o terminal só mostra o que vale agora
-		if profile, err := session.Me(cmd.Context()); err == nil {
+		if privacyCommands != "" {
+			session.NoCommands = privacyCommands == "off"
+		}
+		// A escolha mora na MESA: o terminal mostra o que vale agora e só pode restringir
+		if profile, err := session.Me(ctx); err == nil {
 			session.Profile = profile
-			_ = session.Save()
+		}
+		if err := session.Save(); err != nil {
+			return err
 		}
 		state := func(on bool) string {
 			if on {
@@ -389,14 +495,23 @@ Para detener todo, use girus logout.`),
 		sharing := session.Profile.Sharing
 		fmt.Println(common.T("Conclusão dos laboratórios:        ligado (faz parte do login)", "Conclusión de los laboratorios:    activado (es parte del login)"))
 		fmt.Println(common.T("Como foi cada tarefa:              ", "Cómo fue cada tarea:               ") + state(sharing.Learning))
-		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, ocultos:        ") + state(sharing.Learning && sharing.Commands))
+		commands := state(sharing.Learning && sharing.Commands && !session.NoCommands)
+		if session.NoCommands {
+			commands += common.T(" (recusado neste computador)", " (rechazado en este computador)")
+		}
+		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, ocultos:        ") + commands)
+		if !session.Confirmed {
+			fmt.Println(common.T("\nA conta ainda não foi confirmada: nada é enviado até você rodar girus sync.", "\nLa cuenta aún no fue confirmada: no se envía nada hasta que ejecute girus sync."))
+		}
 		if session.Profile.SettingsURL != "" {
-			fmt.Println(common.T("\nPara mudar: ", "\nPara cambiar: ") + session.Profile.SettingsURL)
+			fmt.Println(common.T("\nPara mudar na conta: ", "\nPara cambiar en la cuenta: ") + session.Profile.SettingsURL)
 		}
 		return nil
 	},
 }
 
 func init() {
+	privacyCmd.Flags().StringVar(&privacyCommands, "comandos", "", common.T("off: este computador nunca envia comandos; on: volta a valer a autorização da conta", "off: este computador nunca envía comandos; on: vuelve a valer la autorización de la cuenta"))
+	privacyCmd.Flags().BoolVar(&privacyErase, "apagar", false, common.T("Apaga as passagens e os comandos guardados neste Girus", "Borra los pasos y comandos guardados en este Girus"))
 	rootCmd.AddCommand(loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd)
 }

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"io/fs"
@@ -122,6 +123,25 @@ func TestEveryLabLoadsInTheBackend(t *testing.T) {
 				t.Errorf("%s e %s têm o mesmo nome de lab", file, other)
 			}
 			names[lab.Name] = file
+		}
+	}
+}
+
+// O que o cluster do aluno roda é a versão testada com este CLI, nunca latest
+func TestGirusImagesArePinnedToTheRelease(t *testing.T) {
+	for _, dir := range []string{"manifests", "manifests_es"} {
+		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		for _, image := range []string{"linuxtips/girus-backend:", "linuxtips/girus-frontend:"} {
+			if !strings.Contains(text, "image: "+image+templates.ImageTag+"\n") {
+				t.Errorf("%s: %s%s não está no manifesto", dir, image, templates.ImageTag)
+			}
+		}
+		if !strings.Contains(text, `X-Frame-Options "DENY"`) {
+			t.Errorf("%s: o nginx precisa recusar ser aberto em um quadro", dir)
 		}
 	}
 }

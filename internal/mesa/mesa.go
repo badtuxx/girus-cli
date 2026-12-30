@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -36,9 +37,33 @@ var (
 	// ErrUnavailable indica que o login ainda não está disponível na MESA
 	ErrUnavailable = errors.New("o login pelo girus ainda não está disponível na MESA")
 
-	httpClient = &http.Client{Timeout: 15 * time.Second}
-	safeURL    = regexp.MustCompile(`^[A-Za-z0-9\-._~/?=:%@]+$`)
+	// O token nunca segue um redirecionamento: a resposta 3xx é tratada como erro,
+	// e o cabeçalho Authorization não chega a outro endereço nem a HTTP.
+	httpClient = &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	safeURL   = regexp.MustCompile(`^[A-Za-z0-9\-._~/?=:%@]+$`)
+	badEscape = regexp.MustCompile(`%(?:[^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$)`)
+	userCode  = regexp.MustCompile(`^[A-Z0-9]{2,8}(?:-[A-Z0-9]{2,8}){0,3}$`)
 )
+
+// Clean tira caracteres de controle e de direção de um texto que veio de fora e vai
+// para o terminal, e limita o tamanho. Sem isso, uma resposta do servidor poderia
+// mover o cursor, trocar o título da janela ou escrever na área de transferência.
+func Clean(text string, limit int) string {
+	var out strings.Builder
+	for _, r := range text {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			continue
+		}
+		out.WriteRune(r)
+		if out.Len() >= limit {
+			break
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
 
 // Device é o pedido de login aguardando o aluno confirmar
 type Device struct {
@@ -92,7 +117,8 @@ func BaseURL() (string, error) {
 // trusted diz se o endereço é HTTPS, ou HTTP da própria máquina
 func trusted(raw string) bool {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || !safeURL.MatchString(raw) {
+	// Um % que não é escape viraria expansão de variável em alguns shells
+	if err != nil || parsed.Host == "" || parsed.User != nil || !safeURL.MatchString(raw) || badEscape.MatchString(raw) {
 		return false
 	}
 	if parsed.Scheme == "https" {
@@ -101,6 +127,25 @@ func trusted(raw string) bool {
 	host := parsed.Hostname()
 	ip := net.ParseIP(host)
 	return parsed.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback()))
+}
+
+// Official diz se o endereço em uso é o da MESA, sem troca por GIRUS_MESA_URL
+func Official(base string) bool { return base == defaultURL }
+
+// sameSite diz se o endereço que o navegador vai abrir é da mesma MESA que emitiu o
+// pedido: o mesmo host, ou os dois dentro de linuxtips.io. Sem isso, um servidor
+// trocado mandaria o aluno confirmar o login em uma página de outra pessoa.
+func sameSite(base, address string) bool {
+	if !trusted(address) {
+		return false
+	}
+	a, errA := url.Parse(base)
+	b, errB := url.Parse(address)
+	if errA != nil || errB != nil {
+		return false
+	}
+	official := func(host string) bool { return host == "linuxtips.io" || strings.HasSuffix(host, ".linuxtips.io") }
+	return strings.EqualFold(a.Hostname(), b.Hostname()) || (official(a.Hostname()) && official(b.Hostname()))
 }
 
 type apiError struct {
@@ -139,7 +184,7 @@ func call(ctx context.Context, method, base, path, token string, body, into any)
 	if resp.StatusCode >= 300 {
 		var failure apiError
 		_ = json.Unmarshal(raw, &failure)
-		return resp.StatusCode, failure.Error, nil
+		return resp.StatusCode, Clean(failure.Error, 60), nil
 	}
 	if into != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, into); err != nil {
@@ -178,11 +223,12 @@ func Start(ctx context.Context, version string) (string, Device, error) {
 	if status != http.StatusOK {
 		return "", Device{}, unexpected(status, code)
 	}
-	// O endereço vai para o navegador e, no Windows, passa pelo cmd: só o que é seguro
-	if device.DeviceCode == "" || device.UserCode == "" || !trusted(device.VerificationURI) || (device.CompleteURI != "" && !trusted(device.CompleteURI)) {
+	// O código vai para a tela e os endereços para o navegador: só o formato esperado,
+	// e só endereços da mesma MESA que respondeu
+	if device.DeviceCode == "" || !userCode.MatchString(device.UserCode) || !sameSite(base, device.VerificationURI) || (device.CompleteURI != "" && !sameSite(base, device.CompleteURI)) {
 		return "", Device{}, errors.New("a MESA respondeu com um pedido de login inválido")
 	}
-	if device.Interval < 1 {
+	if device.Interval < 1 || device.Interval > 60 {
 		device.Interval = 5
 	}
 	if device.ExpiresIn < 1 || device.ExpiresIn > 1800 {
@@ -213,7 +259,7 @@ func Wait(ctx context.Context, base string, device Device) (string, error) {
 			return granted.AccessToken, nil
 		case code == "authorization_pending":
 		case code == "slow_down":
-			interval += 5 * time.Second
+			interval = min(interval+5*time.Second, time.Minute)
 		case code == "access_denied":
 			return "", ErrDenied
 		case code == "expired_token":
@@ -235,6 +281,7 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 	if status != http.StatusOK {
 		return profile, unexpected(status, code)
 	}
+	profile.Nick, profile.Name, profile.Tier, profile.NextTier = Clean(profile.Nick, 60), Clean(profile.Name, 80), Clean(profile.Tier, 40), Clean(profile.NextTier, 40)
 	// Quem ainda não escolheu um nick na MESA aparece pelo nome público
 	if profile.Nick == "" {
 		profile.Nick = profile.Name
@@ -242,10 +289,10 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 	if profile.Nick == "" {
 		profile.Nick = "Aluno da LINUXtips"
 	}
-	if profile.ProfileURL != "" && !trusted(profile.ProfileURL) {
+	if profile.ProfileURL != "" && !sameSite(s.URL, profile.ProfileURL) {
 		profile.ProfileURL = ""
 	}
-	if profile.SettingsURL != "" && !trusted(profile.SettingsURL) {
+	if profile.SettingsURL != "" && !sameSite(s.URL, profile.SettingsURL) {
 		profile.SettingsURL = ""
 	}
 	return profile, nil
@@ -254,11 +301,14 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 // Send registra na MESA os laboratórios ainda não enviados e devolve quantos foram
 func (s *Session) Send(ctx context.Context, labs []Practice) (int, error) {
 	var pending []Practice
+	current := make(map[string]bool, len(labs))
 	for _, lab := range labs {
+		current[lab.Name+"|"+lab.CompletedAt] = true
 		if !s.Sent[lab.Name+"|"+lab.CompletedAt] {
 			pending = append(pending, lab)
 		}
 	}
+	s.prune(current)
 	sent := 0
 	for len(pending) > 0 {
 		batch := pending[:min(batchSize, len(pending))]
@@ -302,6 +352,12 @@ type Session struct {
 	Token   string          `json:"token"`
 	Profile Profile         `json:"profile"`
 	Sent    map[string]bool `json:"sent,omitempty"`
+	// Confirmed diz que o aluno viu a conta ligada e confirmou que é a dele. Sem isso
+	// nada é enviado: quem viu o código na tela poderia ter confirmado com outra conta.
+	Confirmed bool `json:"confirmed,omitempty"`
+	// NoCommands é a recusa local: com ela, este computador nunca envia comandos
+	// digitados, qualquer que seja a autorização gravada na conta.
+	NoCommands bool `json:"no_commands,omitempty"`
 }
 
 func path() (string, error) {
@@ -335,6 +391,37 @@ func Load() (*Session, error) {
 		return nil, ErrLoggedOut
 	}
 	return &session, nil
+}
+
+// Stored devolve a conta que está no disco, mesmo que seja de outro endereço da
+// MESA que o atual. Serve para o logout revogar e apagar um token que ficou para trás.
+func Stored() (*Session, error) {
+	file, err := path()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrLoggedOut
+	}
+	if err != nil {
+		return nil, err
+	}
+	var session Session
+	if json.Unmarshal(raw, &session) != nil || session.Token == "" || !trusted(session.URL) {
+		return nil, ErrLoggedOut
+	}
+	return &session, nil
+}
+
+// prune esquece os envios de laboratórios que o Girus já não guarda, para o arquivo
+// não crescer para sempre nem virar um histórico de tudo o que o aluno já fez
+func (s *Session) prune(current map[string]bool) {
+	for key := range s.Sent {
+		if !strings.HasPrefix(key, "tentativa|") && !current[key] {
+			delete(s.Sent, key)
+		}
+	}
 }
 
 // Save grava a conta com acesso só para o dono do arquivo

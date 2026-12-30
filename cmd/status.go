@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/k8s"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -210,7 +211,7 @@ func checkClusterExists() (bool, string) {
 
 // checkNamespaceExists verifica se o namespace girus existe
 func checkNamespaceExists() bool {
-	cmd := exec.Command("kubectl", "get", "namespace", "girus", "--no-headers", "--ignore-not-found")
+	cmd := k8s.Kubectl("get", "namespace", "girus", "--no-headers", "--ignore-not-found")
 	output, err := cmd.Output()
 	if err != nil {
 		return false
@@ -227,14 +228,14 @@ func checkComponentStatus() (string, string) {
 	yellow := color.New(color.FgYellow).SprintFunc()
 
 	// Verificar o backend
-	backendCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
+	backendCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
 	backendOutput, err := backendCmd.Output()
 	var backendStatus string
 	if err == nil && len(backendOutput) > 0 {
 		status := string(backendOutput)
 		if status == "Running" {
 			// Verificar se todos os containers estão prontos
-			readyCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
+			readyCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
 			readyOutput, err := readyCmd.Output()
 			if err == nil && string(readyOutput) == "true" {
 				backendStatus = green("Pronto")
@@ -249,14 +250,14 @@ func checkComponentStatus() (string, string) {
 	}
 
 	// Verificar o frontend
-	frontendCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-frontend", "-o", "jsonpath={.items[0].status.phase}")
+	frontendCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-frontend", "-o", "jsonpath={.items[0].status.phase}")
 	frontendOutput, err := frontendCmd.Output()
 	var frontendStatus string
 	if err == nil && len(frontendOutput) > 0 {
 		status := string(frontendOutput)
 		if status == "Running" {
 			// Verificar se todos os containers estão prontos
-			readyCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-frontend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
+			readyCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-frontend", "-o", "jsonpath={.items[0].status.containerStatuses[0].ready}")
 			readyOutput, err := readyCmd.Output()
 			if err == nil && string(readyOutput) == "true" {
 				frontendStatus = green("Pronto")
@@ -275,7 +276,7 @@ func checkComponentStatus() (string, string) {
 
 // getPodDetails obtém detalhes sobre os pods
 func getPodDetails() []PodInfo {
-	cmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[0].ready,STATUS:.status.phase,RESTARTS:.status.containerStatuses[0].restartCount,AGE:.metadata.creationTimestamp")
+	cmd := k8s.Kubectl("get", "pods", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[0].ready,STATUS:.status.phase,RESTARTS:.status.containerStatuses[0].restartCount,AGE:.metadata.creationTimestamp")
 	output, err := cmd.Output()
 	if err != nil {
 		return []PodInfo{}
@@ -331,7 +332,7 @@ func getPodDetails() []PodInfo {
 
 // getServiceDetails obtém detalhes sobre os serviços
 func getServiceDetails() []ServiceInfo {
-	cmd := exec.Command("kubectl", "get", "services", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,TYPE:.spec.type,CLUSTER-IP:.spec.clusterIP,PORT:.spec.ports[*].port,AGE:.metadata.creationTimestamp")
+	cmd := k8s.Kubectl("get", "services", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,TYPE:.spec.type,CLUSTER-IP:.spec.clusterIP,PORT:.spec.ports[*].port,AGE:.metadata.creationTimestamp")
 	output, err := cmd.Output()
 	if err != nil {
 		return []ServiceInfo{}
@@ -352,7 +353,7 @@ func getServiceDetails() []ServiceInfo {
 		fields := strings.Fields(line)
 		if len(fields) >= 5 {
 			// Obter portas expostas
-			portsCmd := exec.Command("kubectl", "get", "service", fields[0], "-n", "girus", "-o", "jsonpath={.spec.ports[*].port}:{.spec.ports[*].nodePort}")
+			portsCmd := k8s.Kubectl("get", "service", fields[0], "-n", "girus", "-o", "jsonpath={.spec.ports[*].port}:{.spec.ports[*].nodePort}")
 			portsOutput, err := portsCmd.Output()
 			ports := fields[3]
 			if err == nil && len(portsOutput) > 0 {
@@ -422,14 +423,14 @@ func getInstalledLabs() []string {
 	}
 
 	// Verificar se o backend está pronto
-	backendCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
+	backendCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
 	backendOutput, err := backendCmd.Output()
 	if err != nil || string(backendOutput) != "Running" {
 		return []string{}
 	}
 
 	// Fazer uma solicitação para a API para obter a lista de laboratórios
-	apiCmd := exec.Command("kubectl", "exec", "-n", "girus", "deploy/girus-backend", "--",
+	apiCmd := k8s.Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--",
 		"wget", "-q", "-O-", "http://localhost:8080/api/v1/templates")
 	apiOutput, err := apiCmd.Output()
 
@@ -464,7 +465,7 @@ func getNodeResources() ResourceUsage {
 	memoryUsage := "Não disponível"
 
 	// Abordagem 1: Tentar kubectl top nodes
-	topNodesCmd := exec.Command("kubectl", "top", "nodes", "--no-headers")
+	topNodesCmd := k8s.Kubectl("top", "nodes", "--no-headers")
 	topNodesOutput, err := topNodesCmd.Output()
 	if err == nil && len(topNodesOutput) > 0 {
 		fields := strings.Fields(string(topNodesOutput))
@@ -492,7 +493,7 @@ func getNodeResources() ResourceUsage {
 	}
 
 	// Abordagem 2: Obter recursos através dos pods
-	topPodsCmd := exec.Command("kubectl", "top", "pods", "-n", "girus", "--no-headers")
+	topPodsCmd := k8s.Kubectl("top", "pods", "-n", "girus", "--no-headers")
 	topPodsOutput, err := topPodsCmd.Output()
 	if err == nil && len(topPodsOutput) > 0 {
 		lines := strings.Split(strings.TrimSpace(string(topPodsOutput)), "\n")
@@ -539,7 +540,7 @@ func getNodeResources() ResourceUsage {
 	}
 
 	// Abordagem 3: Obter informações através do kubectl describe node
-	describeNodeCmd := exec.Command("kubectl", "describe", "node")
+	describeNodeCmd := k8s.Kubectl("describe", "node")
 	describeOutput, err := describeNodeCmd.Output()
 	if err == nil {
 		describeStr := string(describeOutput)
@@ -624,7 +625,7 @@ func getNodeResources() ResourceUsage {
 	}
 
 	// Abordagem 4: Verificar a definição do nó Kind
-	kindNodeCmd := exec.Command("kubectl", "get", "node", "-o", "jsonpath={.items[0].status.capacity}")
+	kindNodeCmd := k8s.Kubectl("get", "node", "-o", "jsonpath={.items[0].status.capacity}")
 	kindOutput, err := kindNodeCmd.Output()
 	if err == nil && len(kindOutput) > 0 {
 		// Parsear a saída JSON
@@ -717,7 +718,7 @@ func formatMemory(memStr string) string {
 // getAccessURL obtém a URL de acesso à aplicação
 func getAccessURL() string {
 	// Verificar se o serviço frontend existe
-	frontendCmd := exec.Command("kubectl", "get", "service", "girus-frontend", "-n", "girus", "--no-headers", "--ignore-not-found")
+	frontendCmd := k8s.Kubectl("get", "service", "girus-frontend", "-n", "girus", "--no-headers", "--ignore-not-found")
 	_, err := frontendCmd.Output()
 	if err != nil {
 		return "Não disponível"
@@ -732,7 +733,7 @@ func getAccessURL() string {
 	}
 
 	// Verificar nodePort
-	nodePortCmd := exec.Command("kubectl", "get", "service", "girus-frontend", "-n", "girus", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	nodePortCmd := k8s.Kubectl("get", "service", "girus-frontend", "-n", "girus", "-o", "jsonpath={.spec.ports[0].nodePort}")
 	nodePortOutput, err := nodePortCmd.Output()
 	if err == nil && len(nodePortOutput) > 0 {
 		return fmt.Sprintf("http://localhost:%s", string(nodePortOutput))

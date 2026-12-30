@@ -1,0 +1,196 @@
+package mesa
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Redact mascara o que parece segredo ou dado pessoal em um comando digitado em um
+// laboratório. É uma rede de proteção, não uma garantia: uma senha digitada solta,
+// sem nada em volta que a identifique, passa, e nomes de host e IPs internos também.
+// Por isso os comandos só saem da máquina com autorização própria do aluno.
+//
+// As regras rodam na ordem em que aparecem. O mesmo arquivo de casos
+// (testdata/redact_vectors.json) confere esta função, a cópia do backend do Girus e
+// a versão da MESA: mudar uma regra é mudar as três.
+func Redact(command string) string {
+	for _, rule := range redactRules {
+		command = rule(command)
+	}
+	return command
+}
+
+const redactMask = "***"
+
+// quoted casa um valor entre aspas ou uma palavra
+const quoted = `"[^"]*"|'[^']*'`
+
+// secretName é o miolo de um nome que indica segredo
+const secretName = `pass(?:word|wd)?|pwd|senha|secret|segredo|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|passphrase`
+
+// describes casa nomes que falam de um segredo sem carregá-lo: PASSWORD_FILE, --token-ttl
+var describes = regexp.MustCompile(`(?i)[_-](?:file|path|dir|stdin|ttl|length|len|type|name|id|url|duration|expiry|expiration|policy|auth)$`)
+
+// harmless são valores que nunca são segredo, mesmo depois de um nome suspeito
+var harmless = regexp.MustCompile(`^(?i:|yes|no|true|false|on|off|none|null|sim|nao|não|\d{1,6})$`)
+
+var (
+	uidGid  = regexp.MustCompile(`^\d+:\d+$`)
+	hexOnly = regexp.MustCompile(`^[0-9a-fA-F]+$`)
+)
+
+// labUsers são os usuários dos próprios laboratórios: não identificam ninguém
+var labUsers = map[string]bool{"aluno": true, "estudante": true, "girus": true, "root": true, "ubuntu": true, "user": true, "usuario": true}
+
+func unquote(value string) string {
+	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+		return value[1 : len(value)-1]
+	}
+	return value
+}
+
+// replace troca cada ocorrência pelo que a função devolve. A função recebe os grupos
+// da ocorrência e o caractere que vem logo depois dela ("" no fim do texto).
+func replace(pattern string, with func(groups []string, next string) string) func(string) string {
+	re := regexp.MustCompile(pattern)
+	return func(text string) string {
+		matches := re.FindAllStringSubmatchIndex(text, -1)
+		if matches == nil {
+			return text
+		}
+		var out strings.Builder
+		last := 0
+		for _, m := range matches {
+			groups := make([]string, len(m)/2)
+			for i := range groups {
+				if m[2*i] >= 0 {
+					groups[i] = text[m[2*i]:m[2*i+1]]
+				}
+			}
+			next := ""
+			if m[1] < len(text) {
+				next = text[m[1] : m[1]+1]
+			}
+			out.WriteString(text[last:m[0]])
+			out.WriteString(with(groups, next))
+			last = m[1]
+		}
+		out.WriteString(text[last:])
+		return out.String()
+	}
+}
+
+// maskLast devolve a ocorrência com o último grupo trocado pela máscara
+func maskLast(groups []string, _ string) string {
+	return strings.Join(groups[1:len(groups)-1], "") + redactMask
+}
+
+var redactRules = []func(string) string{
+	// 1. usuário e senha dentro de um endereço
+	replace(`://[^/\s:@]*:[^/\s@]+@`, func([]string, string) string { return "://" + redactMask + "@" }),
+
+	// 2. chaves de formato conhecido
+	replace(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`, func([]string, string) string { return redactMask }),
+	replace(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{10,}|hf_[A-Za-z0-9]{20,}|mesa_girus_[A-Za-z0-9_-]+)`, func([]string, string) string { return redactMask }),
+	replace(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*`, func([]string, string) string { return redactMask }),
+
+	// 3. cabeçalhos que carregam credencial: tudo depois dos dois pontos
+	replace(`(?i)\b((?:proxy-)?authorization|(?:set-)?cookie|x-[a-z0-9-]*(?:auth|token|key|secret)[a-z0-9-]*)(\s*:\s*)([^'"\n]+)`, maskLast),
+
+	// 4. usuário:senha em -u e --user. Só usuário, ou uid:gid, ficam como estão.
+	replace(`(\s(?:-u|--user)\s+)(`+quoted+`|\S+)`, func(g []string, _ string) string {
+		value := unquote(g[2])
+		user, password, found := strings.Cut(value, ":")
+		if !found || password == "" || strings.Contains(value, "://") || uidGid.MatchString(value) {
+			return g[0]
+		}
+		return g[1] + user + ":" + redactMask
+	}),
+
+	// 5. ferramentas em que a senha vai na linha de comando
+	replace(`(\bsshpass\s+-p\s*)(`+quoted+`|\S+)`, maskLast),
+	replace(`(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)(`+quoted+`|[^\s-]\S*)`, maskLast),
+	replace(`(?i)(\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
+	replace(`(?i)(\bredis-cli\b[^|;&]*?\s(?:-a|--pass)\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(?i)(\blogin\b[^|;&]*?\s-p\s*)(`+quoted+`|[^\s-]\S*)`, maskLast),
+	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|\S+)`, maskLast),
+
+	// 6. texto entregue por pipe a quem consome segredo: echo "senha" | docker login --password-stdin
+	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b)`, func(g []string, _ string) string {
+		return g[1] + redactMask + g[3]
+	}),
+
+	// 7. nome que indica segredo, com = ou : antes do valor: SENHA=x, "password": "x"
+	replace(`(?i)(^|[\s'"{,;&?(=])([A-Za-z0-9_.-]*(?:`+secretName+`)[A-Za-z0-9_.-]*)("?\s*[=:]\s*)(`+quoted+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
+		if harmless.MatchString(unquote(g[4])) || describes.MatchString(g[2]) {
+			return g[0]
+		}
+		return g[1] + g[2] + g[3] + redactMask
+	}),
+	// variáveis de ambiente KEY, PAT e PWD, sozinhas ou no fim do nome
+	replace(`(^|[\s'"{,;&?(=])((?:[A-Z][A-Z0-9_]*_)?(?:KEY|PAT|PWD)=)(`+quoted+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
+		if harmless.MatchString(unquote(g[3])) {
+			return g[0]
+		}
+		return g[1] + g[2] + redactMask
+	}),
+	// parâmetros de endereço que carregam credencial
+	replace(`(?i)([?&](?:key|token|access_token|api_key|apikey|auth|signature|sig)=)([^&\s'"]+)`, maskLast),
+
+	// 8. opção que indica segredo, com espaço antes do valor: --password x, --token x
+	replace(`(?i)(^|\s)(--?[a-z0-9-]*(?:pass(?:word|wd)?|senha|secret|token|api-?key|access-?key|passphrase)[a-z0-9-]*)(\s+)(`+quoted+`|[^\s'"-][^\s'"]*)`, func(g []string, _ string) string {
+		value := unquote(g[4])
+		// --secret id=x,src=y do docker build descreve o segredo, não o carrega
+		if harmless.MatchString(value) || strings.HasPrefix(value, "id=") || describes.MatchString(g[2]) {
+			return g[0]
+		}
+		return g[1] + g[2] + g[3] + redactMask
+	}),
+
+	// 9. dados pessoais: e-mail, CPF, nome no git, pasta pessoal
+	replace(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`, func(g []string, next string) string {
+		if next == ":" { // git@github.com:org/repo.git é endereço, não pessoa
+			return g[0]
+		}
+		return redactMask + "@" + redactMask
+	}),
+	replace(`\b\d{3}\.\d{3}\.\d{3}-\d{2}\b`, func([]string, string) string { return redactMask }),
+	replace(`(\bgit\s+config\s+(?:--\S+\s+)*user\.name\s+)(`+quoted+`|\S+)`, maskLast),
+	replace(`(/(?:home|Users)/)([^/\s'"]+)`, func(g []string, _ string) string {
+		if labUsers[g[2]] {
+			return g[0]
+		}
+		return g[1] + redactMask
+	}),
+
+	// 10. sequências longas com cara de chave: hexadecimal, ou letras maiúsculas,
+	// minúsculas e números misturados. Nomes de pod, caminhos e endereços não entram.
+	replace(`(sha(?:1|256|512)[:-])?([A-Za-z0-9+=_-]{24,})`, func(g []string, _ string) string {
+		run := g[2]
+		if g[1] != "" { // digest de imagem ou de arquivo
+			return g[0]
+		}
+		if hexOnly.MatchString(run) {
+			if len(run) >= 32 && len(run) != 40 { // 40 é hash de commit do git
+				return redactMask
+			}
+			return run
+		}
+		lower, upper, digit := false, false, false
+		for _, r := range run {
+			switch {
+			case r >= 'a' && r <= 'z':
+				lower = true
+			case r >= 'A' && r <= 'Z':
+				upper = true
+			case r >= '0' && r <= '9':
+				digit = true
+			}
+		}
+		if lower && upper && digit {
+			return redactMask
+		}
+		return run
+	}),
+}

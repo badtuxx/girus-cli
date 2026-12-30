@@ -155,7 +155,7 @@ func (rm *RepositoryManager) UpdateRepository(name, url, description string) err
 func (rm *RepositoryManager) loadRepositories() error {
 	// Cria o diretório se não existir
 	dir := filepath.Dir(rm.configPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("erro ao criar diretório de configuração: %v", err)
 	}
 
@@ -187,7 +187,7 @@ func (rm *RepositoryManager) saveRepositories() error {
 	}
 
 	// Salva no arquivo
-	if err := os.WriteFile(rm.configPath, data, 0644); err != nil {
+	if err := os.WriteFile(rm.configPath, data, 0o600); err != nil {
 		return fmt.Errorf("erro ao salvar arquivo de configuração: %v", err)
 	}
 

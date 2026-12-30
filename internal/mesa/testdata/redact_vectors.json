@@ -1,0 +1,318 @@
+[
+  {
+    "in": "kubectl get pods -n loja",
+    "out": "kubectl get pods -n loja"
+  },
+  {
+    "in": "docker run -e DB_PASSWORD=giropops123 nginx",
+    "out": "docker run -e DB_PASSWORD=*** nginx"
+  },
+  {
+    "in": "export AWS_SECRET_ACCESS_KEY='abc def'",
+    "out": "export AWS_SECRET_ACCESS_KEY=***"
+  },
+  {
+    "in": "aws configure set aws_access_key_id AKIAABCDEFGHIJKLMNOP",
+    "out": "aws configure set aws_access_key_id ***"
+  },
+  {
+    "in": "curl -H 'Authorization: Bearer abc.def.ghi' https://api.exemplo.io",
+    "out": "curl -H 'Authorization: ***' https://api.exemplo.io"
+  },
+  {
+    "in": "curl -H \"Authorization: Token abc123def456\" https://api.exemplo.io",
+    "out": "curl -H \"Authorization: ***\" https://api.exemplo.io"
+  },
+  {
+    "in": "curl -H \"Cookie: session=abc123\" https://loja.exemplo.io",
+    "out": "curl -H \"Cookie: ***\" https://loja.exemplo.io"
+  },
+  {
+    "in": "curl -H \"X-Auth-Token: abc123\" https://loja.exemplo.io",
+    "out": "curl -H \"X-Auth-Token: ***\" https://loja.exemplo.io"
+  },
+  {
+    "in": "git clone https://fulano:s3nh4@github.com/x/y.git",
+    "out": "git clone https://***@github.com/x/y.git"
+  },
+  {
+    "in": "redis-cli -u redis://:S3nha@redis:6379 ping",
+    "out": "redis-cli -u redis://***@redis:6379 ping"
+  },
+  {
+    "in": "mysql -uroot -pSuperSecreta loja",
+    "out": "mysql -uroot -p*** loja"
+  },
+  {
+    "in": "mysql -uroot -p'minha senha' loja",
+    "out": "mysql -uroot -p*** loja"
+  },
+  {
+    "in": "mysqladmin -pS3nha status",
+    "out": "mysqladmin -p*** status"
+  },
+  {
+    "in": "mongosh -u admin -p S3nha123 --host mongo",
+    "out": "mongosh -u admin -p *** --host mongo"
+  },
+  {
+    "in": "docker login --password minhasenha -u fulano",
+    "out": "docker login --password *** -u fulano"
+  },
+  {
+    "in": "docker login -u fulano -p segredo",
+    "out": "docker login -u fulano -p ***"
+  },
+  {
+    "in": "echo \"MinhaSenha123\" | docker login -u jeferson --password-stdin",
+    "out": "echo *** | docker login -u jeferson --password-stdin"
+  },
+  {
+    "in": "echo 'joao:Abc12345' | chpasswd",
+    "out": "echo *** | chpasswd"
+  },
+  {
+    "in": "echo -n 'admin:senha123' | base64",
+    "out": "echo -n *** | base64"
+  },
+  {
+    "in": "echo YWRtaW46c2VuaGExMjM= | base64 -d",
+    "out": "echo *** | base64 -d"
+  },
+  {
+    "in": "curl -u admin:SenhaSecreta123 https://loja.exemplo.io",
+    "out": "curl -u admin:*** https://loja.exemplo.io"
+  },
+  {
+    "in": "curl --user \"admin:Senha Forte\" https://loja.exemplo.io",
+    "out": "curl --user admin:*** https://loja.exemplo.io"
+  },
+  {
+    "in": "git push -u origin main",
+    "out": "git push -u origin main"
+  },
+  {
+    "in": "docker run -u 1000:1000 alpine id",
+    "out": "docker run -u 1000:1000 alpine id"
+  },
+  {
+    "in": "sort -u nomes.txt",
+    "out": "sort -u nomes.txt"
+  },
+  {
+    "in": "sshpass -p 'MinhaSenha1' ssh root@10.0.0.5",
+    "out": "sshpass -p *** ssh root@10.0.0.5"
+  },
+  {
+    "in": "redis-cli -a MinhaSenha ping",
+    "out": "redis-cli -a *** ping"
+  },
+  {
+    "in": "htpasswd -b /etc/nginx/.htpasswd joao S3nha!",
+    "out": "htpasswd -b /etc/nginx/.htpasswd joao ***"
+  },
+  {
+    "in": "curl -d '{\"username\":\"maria\",\"password\":\"S3nha123\"}' https://loja.exemplo.io/login",
+    "out": "curl -d '{\"username\":\"maria\",\"password\":***}' https://loja.exemplo.io/login"
+  },
+  {
+    "in": "curl -d '{\"senha\": \"abc123\"}' https://loja.exemplo.io/login",
+    "out": "curl -d '{\"senha\": ***}' https://loja.exemplo.io/login"
+  },
+  {
+    "in": "export DB_PWD=abc123",
+    "out": "export DB_PWD=***"
+  },
+  {
+    "in": "export GITLAB_PAT=glpat-abcdefghij1234567890",
+    "out": "export GITLAB_PAT=***"
+  },
+  {
+    "in": "export OPENAI_KEY=sk-proj-abcdefghijklmnop1234",
+    "out": "export OPENAI_KEY=***"
+  },
+  {
+    "in": "export KEY=valorqualquer",
+    "out": "export KEY=***"
+  },
+  {
+    "in": "kubectl create secret generic db --from-literal=senha=abc123",
+    "out": "kubectl create secret generic db --from-literal=senha=***"
+  },
+  {
+    "in": "kubectl create secret generic db --from-literal=pwd=abc123",
+    "out": "kubectl create secret generic db --from-literal=pwd=***"
+  },
+  {
+    "in": "curl \"https://api.exemplo.io/v1/dados?key=abc123def456&pagina=2\"",
+    "out": "curl \"https://api.exemplo.io/v1/dados?key=***&pagina=2\""
+  },
+  {
+    "in": "git config user.email fulano@exemplo.com",
+    "out": "git config user.email ***@***"
+  },
+  {
+    "in": "git config --global user.name \"Maria da Silva Souza\"",
+    "out": "git config --global user.name ***"
+  },
+  {
+    "in": "git clone git@github.com:badtuxx/girus-cli.git",
+    "out": "git clone git@github.com:badtuxx/girus-cli.git"
+  },
+  {
+    "in": "echo 123.456.789-09 > cpf.txt",
+    "out": "echo *** > cpf.txt"
+  },
+  {
+    "in": "ls /home/maria.souza/projetos",
+    "out": "ls /home/***/projetos"
+  },
+  {
+    "in": "ls /Users/jeferson/REPOS",
+    "out": "ls /Users/***/REPOS"
+  },
+  {
+    "in": "cd /home/aluno/projetos/kubernetes/manifests/producao",
+    "out": "cd /home/aluno/projetos/kubernetes/manifests/producao"
+  },
+  {
+    "in": "kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.0/deploy/static/provider/cloud/deploy.yaml",
+    "out": "kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.0/deploy/static/provider/cloud/deploy.yaml"
+  },
+  {
+    "in": "kubectl logs prometheus-kube-prometheus-stack-prometheus-0",
+    "out": "kubectl logs prometheus-kube-prometheus-stack-prometheus-0"
+  },
+  {
+    "in": "kubectl -n external-secrets get pods",
+    "out": "kubectl -n external-secrets get pods"
+  },
+  {
+    "in": "kubectl port-forward svc/giropops-senhas 5000:5000",
+    "out": "kubectl port-forward svc/giropops-senhas 5000:5000"
+  },
+  {
+    "in": "docker run -d linuxtips/giropops-senhas:1.0",
+    "out": "docker run -d linuxtips/giropops-senhas:1.0"
+  },
+  {
+    "in": "git checkout 9e7853442e30c41322c9dba59e15b14a156264ad",
+    "out": "git checkout 9e7853442e30c41322c9dba59e15b14a156264ad"
+  },
+  {
+    "in": "docker pull nginx@sha256:0ad9cd07ac5a0392bedde7b652d354038759c6640635e37f5c2d4a75f759bbac",
+    "out": "docker pull nginx@sha256:0ad9cd07ac5a0392bedde7b652d354038759c6640635e37f5c2d4a75f759bbac"
+  },
+  {
+    "in": "echo \"PasswordAuthentication=no\" >> /etc/ssh/sshd_config",
+    "out": "echo \"PasswordAuthentication=no\" >> /etc/ssh/sshd_config"
+  },
+  {
+    "in": "export TOKEN_TTL=3600",
+    "out": "export TOKEN_TTL=3600"
+  },
+  {
+    "in": "docker run -d -p 8080:80 --name site nginx",
+    "out": "docker run -d -p 8080:80 --name site nginx"
+  },
+  {
+    "in": "mkdir -p ~/loja/config",
+    "out": "mkdir -p ~/loja/config"
+  },
+  {
+    "in": "aws secretsmanager list-secrets",
+    "out": "aws secretsmanager list-secrets"
+  },
+  {
+    "in": "docker build --secret id=token,src=token.txt -t loja .",
+    "out": "docker build --secret id=token,src=token.txt -t loja ."
+  },
+  {
+    "in": "kubeadm token create --print-join-command",
+    "out": "kubeadm token create --print-join-command"
+  },
+  {
+    "in": "kubectl create token aluno --duration 1h",
+    "out": "kubectl create token aluno --duration 1h"
+  },
+  {
+    "in": "echo c2VuaGEtbXVpdG8tc2VjcmV0YS1kZS12ZXJkYWRlLTEyMzQ1Ng== | base64",
+    "out": "echo *** | base64"
+  },
+  {
+    "in": "export TOKEN=dGhpc0lzQVZlcnlMb25nVG9rZW4xMjM0NTY3ODkw",
+    "out": "export TOKEN=***"
+  },
+  {
+    "in": "terraform apply -var 'db_password=Sup3rS3cret'",
+    "out": "terraform apply -var 'db_password=***'"
+  },
+  {
+    "in": "kubectl get secret db -o jsonpath='{.data.password}'",
+    "out": "kubectl get secret db -o jsonpath='{.data.password}'"
+  },
+  {
+    "in": "ansible-playbook site.yml --vault-password-file ~/.vault",
+    "out": "ansible-playbook site.yml --vault-password-file ~/.vault"
+  },
+  {
+    "in": "psql -h banco -p 5432 -U loja",
+    "out": "psql -h banco -p 5432 -U loja"
+  },
+  {
+    "in": "aws configure set aws_secret_access_key abc123curto",
+    "out": "aws configure set aws_secret_access_key ***"
+  },
+  {
+    "in": "export KEY=valorqualquer2",
+    "out": "export KEY=***"
+  },
+  {
+    "in": "docker run -e POSTGRES_PASSWORD_FILE=/run/secrets/db postgres",
+    "out": "docker run -e POSTGRES_PASSWORD_FILE=/run/secrets/db postgres"
+  },
+  {
+    "in": "vault token create -ttl 1h",
+    "out": "vault token create -ttl 1h"
+  },
+  {
+    "in": "kubectl create secret docker-registry reg --docker-username=loja --docker-password=S3nha",
+    "out": "kubectl create secret docker-registry reg --docker-username=loja --docker-password=***"
+  },
+  {
+    "in": "ssh maria@servidor.empresa.com",
+    "out": "ssh ***@***"
+  },
+  {
+    "in": "scp backup.tar.gz deploy@servidor.empresa.com:/tmp",
+    "out": "scp backup.tar.gz deploy@servidor.empresa.com:/tmp"
+  },
+  {
+    "in": "chown aluno:aluno ~/loja",
+    "out": "chown aluno:aluno ~/loja"
+  },
+  {
+    "in": "echo d41d8cd98f00b204e9800998ecf8427e",
+    "out": "echo ***"
+  },
+  {
+    "in": "htpasswd -c /etc/nginx/.htpasswd joao",
+    "out": "htpasswd -c /etc/nginx/.htpasswd joao"
+  },
+  {
+    "in": "curl -sS -H \"Accept: application/json\" https://api.exemplo.io/v1/pedidos",
+    "out": "curl -sS -H \"Accept: application/json\" https://api.exemplo.io/v1/pedidos"
+  },
+  {
+    "in": "aws s3 cp notas.csv s3://giropops-notas/2026/notas.csv",
+    "out": "aws s3 cp notas.csv s3://giropops-notas/2026/notas.csv"
+  },
+  {
+    "in": "terraform import aws_s3_bucket.notas giropops-notas",
+    "out": "terraform import aws_s3_bucket.notas giropops-notas"
+  },
+  {
+    "in": "git commit -m \"corrige senha: usa variável de ambiente\"",
+    "out": "git commit -m \"corrige senha: *** variável de ambiente\""
+  }
+]

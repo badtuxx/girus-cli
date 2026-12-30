@@ -48,7 +48,7 @@ kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://1
 
 - **Agregar Repositorios**:
   ```bash
-  girus repo add linuxtips https://github.com/linuxtips/labs/raw/main
+  girus repo add linuxtips https://raw.githubusercontent.com/badtuxx/girus-labs/main
   ```
 - **Listar Repositorios**:
   ```bash
@@ -60,7 +60,7 @@ kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://1
   ```
 - **Actualizar Repositorios**:
   ```bash
-  girus repo update linuxtips https://github.com/linuxtips/labs/raw/main
+  girus repo update linuxtips https://raw.githubusercontent.com/badtuxx/girus-labs/main
   ```
 
 ### Soporte para Repositorios Locales (file://)
@@ -94,7 +94,7 @@ GIRUS también admite repositorios locales usando el prefijo `file://`. Esto es 
 ### Usando el script de instalación
 
 ```bash
-curl -sSL girus.linuxtips.io | bash
+curl -fsSL https://girus.linuxtips.io | bash
 ```
 
 ### Usando el Makefile

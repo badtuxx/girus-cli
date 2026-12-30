@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/k8s"
 	"os"
 	"os/exec"
 	"strings"
@@ -56,13 +57,11 @@ var listClustersCmd = &cobra.Command{
 				continue
 			}
 
-			// Verificar se é um cluster Girus verificando o namespace girus
-			// Mudar contexto do kubectl para o cluster atual
-			contextCmd := exec.Command("kubectl", "config", "use-context", fmt.Sprintf("kind-%s", cluster))
-			contextCmd.Run() // Ignoramos erros aqui, pois vamos verificar no próximo comando
+			// Consulta cada cluster pelo contexto dele, sem trocar o contexto atual do aluno
+			clusterContext := fmt.Sprintf("kind-%s", cluster)
 
 			// Verificar se o namespace girus existe
-			checkCmd := exec.Command("kubectl", "get", "namespace", "girus", "--no-headers", "--ignore-not-found")
+			checkCmd := exec.Command("kubectl", "--context", clusterContext, "get", "namespace", "girus", "--no-headers", "--ignore-not-found")
 			checkOutput, _ := checkCmd.Output()
 
 			isGirus := strings.Contains(string(checkOutput), "girus")
@@ -71,7 +70,7 @@ var listClustersCmd = &cobra.Command{
 				fmt.Printf("%s Cluster %s (%s)\n", green(common.T("ATIVO", "ACTIVO")), magenta(cluster), "cluster Girus")
 
 				// Verificar o status dos pods no namespace girus
-				podsCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,STATUS:.status.phase,READY:.status.containerStatuses[0].ready", "--no-headers")
+				podsCmd := exec.Command("kubectl", "--context", clusterContext, "get", "pods", "-n", "girus", "-o", "custom-columns=NAME:.metadata.name,STATUS:.status.phase,READY:.status.containerStatuses[0].ready", "--no-headers")
 				podsOutput, _ := podsCmd.Output()
 
 				if len(podsOutput) > 0 {
@@ -130,7 +129,7 @@ var listLabsCmd = &cobra.Command{
 		fmt.Println(common.T("Obtendo lista de laboratórios do Girus...", "Obteniendo lista de laboratorios de Girus..."))
 
 		// Verificar se há um cluster Girus ativo
-		checkCmd := exec.Command("kubectl", "get", "namespace", "girus", "--no-headers", "--ignore-not-found")
+		checkCmd := k8s.Kubectl("get", "namespace", "girus", "--no-headers", "--ignore-not-found")
 		checkOutput, err := checkCmd.Output()
 		if err != nil || !strings.Contains(string(checkOutput), "girus") {
 			fmt.Fprintf(os.Stderr, "%s %s\n", red("ERRO:"), common.T("Nenhum cluster Girus ativo encontrado", "Ningún cluster Girus activo encontrado"))
@@ -139,7 +138,7 @@ var listLabsCmd = &cobra.Command{
 		}
 
 		// Verificar o pod do backend
-		backendCmd := exec.Command("kubectl", "get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
+		backendCmd := k8s.Kubectl("get", "pods", "-n", "girus", "-l", "app=girus-backend", "-o", "jsonpath={.items[0].status.phase}")
 		backendOutput, err := backendCmd.Output()
 		if err != nil || string(backendOutput) != "Running" {
 			fmt.Fprintf(os.Stderr, "%s %s\n", red("ERRO:"), common.T("O backend do Girus não está em execução", "El backend de Girus no está en ejecución"))
@@ -148,7 +147,7 @@ var listLabsCmd = &cobra.Command{
 		}
 
 		// Fazer uma solicitação para a API para obter a lista de laboratórios
-		apiCmd := exec.Command("kubectl", "exec", "-n", "girus", "deploy/girus-backend", "--",
+		apiCmd := k8s.Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--",
 			"wget", "-q", "-O-", "http://localhost:8080/api/v1/templates")
 		apiOutput, err := apiCmd.Output()
 

@@ -3,11 +3,17 @@
 `girus login` liga o Girus da máquina do aluno à conta dele na MESA. O fluxo é o de autorização de dispositivo do OAuth 2.0 (RFC 8628): a senha nunca passa pelo terminal.
 
 ## O que o aluno vê
-1. `girus login` mostra um código curto e abre a página de confirmação da MESA.
+1. `girus login` mostra um código curto e o endereço exato que vai abrir, e abre a página de confirmação da MESA.
 2. Na MESA, já com a sessão dele, o aluno confere o código e autoriza.
-3. O terminal mostra o perfil. A partir daí, os labs concluídos entram no perfil como prática.
+3. O terminal mostra a conta que foi ligada e pergunta se é a do aluno. Se não for, o acesso é revogado na hora e nada é enviado.
+4. A partir daí, os labs concluídos entram no perfil como prática.
+
+Quem vê o código na tela do aluno pode confirmá-lo com a própria conta. Por isso o terminal avisa para não mostrar o código em tela compartilhada, e nada sai da máquina antes do passo 3. Sem terminal para perguntar, a conta fica ligada, mas sem envio, até o aluno rodar `girus sync`.
 
 `girus logout` revoga o token na MESA e apaga a cópia local. `girus whoami` mostra a conta ligada.
+
+## O que fica na máquina
+Com ou sem login, o Girus guarda no cluster do aluno as últimas 20 passagens pelos labs: tempo, dicas e comandos por tarefa. Os comandos são mascarados antes de serem gravados, e um comando digitado com um espaço na frente não é registrado. `girus privacy --apagar` apaga tudo.
 
 ## O que é enviado
 Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois últimos começam desligados:
@@ -18,14 +24,22 @@ Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois �
 | Como foi cada tarefa: tempo, dicas, quantos comandos, e em que tarefa um lab foi abandonado | Só se o aluno aceitar |
 | Comandos digitados nos labs, com senhas e tokens mascarados | Só se o aluno aceitar, em uma pergunta separada |
 
-As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. O terminal não decide nada: `girus privacy` só mostra o que vale. Gravações da sessão nunca saem da máquina.
+Além do tempo e das dicas, "como foi cada tarefa" leva o título do lab e o nome de cada tarefa.
 
-O mascaramento troca por `***` o que parece segredo: valores de variáveis e opções com nome de senha, token ou chave, credenciais em endereços, cabeçalhos de autorização, chaves de formato conhecido, e-mails e sequências longas. É uma rede de proteção, não uma garantia, e por isso os comandos dependem de consentimento próprio.
+As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. Cada uma vale só para o que acontecer depois dela: o que o aluno fez antes de autorizar não é enviado, e o servidor recusa se for.
+
+O terminal não amplia nada, só restringe: `girus privacy` mostra o que vale, e `girus privacy --comandos off` faz aquele computador nunca enviar comandos, qualquer que seja a autorização da conta. Antes de cada envio pedido com `girus sync`, o terminal lê a autorização atual na MESA; sem resposta, não envia. Gravações da sessão nunca saem da máquina.
+
+O mascaramento troca por `***` o que parece segredo ou dado pessoal: valores de variáveis e opções com nome de senha, token ou chave, inclusive dentro de JSON; usuário e senha em `-u` e em endereços; cabeçalhos de autorização e cookies; senhas na linha de comando de ferramentas conhecidas; texto entregue por pipe a um login; chaves de formato conhecido; e-mails, CPF, nome no `git config` e pasta pessoal; e sequências longas com cara de chave. Ele roda três vezes: ao gravar no cluster, antes de sair da máquina e ao chegar na MESA. As três implementações passam pelos mesmos casos, em `internal/mesa/testdata/redact_vectors.json`.
+
+É uma rede de proteção, não uma garantia. Uma senha digitada solta, sem nada em volta que a identifique, passa; nomes de host e IPs internos também. Por isso os comandos dependem de autorização própria.
 
 ## Token
 - Opaco, com prefixo `mesa_girus_`, de escopo restrito: `girus:perfil` (ler o próprio perfil) e `girus:pratica` (registrar prática). Não serve para mais nada na MESA.
 - Fica em `~/.girus/mesa.json`, com permissão 0600. Nunca vai para o cluster nem para o navegador.
+- Só é enviado ao endereço que o emitiu, por HTTPS, e nunca segue um redirecionamento.
 - Revogável pelo aluno, no terminal ou na MESA.
+- Os endereços que a MESA devolve para o navegador abrir precisam ser da mesma MESA que respondeu. Com `GIRUS_MESA_URL` apontando para outro lugar, o terminal avisa que o login não usa o endereço oficial.
 
 ## API
 Base: `https://api-mesa.linuxtips.io/auth`, ou o valor de `GIRUS_MESA_URL`. Corpo e resposta em JSON. As chamadas não podem levar o cabeçalho `Origin`: páginas de navegador são recusadas.
@@ -57,7 +71,7 @@ Com `Authorization: Bearer <token>`. Resposta 200:
 ```json
 {"nick": "fulano", "name": "Nome público", "tier": "Pinguim-azul", "xp": 1234, "profile_url": "https://.../@fulano"}
 ```
-`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. `sharing` diz o que a conta autorizou, como em `{"learning": true, "commands": false}`, e `settings_url` é a página onde isso muda. Sem token válido: 401.
+`nick` e `profile_url` podem vir `null`, para quem não tem perfil público. Opcionalmente, `next_tier` e `next_tier_xp` dizem o próximo nível e o XP que ele pede. `sharing` diz o que a conta autorizou e desde quando, como em `{"learning": true, "commands": false, "learning_since": "2026-12-30T13:00:00Z", "commands_since": null}`, e `settings_url` é a página onde isso muda. Sem token válido: 401.
 
 ### `POST /girus/practice`
 Com o token. Pedido, com até 50 labs por chamada:

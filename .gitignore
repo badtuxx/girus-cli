@@ -44,4 +44,7 @@ coverage.out
 
 # Logs de testes
 testdata/
-
+# binário compilado na raiz
+/girus
+# casos de teste do mascaramento, compartilhados com o backend e com a MESA
+!internal/mesa/testdata/

@@ -3,6 +3,7 @@ package mesa
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -167,29 +168,6 @@ func TestDeniedAndUnavailable(t *testing.T) {
 	}
 }
 
-func TestRedactHidesSecretsAndKeepsTheCommandReadable(t *testing.T) {
-	for command, want := range map[string]string{
-		"kubectl get pods -n loja":                                           "kubectl get pods -n loja",
-		"docker run -e DB_PASSWORD=giropops123 nginx":                        "docker run -e DB_PASSWORD=*** nginx",
-		"export AWS_SECRET_ACCESS_KEY='abc def'":                             "export AWS_SECRET_ACCESS_KEY=***",
-		"aws configure set aws_access_key_id AKIAABCDEFGHIJKLMNOP":           "aws configure set aws_access_key_id ***",
-		"curl -H 'Authorization: Bearer abc.def.ghi' https://api.exemplo.io": "curl -H 'Authorization: Bearer ***' https://api.exemplo.io",
-		"git clone https://fulano:s3nh4@github.com/x/y.git":                  "git clone https://***@github.com/x/y.git",
-		"mysql -uroot -pSuperSecreta loja":                                   "mysql -uroot -p*** loja",
-		"docker login --password minhasenha -u fulano":                       "docker login --password *** -u fulano",
-		"docker run -d -p 8080:80 --name site nginx":                         "docker run -d -p 8080:80 --name site nginx",
-		"mkdir -p ~/loja/config":                                             "mkdir -p ~/loja/config",
-		"aws secretsmanager list-secrets":                                    "aws secretsmanager list-secrets",
-		"git config user.email fulano@exemplo.com":                           "git config user.email ***@***",
-		"kubectl create secret generic db --from-literal=senha=abc123":       "kubectl create secret generic db --from-literal=senha=***",
-		"echo c2VuaGEtbXVpdG8tc2VjcmV0YS1kZS12ZXJkYWRlLTEyMzQ1Ng== | base64": "echo *** | base64",
-	} {
-		if got := Redact(command); got != want {
-			t.Errorf("Redact(%q)\n   = %q\nquero %q", command, got, want)
-		}
-	}
-}
-
 func TestInsightsRespectConsent(t *testing.T) {
 	var bodies []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -225,5 +203,133 @@ func TestInsightsRespectConsent(t *testing.T) {
 	raw, _ = json.Marshal(bodies[1])
 	if !strings.Contains(string(raw), "docker login -p ***") || strings.Contains(string(raw), "segredo") {
 		t.Fatalf("comando não foi mascarado: %s", raw)
+	}
+}
+
+func TestTokenNeverFollowsARedirect(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			leaked.Store(true)
+		}
+	}))
+	defer other.Close()
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer redirecting.Close()
+	t.Setenv("HOME", t.TempDir())
+	session := &Session{URL: redirecting.URL, Token: "mesa_girus_abc", Confirmed: true}
+	if _, err := session.Me(context.Background()); err == nil {
+		t.Error("um redirecionamento foi tratado como resposta válida")
+	}
+	if _, err := session.Send(context.Background(), []Practice{{Name: "lab", CompletedAt: "2026-12-30T13:00:00Z"}}); err == nil {
+		t.Error("a prática foi dada como enviada depois de um redirecionamento")
+	}
+	if leaked.Load() {
+		t.Fatal("o token seguiu o redirecionamento para outro endereço")
+	}
+}
+
+func TestLoginOnlyOpensAddressesOfTheSameMesa(t *testing.T) {
+	answer := func(uri, complete, code string, interval int) (*httptest.Server, func()) {
+		var server *httptest.Server
+		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fix := func(s string) string { return strings.ReplaceAll(s, "SELF", server.URL) }
+			json.NewEncoder(w).Encode(Device{DeviceCode: "segredo", UserCode: code, VerificationURI: fix(uri), CompleteURI: fix(complete), ExpiresIn: 60, Interval: interval})
+		}))
+		return server, server.Close
+	}
+	for name, c := range map[string]struct {
+		uri, complete, code string
+		ok                  bool
+	}{
+		"mesma MESA":           {"SELF/dispositivo", "SELF/dispositivo?codigo=WDJB-MJHT", "WDJB-MJHT", true},
+		"outro site":           {"https://phishing.example.com/dispositivo", "", "WDJB-MJHT", false},
+		"completo em outro":    {"SELF/dispositivo", "https://phishing.example.com/x", "WDJB-MJHT", false},
+		"variável de ambiente": {"SELF/dispositivo?k=%TOKEN%", "", "WDJB-MJHT", false},
+		"código com escape":    {"SELF/dispositivo", "", "WD\x1b]52;c;eA==\x07", false},
+		"código minúsculo":     {"SELF/dispositivo", "", "wdjb-mjht", false},
+	} {
+		server, done := answer(c.uri, c.complete, c.code, 9223372037)
+		t.Setenv("GIRUS_MESA_URL", server.URL)
+		_, device, err := Start(context.Background(), "1.0.1")
+		done()
+		if (err == nil) != c.ok {
+			t.Errorf("%s: aceito = %v", name, err == nil)
+		}
+		if err == nil && device.Interval != 5 {
+			t.Errorf("%s: intervalo absurdo não foi corrigido: %d", name, device.Interval)
+		}
+	}
+	if !sameSite("https://api-mesa.linuxtips.io/auth", "https://mesa.linuxtips.io/dispositivo") || sameSite("https://api-mesa.linuxtips.io/auth", "https://mesa.linuxtips.io.evil.example/dispositivo") {
+		t.Error("regra de mesmo site errada para linuxtips.io")
+	}
+}
+
+func TestCleanRemovesTerminalControl(t *testing.T) {
+	// Sem o ESC, o resto da sequência é só texto e não comanda o terminal
+	if got := Clean("gi\x1b[2Jro\u202epops\x07\n", 60); got != "gi[2Jropops" {
+		t.Fatalf("Clean = %q", got)
+	}
+	if got := Clean(strings.Repeat("a", 500), 60); len(got) != 60 {
+		t.Fatalf("limite ignorado: %d", len(got))
+	}
+}
+
+func TestOnlyWhatCameAfterConsentIsSent(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+		w.Write([]byte(`{"accepted":1,"rejected":0}`))
+	}))
+	defer server.Close()
+	t.Setenv("HOME", t.TempDir())
+	command := []CommandInsight{{Task: 0, Text: "docker ps"}}
+	attempts := []Attempt{
+		{Name: "antes-de-tudo", EndedAt: "2026-12-01T10:00:00Z", Commands: command},
+		{Name: "depois-do-aprendizado", EndedAt: "2026-12-10T10:00:00Z", Commands: command},
+		{Name: "depois-dos-comandos", EndedAt: "2026-12-20T10:00:00Z", Commands: command},
+	}
+	session := &Session{URL: server.URL, Token: "mesa_girus_abc", Sent: map[string]bool{"tentativa|que-sumiu|2026-01-01T00:00:00Z": true, "lab|2026-01-01T00:00:00Z": true}}
+	session.Profile.Sharing = Sharing{Learning: true, Commands: true, LearningSince: "2026-12-05T00:00:00Z", CommandsSince: "2026-12-15T00:00:00Z"}
+	if sent, err := session.SendInsights(context.Background(), attempts); err != nil || sent != 2 {
+		t.Fatalf("enviou %d: %v", sent, err)
+	}
+	body := strings.Join(bodies, "")
+	if strings.Contains(body, "antes-de-tudo") {
+		t.Error("enviou uma passagem anterior à autorização")
+	}
+	if strings.Count(body, "docker ps") != 1 || !strings.Contains(body, "depois-do-aprendizado") {
+		t.Errorf("os comandos anteriores à autorização de comandos não foram retirados: %s", body)
+	}
+	if session.Sent["tentativa|que-sumiu|2026-01-01T00:00:00Z"] || !session.Sent["lab|2026-01-01T00:00:00Z"] {
+		t.Errorf("poda errada do histórico de envios: %v", session.Sent)
+	}
+
+	// A recusa local vale mais que a autorização da conta
+	bodies, session.Sent, session.NoCommands = nil, nil, true
+	if _, err := session.SendInsights(context.Background(), attempts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(bodies, ""), "docker ps") {
+		t.Error("enviou comandos com a recusa local ligada")
+	}
+}
+
+func TestStoredFindsTheTokenOfAnotherAddress(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIRUS_MESA_URL", "https://uma.example.com")
+	if err := (&Session{URL: "https://uma.example.com", Token: "mesa_girus_abc"}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIRUS_MESA_URL", "https://outra.example.com")
+	if _, err := Load(); err != ErrLoggedOut {
+		t.Fatalf("Load devolveu a conta de outro endereço: %v", err)
+	}
+	stored, err := Stored()
+	if err != nil || stored.URL != "https://uma.example.com" {
+		t.Fatalf("o token que ficou para trás não foi achado: %v", err)
 	}
 }

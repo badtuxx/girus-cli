@@ -10,7 +10,7 @@ Versão 0.5.0 Codename: "Maracatu" - Maio de 2025
 
 GIRUS é uma plataforma open-source de laboratórios interativos que permite a criação, gerenciamento e execução de ambientes de aprendizado prático para tecnologias como Linux, Docker, Kubernetes, Terraform e outras ferramentas essenciais para profissionais de DevOps, SRE, Dev e Platform Engineering.
 
-Desenvolvida pela LINUXtips, a plataforma GIRUS se diferencia por ser executada localmente na máquina do usuário, eliminando a necessidade de infraestrutura na nuvem ou configurações complexas. Através de um CLI intuitivo, os usuários podem criar rapidamente ambientes isolados e seguros onde podem praticar e aperfeiçoar suas habilidades técnicas.
+Desenvolvida pela LINUXtips, a plataforma GIRUS se diferencia por ser executada localmente na máquina do usuário, eliminando a necessidade de infraestrutura na nuvem ou configurações complexas. Através de um CLI intuitivo, os usuários podem criar rapidamente ambientes de prática na própria máquina, separados do resto do sistema por um cluster local.
 
 ## Principais Diferenciais
 
@@ -29,7 +29,7 @@ O GIRUS implementa um sistema robusto de gerenciamento de repositórios e labora
 
 ### Instalação
 ```bash
-curl -sSL girus.linuxtips.io | bash
+curl -fsSL https://girus.linuxtips.io | bash
 ```
 
 Você precisa ter o Docker instalado em seu computador para poder instalar o Girus.
@@ -58,10 +58,18 @@ Quem é aluno da LINUXtips pode ligar o Girus à conta na MESA:
 - **`girus login`**: mostra um código para confirmar no navegador, já na sua conta. A senha nunca passa pelo terminal.
 - **`girus whoami`**: mostra a conta ligada.
 - **`girus sync`**: envia os laboratórios concluídos para o seu perfil. O painel do `girus` já faz isso ao abrir.
-- **`girus privacy`**: mostra o que este Girus compartilha e onde mudar.
+- **`girus privacy`**: mostra o que este Girus guarda e compartilha. Com `--apagar`, apaga os comandos guardados nesta máquina; com `--comandos off`, este computador nunca envia comandos.
 - **`girus logout`**: revoga o acesso e apaga a conta desta máquina.
 
-Depois do login, vão para a MESA o nome do laboratório concluído, a tecnologia, quando terminou, a duração e quantas tarefas e dicas. Como foi cada tarefa e os comandos digitados, com senhas e tokens mascarados, só vão se você marcar isso na página de confirmação do login, em caixas que começam desmarcadas. Você muda de ideia quando quiser, na sua conta. Os detalhes estão em [docs/login-mesa.md](docs/login-mesa.md).
+Depois do login, e depois de você confirmar no terminal que a conta ligada é a sua, vão para a MESA o nome e o título do laboratório concluído, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
+
+Como foi cada tarefa (nome da tarefa, tempo, dicas e onde você parou) e os comandos digitados só vão se você marcar isso na página de confirmação do login, em caixas que começam desmarcadas, e só vale para o que acontecer depois. Você muda de ideia quando quiser, na sua conta.
+
+Os comandos passam por um mascaramento de senhas, tokens e dados pessoais antes de serem guardados e de novo antes de saírem. Ele é uma rede de proteção, não uma garantia: uma senha digitada solta, sem nada em volta que a identifique, passa. Um comando digitado com um espaço na frente não é registrado. Os detalhes estão em [docs/login-mesa.md](docs/login-mesa.md).
+
+### Laboratórios de terceiros
+
+Um laboratório roda comandos no seu cluster com privilégios de administrador, em um container privilegiado. Instale só de fontes em que você confia. O GIRUS só aceita repositórios por HTTPS, instala apenas o ConfigMap do laboratório, confere o sha256 quando o índice traz um e avisa quando a origem não é o repositório oficial.
 
 O Girus funciona por inteiro sem login.
 
@@ -78,7 +86,7 @@ kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://1
 
 - **Adicionar Repositórios**: 
   ```bash
-  girus repo add linuxtips https://github.com/linuxtips/labs/raw/main
+  girus repo add linuxtips https://raw.githubusercontent.com/badtuxx/girus-labs/main
   ```
 
 - **Listar Repositórios**:
@@ -93,7 +101,7 @@ kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://1
 
 - **Atualizar Repositórios**:
   ```bash
-  girus repo update linuxtips https://github.com/linuxtips/labs/raw/main
+  girus repo update linuxtips https://raw.githubusercontent.com/badtuxx/girus-labs/main
   ```
 
 ### Suporte a Repositórios Locais (file://)
@@ -106,8 +114,6 @@ O GIRUS agora suporta repositórios locais usando o prefixo `file://`. Isso é �
 # Adicionando um repositório local
 ./girus repo add meu-local file:///caminho/absoluto/para/seu-repo
 
-# Exemplo prático:
-./girus repo add test-repo file:///home/jeferson/REPOS/teste/girus-cli/test-repo
 ```
 
 > **Nota:** O caminho após `file://` deve ser absoluto e apontar para o diretório onde está o `index.yaml` do repositório.
@@ -247,7 +253,7 @@ GIRUS (GIRUS Is Really Useful System) é uma ferramenta CLI desenvolvida pela LI
 ### Usando o script de instalação
 
 ```bash
-curl -sSL girus.linuxtips.io | bash
+curl -fsSL https://girus.linuxtips.io | bash
 ```
 
 ### Usando o Makefile

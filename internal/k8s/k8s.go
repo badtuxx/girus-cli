@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/templates"
 	"net/http"
 	"net/netip"
 	"os"
@@ -198,7 +199,7 @@ func (k *KubernetesClient) StopDeployAndWait(ctx context.Context, namespace, pod
 
 // CreateDeployment cria um deployment do backend ou do frontend do girus
 func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name string) error {
-	image := fmt.Sprintf("linuxtips/%s:latest", name)
+	image := fmt.Sprintf("linuxtips/%s:%s", name, templates.ImageTag)
 	labels := map[string]string{
 		"app": name,
 	}
@@ -446,7 +447,7 @@ func WaitForPodsReady(namespace string, timeout time.Duration) error {
 // getPodStatus verifica o status de um pod e retorna uma mensagem descritiva
 func getPodStatus(namespace, selector string) (bool, string, error) {
 	// Verificar se o pod existe
-	cmd := exec.Command("kubectl", "get", "pods", "-n", namespace, "-l", selector, "-o", "jsonpath={.items[0].metadata.name}")
+	cmd := Kubectl("get", "pods", "-n", namespace, "-l", selector, "-o", "jsonpath={.items[0].metadata.name}")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 
@@ -461,7 +462,7 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 	}
 
 	// Verificar a fase atual do pod
-	phaseCmd := exec.Command("kubectl", "get", "pod", podName, "-n", namespace, "-o", "jsonpath={.status.phase}")
+	phaseCmd := Kubectl("get", "pod", podName, "-n", namespace, "-o", "jsonpath={.status.phase}")
 	var phaseOut bytes.Buffer
 	phaseCmd.Stdout = &phaseOut
 
@@ -476,7 +477,7 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 	}
 
 	// Verificar se todos os containers estão prontos
-	readyCmd := exec.Command("kubectl", "get", "pod", podName, "-n", namespace, "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status}")
+	readyCmd := Kubectl("get", "pod", podName, "-n", namespace, "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status}")
 	var readyOut bytes.Buffer
 	readyCmd.Stdout = &readyOut
 
@@ -496,21 +497,21 @@ func getPodStatus(namespace, selector string) (bool, string, error) {
 // checkHealthEndpoint verifica se a aplicação está respondendo ao endpoint de saúde
 func checkHealthEndpoint() (bool, error) {
 	// Verificar o mapeamento de porta do serviço
-	cmd := exec.Command("kubectl", "get", "svc", "-n", "girus", "girus-backend", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	cmd := Kubectl("get", "svc", "-n", "girus", "girus-backend", "-o", "jsonpath={.spec.ports[0].nodePort}")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 
 	err := cmd.Run()
 	if err != nil {
 		// Tentar verificar diretamente o endpoint interno se não encontrarmos o NodePort
-		healthCmd := exec.Command("kubectl", "exec", "-n", "girus", "deploy/girus-backend", "--", "wget", "-q", "-O-", "-T", "2", "http://localhost:8080/api/v1/health")
+		healthCmd := Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--", "wget", "-q", "-O-", "-T", "2", "http://localhost:8080/api/v1/health")
 		return healthCmd.Run() == nil, nil
 	}
 
 	nodePort := strings.TrimSpace(out.String())
 	if nodePort == "" {
 		// Porta não encontrada, tentar verificar o serviço internamente
-		healthCmd := exec.Command("kubectl", "exec", "-n", "girus", "deploy/girus-backend", "--", "wget", "-q", "-O-", "-T", "2", "http://localhost:8080/api/v1/health")
+		healthCmd := Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--", "wget", "-q", "-O-", "-T", "2", "http://localhost:8080/api/v1/health")
 		return healthCmd.Run() == nil, nil
 	}
 

@@ -384,7 +384,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 			// Aplicar arquivo de deployment completo (já contém o template do lab)
 			if verboseMode {
 				// Executar normalmente mostrando o output
-				applyCmd := exec.Command("kubectl", "apply", "-f", deployFile)
+				applyCmd := k8s.Kubectl("apply", "-f", deployFile)
 				applyCmd.Stdout = os.Stdout
 				applyCmd.Stderr = os.Stderr
 
@@ -407,7 +407,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 				bar := helpers.CreateProgressBar(barConfig)
 
 				// Executar comando sem mostrar saída
-				applyCmd := exec.Command("kubectl", "apply", "-f", deployFile)
+				applyCmd := k8s.Kubectl("apply", "-f", deployFile)
 				var stderr bytes.Buffer
 				applyCmd.Stderr = &stderr
 
@@ -473,7 +473,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 			// Aplicar o deployment principal
 			if verboseMode {
 				// Executar normalmente mostrando o output
-				applyCmd := exec.Command("kubectl", "apply", "-f", tempFile.Name())
+				applyCmd := k8s.Kubectl("apply", "-f", tempFile.Name())
 				applyCmd.Stdout = os.Stdout
 				applyCmd.Stderr = os.Stderr
 
@@ -496,7 +496,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 				bar := helpers.CreateProgressBar(barConfig)
 
 				// Executar comando sem mostrar saída
-				applyCmd := exec.Command("kubectl", "apply", "-f", tempFile.Name())
+				applyCmd := k8s.Kubectl("apply", "-f", tempFile.Name())
 				var stderr bytes.Buffer
 				applyCmd.Stderr = &stderr
 
@@ -581,7 +581,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 						tempLabFile.Close()
 
 						// Aplicar com kubectl
-						applyCmd := exec.Command("kubectl", "apply", "-f", tempPath)
+						applyCmd := k8s.Kubectl("apply", "-f", tempPath)
 						applyCmd.Stdout = os.Stdout
 						applyCmd.Stderr = os.Stderr
 						if err := applyCmd.Run(); err != nil {
@@ -643,7 +643,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 						tempLabFile.Close()
 
 						// Aplicar com kubectl
-						applyCmd := exec.Command("kubectl", "apply", "-f", tempPath)
+						applyCmd := k8s.Kubectl("apply", "-f", tempPath)
 						var stderr bytes.Buffer
 						applyCmd.Stderr = &stderr
 						if err := applyCmd.Run(); err != nil {
@@ -666,7 +666,7 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 
 					// Verificação de diagnóstico para confirmar que os templates estão visíveis
 					fmt.Println("\n" + headerColor(common.T("Verificando templates de laboratório instalados:", "Verificando plantillas de laboratorio instaladas:")))
-					listLabsCmd := exec.Command("kubectl", "get", "configmap", "-n", "girus", "-l", "app=girus-lab-template", "-o", "custom-columns=NAME:.metadata.name")
+					listLabsCmd := k8s.Kubectl("get", "configmap", "-n", "girus", "-l", "app=girus-lab-template", "-o", "custom-columns=NAME:.metadata.name")
 					var labsOutput bytes.Buffer
 					listLabsCmd.Stdout = &labsOutput
 					listLabsCmd.Stderr = &labsOutput
@@ -690,12 +690,12 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 
 				// Reiniciar o backend para carregar os templates
 				fmt.Println("\n" + headerColor(common.T("Reiniciando o backend para carregar os templates...", "Reiniciando el backend para cargar las plantillas...")))
-				restartCmd := exec.Command("kubectl", "rollout", "restart", "deployment/girus-backend", "-n", "girus")
+				restartCmd := k8s.Kubectl("rollout", "restart", "deployment/girus-backend", "-n", "girus")
 				restartCmd.Run()
 
 				// Aguardar o reinício completar
 				fmt.Println(common.T("   Aguardando o reinício do backend completar...", "   Esperando a que el backend reinicie..."))
-				waitCmd := exec.Command("kubectl", "rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
+				waitCmd := k8s.Kubectl("rollout", "status", "deployment/girus-backend", "-n", "girus", "--timeout=60s")
 				// Redirecionar saída para não exibir detalhes do rollout
 				var waitOutput bytes.Buffer
 				waitCmd.Stdout = &waitOutput
