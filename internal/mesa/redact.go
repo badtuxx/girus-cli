@@ -13,18 +13,32 @@ import (
 // As regras rodam na ordem em que aparecem. O mesmo arquivo de casos
 // (testdata/redact_vectors.json) confere esta função, a cópia do backend do Girus e
 // a versão da MESA: mudar uma regra é mudar as três.
+//
+// As regras são reaplicadas até o texto parar de mudar: o que uma regra mascara pode
+// revelar um caso para outra. Assim, mascarar o que já foi mascarado não muda nada,
+// e o servidor, que mascara de novo, guarda o mesmo texto que o cliente enviou.
 func Redact(command string) string {
-	for _, rule := range redactRules {
-		command = rule(command)
+	for pass := 0; pass < redactPasses; pass++ {
+		next := command
+		for _, rule := range redactRules {
+			next = rule(next)
+		}
+		if next == command {
+			break
+		}
+		command = next
 	}
 	return command
 }
 
+// redactPasses é o teto de reaplicações. Na prática o texto estabiliza na segunda.
+const redactPasses = 6
+
 const redactMask = "***"
 
-// quoted casa um valor entre aspas, com o que vier colado depois: "a b"$X é um valor só.
-// Sem isso, mascarar duas vezes daria resultados diferentes.
-const quoted = `(?:"[^"]*"|'[^']*')[^\s'"|&;,})]*`
+// quoted casa um valor entre aspas, com o que vier colado depois, inclusive outras
+// aspas: "a b"$X e 'pa'"'"'ss' são, cada um, um valor só. É assim que o shell lê.
+const quoted = `(?:(?:"[^"]*"|'[^']*')[^\s'"|&;,})]*)+`
 
 // subst casa uma substituição de comando inteira, como $(cat arquivo)
 const subst = `\$\([^)]*\)`
@@ -87,13 +101,35 @@ func replace(pattern string, with func(groups []string, next string) string) fun
 	}
 }
 
-// maskLast devolve a ocorrência com o último grupo trocado pela máscara. Se o valor
-// é uma referência ($VAR, $(comando)), ele não é o segredo e fica como está.
+// settled diz se o valor não precisa de máscara: já foi mascarado, ou é uma
+// referência ($VAR, $(comando)) e não o segredo. Deixar em paz o que já foi mascarado
+// é o que faz mascarar duas vezes dar o mesmo resultado, e o servidor mascara de
+// novo o que o cliente já mascarou.
+func settled(value string) bool {
+	return indirect(value) || strings.HasPrefix(unquote(value), redactMask)
+}
+
+// maskLast devolve a ocorrência com o último grupo trocado pela máscara
 func maskLast(groups []string, _ string) string {
-	if indirect(groups[len(groups)-1]) {
+	if settled(groups[len(groups)-1]) {
 		return groups[0]
 	}
 	return strings.Join(groups[1:len(groups)-1], "") + redactMask
+}
+
+// within aplica uma regra só dentro dos trechos que casam com o padrão, e em todas
+// as ocorrências de cada trecho. Serve para as opções de senha de uma ferramenta: a
+// opção só é senha naquele comando, e pode aparecer mais de uma vez nele.
+func within(segment string, rules ...func(string) string) func(string) string {
+	re := regexp.MustCompile(segment)
+	return func(text string) string {
+		return re.ReplaceAllStringFunc(text, func(part string) string {
+			for _, rule := range rules {
+				part = rule(part)
+			}
+			return part
+		})
+	}
 }
 
 var redactRules = []func(string) string{
@@ -112,7 +148,7 @@ var redactRules = []func(string) string{
 	replace(`(\s(?:--user(?:=|\s+)|-u\s*))(`+quoted+`|\S+)`, func(g []string, _ string) string {
 		value := unquote(g[2])
 		user, password, found := strings.Cut(value, ":")
-		if !found || password == "" || strings.Contains(value, "://") || uidGid.MatchString(value) {
+		if !found || password == "" || password == redactMask || strings.Contains(value, "://") || uidGid.MatchString(value) {
 			return g[0]
 		}
 		return g[1] + user + ":" + redactMask
@@ -120,32 +156,39 @@ var redactRules = []func(string) string{
 
 	// 5. ferramentas em que a senha vai na linha de comando
 	replace(`(\bsshpass\s+-p\s*)(`+quoted+`|`+subst+`|\S+)`, maskLast),
-	replace(`(?i)(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*?\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\bredis-cli\b[^|;&]*?\s(?:-a|--pass)\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
-	replace(`(?i)(\bredis-cli\b[^|;&]*?\s-a)([^\s*-]\S*)`, maskLast),
+	within(`(?i)\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*`,
+		replace(`(\s-p)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast)),
+	within(`(?i)\b(?:mongo|mongosh|mongodump|mongorestore)\b[^|;&]*`,
+		replace(`(\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast)),
+	within(`(?i)\bredis-cli\b[^|;&]*`,
+		replace(`(\s(?:-a|--pass)\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
+		replace(`(\s-a)([^\s-]\S*)`, maskLast)),
 	replace(`(\b(?:unzip|zip|7z)\b[^|;&]*?\s-[Pp]\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
 	replace(`(\bssh-keygen\b[^|;&]*?\s-[NP]\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 	replace(`(\bopenssl\s+passwd(?:\s+-\S+)*\s+)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
-	replace(`(?i)(\blogin\b[^|;&]*?\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast),
+	within(`(?i)\blogin\b[^|;&]*`,
+		replace(`(\s-p\s*)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast)),
 	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 
 	// 6. texto entregue por pipe a quem consome segredo: echo "senha" | docker login --password-stdin
 	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*(?:\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b|\bsudo\s+-S))`, func(g []string, _ string) string {
+		if settled(g[2]) {
+			return g[0]
+		}
 		return g[1] + redactMask + g[3]
 	}),
 
 	// 7. nome que indica segredo, com = ou : antes do valor: SENHA=x, "password": "x"
 	replace(`(?i)(^|[\s'"{,;&?(=])([A-Za-z0-9_.-]*(?:`+secretName+`)[A-Za-z0-9_.-]*)("?\s*[=:]\s*)(`+quoted+`|`+subst+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
-		if harmless.MatchString(unquote(g[4])) || describes.MatchString(g[2]) || indirect(g[4]) {
+		if harmless.MatchString(unquote(g[4])) || describes.MatchString(g[2]) || settled(g[4]) {
 			return g[0]
 		}
 		return g[1] + g[2] + g[3] + redactMask
 	}),
 	// variáveis de ambiente KEY, PAT e PWD, sozinhas ou no fim do nome
 	replace(`(^|[\s'"{,;&?(=])((?:[A-Z][A-Z0-9_]*_)?(?:KEY|PAT|PWD)=)(`+quoted+`|`+subst+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
-		if harmless.MatchString(unquote(g[3])) || indirect(g[3]) {
+		if harmless.MatchString(unquote(g[3])) || settled(g[3]) {
 			return g[0]
 		}
 		return g[1] + g[2] + redactMask
@@ -156,7 +199,7 @@ var redactRules = []func(string) string{
 	// 8. opção que indica segredo, com espaço antes do valor: --password x, --token x
 	replace(`(?i)(^|\s)(--[a-z0-9-]*(?:pass(?:word|wd)?|senha|secret|token|api-?key|access-?key|passphrase)[a-z0-9-]*|-(?:pass(?:word|wd)?|senha|secret|token))(\s+)(`+quoted+`|`+subst+`|[^\s'"-][^\s'"]*)`, func(g []string, _ string) string {
 		value := unquote(g[4])
-		if indirect(g[4]) {
+		if settled(g[4]) {
 			return g[0]
 		}
 		// --secret id=x,src=y do docker build descreve o segredo, não o carrega

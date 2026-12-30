@@ -390,5 +390,41 @@
   {
     "in": "mysql -uroot -p\"$MYSQL_ROOT_PASSWORD\" loja",
     "out": "mysql -uroot -p*** loja"
+  },
+  {
+    "in": "export SENHA=\"abc\"'def ghi'",
+    "out": "export SENHA=***"
+  },
+  {
+    "in": "docker login -u fulano -p 'pa'\"'\"'ss'",
+    "out": "docker login -u fulano -p ***"
+  },
+  {
+    "in": "redis-cli -a SenhaUm1 -n 0 -a SenhaDois2 ping",
+    "out": "redis-cli -a *** -n 0 -a *** ping"
+  },
+  {
+    "in": "redis-cli -aSenhaUm1 -aSenhaDois2 ping",
+    "out": "redis-cli -a*** -a*** ping"
+  },
+  {
+    "in": "mysql -uroot -pSenhaUm1 -e \"select 1\" -pSenhaDois2",
+    "out": "mysql -uroot -p*** -e \"select 1\" -p***"
+  },
+  {
+    "in": "curl --password \"w\", outro",
+    "out": "curl --password ***, outro"
+  },
+  {
+    "in": "openssl passwd \"y\"; echo fim",
+    "out": "openssl passwd ***; echo fim"
+  },
+  {
+    "in": "docker login -u fulano -p ***",
+    "out": "docker login -u fulano -p ***"
+  },
+  {
+    "in": "export DB_PASSWORD=***",
+    "out": "export DB_PASSWORD=***"
   }
 ]

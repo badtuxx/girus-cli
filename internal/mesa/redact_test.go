@@ -2,6 +2,7 @@ package mesa
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"strings"
 	"testing"
@@ -41,6 +42,34 @@ func TestRedactNeverLeaksTheseSecrets(t *testing.T) {
 			if strings.Contains(v.In, secret) && strings.Contains(Redact(v.In), secret) {
 				t.Errorf("%q passou em %q", secret, v.In)
 			}
+		}
+	}
+}
+
+// Comandos montados ao acaso com as peças que as regras conhecem: o servidor mascara
+// de novo o que o cliente já mascarou, e os dois precisam guardar o mesmo texto.
+func TestRedactTwiceChangesNothingOnRandomCommands(t *testing.T) {
+	pieces := []string{
+		"curl", "docker", "login", "mysql", "mongosh", "redis-cli", "sshpass", "openssl", "passwd", "unzip", "ssh-keygen", "echo", "printf", "export", "git", "config", "kubectl", "aws", "configure", "set",
+		"-u", "-p", "-a", "-P", "-N", "-H", "-d", "-e", "--user", "--user=", "--password", "--password=", "--token", "--pass", "--secret", "--password-stdin", "user.name",
+		"SENHA=", "DB_PASSWORD=", "TOKEN:", "API_KEY=", "KEY=", "password:", `"password":`, "senha=", "Authorization:", "Cookie:", "?key=", "&token=",
+		"abc", "S3nha!", "admin:Senha9", "1000:1000", "fulano@exemplo.com", "git@github.com:org/repo.git", "https://u:p@host/x", "/home/maria/x", "123.456.789-09",
+		`"a b"`, `'c d'`, `"x"`, `'y'`, `"`, `'`, "$X", "${Y}", "$(cat s)", "***", "AKIAABCDEFGHIJKLMNOP", "dGhpc0lzQVZlcnlMb25nVG9rZW4xMjM0NTY3ODkw",
+		"|", ";", "&&", ",", "{", "}", "(", ")", "=", ":", "base64", "chpasswd", "sudo -S", "ping", "loja",
+	}
+	glue := []string{" ", " ", " ", "", ""}
+	random := rand.New(rand.NewSource(20261230))
+	failures := 0
+	for i := 0; i < 40000 && failures < 8; i++ {
+		var command strings.Builder
+		for n := 2 + random.Intn(9); n > 0; n-- {
+			command.WriteString(pieces[random.Intn(len(pieces))])
+			command.WriteString(glue[random.Intn(len(glue))])
+		}
+		once := Redact(command.String())
+		if twice := Redact(once); twice != once {
+			failures++
+			t.Errorf("mascarar duas vezes muda o resultado:\n  comando  %q\n  uma vez  %q\n  duas     %q", command.String(), once, twice)
 		}
 	}
 }
