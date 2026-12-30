@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"github.com/badtuxx/girus-cli/internal/k8s"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/live"
 	"github.com/badtuxx/girus-cli/internal/repo"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -146,24 +146,22 @@ var listLabsCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		// Fazer uma solicitação para a API para obter a lista de laboratórios
-		apiCmd := k8s.Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--",
-			"wget", "-q", "-O-", "http://localhost:8080/api/v1/templates")
-		apiOutput, err := apiCmd.Output()
-
+		// A lista vem da API, pelo mesmo cliente do resto do CLI: é ele quem assina as
+		// chamadas com o token do cluster. Se a conexão com o Girus caiu, ela é refeita antes.
+		ctx := commandContext(cmd)
+		if err := ensureBackend(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
+			os.Exit(1)
+		}
+		installed, err := live.Labs(ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao obter a lista de laboratórios", "Error al obtener la lista de laboratorios"), err)
 			fmt.Println(common.T("Verifique se o serviço do backend está respondendo.", "Verifique si el servicio del backend está respondiendo."))
 			os.Exit(1)
 		}
-
-		// Processar a resposta JSON
 		var response LabListResponse
-		if err := json.Unmarshal(apiOutput, &response); err != nil {
-			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao processar a resposta", "Error al procesar la respuesta"), err)
-			fmt.Println(common.T("Resposta da API:", "Respuesta de la API:"))
-			fmt.Println(string(apiOutput))
-			os.Exit(1)
+		for _, lab := range installed {
+			response.Templates = append(response.Templates, LabTemplate{Name: lab.Name, Title: lab.Title, Description: lab.Description, Duration: lab.Duration})
 		}
 
 		// Exibir a lista de laboratórios

@@ -145,3 +145,168 @@ func TestGirusImagesArePinnedToTheRelease(t *testing.T) {
 		}
 	}
 }
+
+// O backend recebe o token do cluster pelo Secret, nos dois idiomas do manifesto. O
+// Secret é opcional: sem ele o backend sobe, como nos clusters antigos. E o manifesto
+// nunca traz o Secret pronto: o token é sorteado em cada cluster.
+func TestBackendReceivesClusterToken(t *testing.T) {
+	type env struct {
+		Name      string `yaml:"name"`
+		Value     string `yaml:"value"`
+		ValueFrom struct {
+			SecretKeyRef struct {
+				Name     string `yaml:"name"`
+				Key      string `yaml:"key"`
+				Optional bool   `yaml:"optional"`
+			} `yaml:"secretKeyRef"`
+		} `yaml:"valueFrom"`
+	}
+	type document struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Env []env `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	for _, dir := range []string{"manifests", "manifests_es"} {
+		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+		for {
+			var doc document
+			if err := decoder.Decode(&doc); err != nil {
+				break
+			}
+			if doc.Kind == "Secret" {
+				t.Errorf("%s: o manifesto não pode trazer um Secret pronto", dir)
+			}
+			for _, container := range doc.Spec.Template.Spec.Containers {
+				for _, e := range container.Env {
+					if e.Name != "GIRUS_API_TOKEN" {
+						continue
+					}
+					ref := e.ValueFrom.SecretKeyRef
+					if doc.Kind != "Deployment" || doc.Metadata.Name != "girus-backend" || e.Value != "" || ref.Name != "girus-api-token" || ref.Key != "token" || !ref.Optional {
+						t.Errorf("%s: variável do token inesperada em %s: %+v", dir, doc.Metadata.Name, e)
+					}
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: o backend não recebe GIRUS_API_TOKEN", dir)
+		}
+	}
+}
+
+// nginxBlock devolve o conteúdo do bloco que começa em header, até a chave que o fecha
+func nginxBlock(t *testing.T, config, header string) string {
+	t.Helper()
+	start := strings.Index(config, header+" {")
+	if start < 0 {
+		t.Fatalf("o nginx não tem o bloco %q", header)
+	}
+	body := config[start+len(header)+2:]
+	depth := 1
+	for i, char := range body {
+		switch char {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth == 0 {
+			return body[:i]
+		}
+	}
+	t.Fatalf("o bloco %q não fecha", header)
+	return ""
+}
+
+// O index.html é conferido com o servidor a cada visita, para o navegador não seguir
+// abrindo o app antigo depois de uma atualização. O bloco repete os cabeçalhos de
+// segurança (add_header em um location substitui os do server), e as rotas do app
+// continuam caindo no index.html.
+func TestIndexIsNeverServedFromStaleCache(t *testing.T) {
+	security := []string{
+		`add_header X-Frame-Options "DENY" always;`,
+		`add_header Content-Security-Policy "frame-ancestors 'none'" always;`,
+		`add_header X-Content-Type-Options "nosniff" always;`,
+		`add_header Referrer-Policy "no-referrer" always;`,
+	}
+	for _, dir := range []string{"manifests", "manifests_es"} {
+		data, err := manifests.ReadFile(dir + "/defaultDeployment.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := ""
+		decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+		for {
+			var doc struct {
+				Kind     string `yaml:"kind"`
+				Metadata struct {
+					Name string `yaml:"name"`
+				} `yaml:"metadata"`
+				Data map[string]string `yaml:"data"`
+			}
+			if err := decoder.Decode(&doc); err != nil {
+				break
+			}
+			if doc.Kind == "ConfigMap" && doc.Metadata.Name == "nginx-config" {
+				config = doc.Data["default.conf"]
+			}
+		}
+		if strings.Count(config, "{") != strings.Count(config, "}") || strings.Count(config, "{") < 6 {
+			t.Fatalf("%s: chaves do nginx desbalanceadas", dir)
+		}
+		for _, line := range strings.Split(config, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") || strings.HasSuffix(line, "{") || line == "}" {
+				continue
+			}
+			if !strings.HasSuffix(line, ";") {
+				t.Errorf("%s: diretiva do nginx sem ponto e vírgula: %q", dir, line)
+			}
+		}
+
+		server := nginxBlock(t, config, "server")
+		for _, header := range security {
+			if !strings.Contains(server, header) {
+				t.Errorf("%s: o server perdeu %s", dir, header)
+			}
+		}
+		index := nginxBlock(t, config, "location = /index.html")
+		if !strings.Contains(index, `add_header Cache-Control "no-cache" always;`) {
+			t.Errorf("%s: o index.html precisa de Cache-Control no-cache", dir)
+		}
+		for _, header := range security {
+			if !strings.Contains(index, header) {
+				t.Errorf("%s: o bloco do index.html precisa repetir %s", dir, header)
+			}
+		}
+		if strings.Contains(index, "try_files") || strings.Contains(index, "proxy_pass") || strings.Contains(index, "expires") {
+			t.Errorf("%s: o bloco do index.html só põe cabeçalhos: %s", dir, index)
+		}
+		// As rotas do app (/labs, /lab/x) seguem caindo no index.html, que é o bloco acima
+		if app := nginxBlock(t, config, "location /"); strings.TrimSpace(app) != "try_files $uri $uri/ /index.html;" {
+			t.Errorf("%s: o location / mudou: %q", dir, app)
+		}
+		// Os WebSockets levam a sessão em Sec-WebSocket-Protocol: o nginx repassa os
+		// cabeçalhos do cliente, desde que ninguém mande escondê-los
+		socket := nginxBlock(t, config, "location /ws/")
+		if !strings.Contains(socket, "proxy_set_header Upgrade $http_upgrade;") || strings.Contains(config, "proxy_pass_request_headers") || strings.Contains(config, "proxy_hide_header") {
+			t.Errorf("%s: o proxy de WebSocket mudou: %s", dir, socket)
+		}
+	}
+}

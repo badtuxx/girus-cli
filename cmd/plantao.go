@@ -94,8 +94,8 @@ func runOnCall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(common.T("O laboratório continua aberto. Volte com girus plantao ou acompanhe em http://localhost:8000.",
-		"El laboratorio sigue abierto. Vuelva con girus plantao o sígalo en http://localhost:8000."))
+	fmt.Println(common.T("O laboratório continua aberto. Volte com girus plantao ou acompanhe no navegador com girus open.",
+		"El laboratorio sigue abierto. Vuelva con girus plantao o sígalo en el navegador con girus open."))
 	return nil
 }
 
@@ -146,7 +146,9 @@ var terminalCmd = &cobra.Command{
 
 func printChecks(checks []doctor.Check) {
 	for _, c := range checks {
-		if c.OK {
+		if c.OK && c.Note != "" {
+			fmt.Printf("  %s %s\n    %s\n", color.YellowString("●"), c.Name, c.Note)
+		} else if c.OK {
 			fmt.Printf("  %s %s\n", color.GreenString("●"), c.Name)
 		} else {
 			fmt.Printf("  %s %s\n    %s\n", color.RedString("●"), c.Name, color.YellowString(c.Fix))
@@ -157,8 +159,8 @@ func printChecks(checks []doctor.Check) {
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: common.T("Confere o ambiente e diz como resolver", "Verifica el entorno y dice cómo resolverlo"),
-	Long: common.T("Confere Docker, kind, kubectl, cluster, backend, interface e lab de plantão, nessa ordem, e diz como resolver o primeiro problema.",
-		"Verifica Docker, kind, kubectl, clúster, backend, interfaz y lab de guardia, en ese orden, y dice cómo resolver el primer problema."),
+	Long: common.T("Confere Docker, kind, kubectl, cluster, backend, token do cluster, interface e lab de plantão, nessa ordem, e diz como resolver o primeiro problema.",
+		"Verifica Docker, kind, kubectl, clúster, backend, token del clúster, interfaz y lab de guardia, en ese orden, y dice cómo resolver el primer problema."),
 	Args:          cobra.NoArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,

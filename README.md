@@ -47,7 +47,7 @@ Você precisa ter o Docker instalado em seu computador para poder instalar o Gir
 - **`girus`**: abre o painel com o estado do ambiente e os atalhos. Em scripts e pipes, continua mostrando a ajuda.
 - **`girus plantao`**: coloca você de plantão em uma loja que roda de verdade no cluster. Algo quebra sem aviso, o pager toca e você assume, investiga, conserta e escreve o post mortem. Quem diz se a loja voltou é a medição.
 - **`girus terminal`**: abre o terminal do laboratório em outra janela, ao lado do plantão.
-- **`girus doctor`**: confere Docker, kind, kubectl, cluster, backend, interface e lab de plantão, e diz como resolver o primeiro problema.
+- **`girus doctor`**: confere Docker, kind, kubectl, cluster, backend, token do cluster, interface e lab de plantão, e diz como resolver o primeiro problema.
 
 O plantão exige um cluster criado com a versão 1.0. Para usar um backend em outro endereço, defina `GIRUS_BACKEND_URL`.
 
@@ -73,14 +73,34 @@ Um laboratório roda comandos no seu cluster com privilégios de administrador, 
 
 O Girus funciona por inteiro sem login.
 
+### Token do cluster
+
+O Girus só abre para quem tem o cluster. Ao criar o cluster, o `girus create cluster` sorteia um token e o guarda em um Secret (`girus-api-token`, no namespace `girus`). Quem alcança o Secret é quem tem o kubeconfig do cluster, e a API passa a responder só a quem prova que tem o token.
+
+O token nunca trafega. Os comandos do `girus` assinam cada chamada com ele, uma por uma, e o navegador entra com um código de uso único:
+
+- **`girus open`**: abre o Girus no navegador, já autenticado. Com o nome de um laboratório (`girus open linux-comandos-basicos`), abre direto nele. O painel do `girus` e o fim do `girus create cluster` abrem do mesmo jeito.
+- **`girus open --codigo`**: mostra um código para colar na tela "Abra o Girus pelo terminal". É o caminho para abrir de outra máquina ou em um navegador que não é o padrão. O código vale por 5 minutos e uma vez só; até ser usado, não o mostre em tela compartilhada.
+
+Abrir `http://localhost:8000` na mão mostra essa tela, com o campo para o código. A sessão do navegador vale 7 dias, ou até o cluster ser recriado, e fica guardada só para o endereço do Girus. Para encerrá-la antes, use "Sair deste navegador", no fim da lista de laboratórios.
+
+O que o token não cobre:
+
+- Outro usuário da mesma máquina que consiga ocupar as portas 8000 ou 8080 no lugar do Girus, por exemplo quando o Girus não está no ar. Contra isso o token não protege.
+- Um laboratório de terceiros malicioso. Ele já roda com privilégios de administrador dentro do cluster, e o token mora lá. Instale só de fontes em que você confia.
+
+Para trocar o token, recrie o cluster. Um cluster criado antes dessa proteção continua funcionando sem ela, e o `girus doctor` avisa; para ligar, recrie com `girus delete cluster` e `girus create cluster`.
+
 ### Acesso pela rede
 
-Por padrão, o GIRUS só aceita conexões da própria máquina (`localhost`), porque a API não tem autenticação e dá acesso a pods privilegiados. Para expor em outro endereço, por exemplo em uma VM de uma rede confiável, defina o IP e libere a origem no backend:
+Por padrão, o GIRUS só aceita conexões da própria máquina (`localhost`), porque a API dá acesso a pods privilegiados. Para expor em outro endereço, por exemplo em uma VM de uma rede confiável, defina o IP e libere a origem no backend:
 
 ```bash
 GIRUS_BIND_ADDRESS=192.168.0.10 girus create cluster
 kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://192.168.0.10:8000
 ```
+
+Na outra máquina, abra `http://192.168.0.10:8000` e cole o código mostrado por `girus open --codigo`, rodado onde o cluster está. O acesso é por HTTP, sem criptografia: o código, a sessão e tudo o que você digitar passam abertos pela rede, por isso só exponha o Girus em uma rede em que você confia.
 
 Pelo IP, isso basta. Se o acesso for por um nome, como `http://devbox:8000`, use esse nome na origem liberada. O backend só responde a `localhost`, a endereços IP e aos nomes das origens liberadas; outros nomes entram em `GIRUS_ALLOWED_HOSTS`, separados por vírgula. É o que impede um site qualquer de alcançar a API usando um nome que aponte para a sua máquina.
 

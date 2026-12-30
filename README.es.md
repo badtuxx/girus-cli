@@ -35,14 +35,32 @@ GIRUS implementa un sistema robusto de gestión de repositorios y laboratorios, 
   ```
   Este comando comprueba si hay una versión más reciente del GIRUS CLI disponible, la descarga e instala, ofreciendo la opción de recrear el cluster tras la actualización para garantizar compatibilidad.
 
+### Token del clúster
+
+Girus solo abre para quien tiene el clúster. Al crear el clúster, `girus create cluster` sortea un token y lo guarda en un Secret (`girus-api-token`, en el namespace `girus`). Quien alcanza el Secret es quien tiene el kubeconfig del clúster, y la API pasa a responder solo a quien prueba que tiene el token.
+
+El token nunca viaja. Los comandos de `girus` firman cada llamada con él, y el navegador entra con un código de un solo uso:
+
+- **`girus open`**: abre Girus en el navegador, ya autenticado. Con el nombre de un laboratorio, abre directamente en él.
+- **`girus open --codigo`**: muestra un código para pegar en la pantalla que pide volver a la terminal. Es el camino para abrir desde otra máquina o en un navegador que no es el predeterminado. El código vale por 5 minutos y una sola vez; hasta que se use, no lo muestre en pantalla compartida.
+
+Lo que el token no cubre:
+
+- Otro usuario de la misma máquina que logre ocupar los puertos 8000 u 8080 en lugar de Girus, por ejemplo cuando Girus no está en línea. Contra eso el token no protege.
+- Un laboratorio de terceros malicioso. Ya se ejecuta con privilegios de administrador dentro del clúster, y el token vive allí. Instale solo de fuentes en las que confíe.
+
+Para cambiar el token, recree el clúster. Un clúster creado antes de esta protección sigue funcionando sin ella, y `girus doctor` lo avisa; para activarla, recréelo con `girus delete cluster` y `girus create cluster`. La sesión del navegador vale 7 días; para cerrarla antes, use "Sair deste navegador", al final de la lista de laboratorios.
+
 ### Acceso por la red
 
-Por defecto, GIRUS solo acepta conexiones de la propia máquina (`localhost`), porque la API no tiene autenticación y da acceso a pods privilegiados. Para exponerlo en otra dirección, por ejemplo en una VM de una red de confianza, defina la IP y permita el origen en el backend:
+Por defecto, GIRUS solo acepta conexiones de la propia máquina (`localhost`), porque la API da acceso a pods privilegiados. Para exponerlo en otra dirección, por ejemplo en una VM de una red de confianza, defina la IP y permita el origen en el backend:
 
 ```bash
 GIRUS_BIND_ADDRESS=192.168.0.10 girus create cluster
 kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://192.168.0.10:8000
 ```
+
+En la otra máquina, abra `http://192.168.0.10:8000` y pegue el código mostrado por `girus open --codigo`, ejecutado donde está el clúster. El acceso es por HTTP, sin cifrado: el código, la sesión y todo lo que escriba pasan abiertos por la red, así que exponga Girus solo en una red en la que confíe.
 
 ### Repositorios
 

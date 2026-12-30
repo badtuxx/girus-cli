@@ -339,8 +339,7 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 			fmt.Println("   kubectl port-forward -n girus svc/girus-frontend 8000:80")
 		} else {
 			fmt.Println("✅ Port-forwards configurados com sucesso!")
-			fmt.Println("   🔹 Backend: http://localhost:8080")
-			fmt.Println("   🔹 Frontend: http://localhost:8000")
+			fmt.Println("   🔹 Para abrir no navegador: girus open")
 		}
 	} else {
 		// Verificar conexão com o frontend mesmo que o port-forward não seja necessário
@@ -377,8 +376,8 @@ func AddLabFromFile(labFile string, verboseMode bool) {
 	}
 
 	fmt.Println("\n📋 PRÓXIMOS PASSOS:")
-	fmt.Println("  • Acesse o Girus no navegador para usar o novo laboratório:")
-	fmt.Println("    http://localhost:8000")
+	fmt.Println("  • Abra o Girus no navegador para usar o novo laboratório:")
+	fmt.Println("    girus open")
 
 	fmt.Println("\n  • Para ver todos os laboratórios disponíveis via CLI:")
 	fmt.Println("    girus list labs")

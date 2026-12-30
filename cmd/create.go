@@ -365,6 +365,13 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 
 		fmt.Println("\n" + green("SUCESSO:") + " Cluster Girus criado com sucesso!")
 
+		// O token do cluster nasce antes do Girus: o backend já sobe exigindo o token,
+		// e nunca fica um intervalo com a API aberta para outros usuários da máquina
+		if err := k8s.EnsureAPIToken(); err != nil {
+			fmt.Fprintf(os.Stderr, "%s %s: %v\n", red("ERRO:"), common.T("Erro ao criar o token do cluster", "Error al crear el token del clúster"), err)
+			os.Exit(1)
+		}
+
 		// Aplicar o manifesto de deployment do Girus
 		fmt.Println("\n" + headerColor("Implantando o Girus no cluster..."))
 
@@ -752,15 +759,14 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 			} else {
 				fmt.Printf("%s\n", green(common.T("SUCESSO:", "ÉXITO:")))
 				fmt.Println(common.T("Acesso configurado com sucesso!", "¡Acceso configurado con éxito!"))
-				fmt.Println(bold("Backend:") + " http://localhost:8080")
-				fmt.Println(bold("Frontend:") + " http://localhost:8000")
+				fmt.Println(bold(common.T("Para abrir no navegador:", "Para abrir en el navegador:")) + " girus open")
 
 				// Abrir o navegador se não foi especificado para pular
 				if !skipBrowser {
 					fmt.Println("\n" + headerColor("Abrindo navegador com o Girus..."))
-					if err := helpers.OpenBrowser("http://localhost:8000"); err != nil {
+					if err := openGirus(commandContext(cmd), "/"); err != nil {
 						fmt.Printf("%s Não foi possível abrir o navegador: %v\n", yellow("AVISO:"), err)
-						fmt.Println("   Acesse manualmente: http://localhost:8000")
+						fmt.Println("   " + common.T("Para abrir depois, rode: girus open", "Para abrir después, ejecute: girus open"))
 					}
 				}
 			}
@@ -778,8 +784,8 @@ Por padrão, o deployment embutido no binário é utilizado.`,
 
 		// Exibir acesso ao navegador como próximo passo
 		fmt.Println(bold(common.T("PRÓXIMOS PASSOS:", "PRÓXIMOS PASOS:")))
-		fmt.Println(common.T("  • Acesse o Girus no navegador:", "  • Acceda a Girus en el navegador:"))
-		fmt.Println("    http://localhost:8000")
+		fmt.Println(common.T("  • Abra o Girus no navegador, já autenticado:", "  • Abra Girus en el navegador, ya autenticado:"))
+		fmt.Println("    girus open")
 
 		// Instruções para laboratórios
 		fmt.Println(common.T("\n  • Para aplicar mais templates de laboratórios com o Girus:", "\n  • Para aplicar más plantillas de laboratorio con Girus:"))

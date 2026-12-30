@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/live"
@@ -84,8 +84,6 @@ var trackNames = []struct{ id, name string }{
 	{"aws", "AWS"}, {"ansible", "Ansible"}, {"observabilidade", "Observabilidade"},
 }
 
-var labName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
-
 var levels = map[string]int{"iniciante": 0, "intermediario": 1, "avancado": 2}
 
 // buildAccount junta o perfil da MESA com o progresso neste Girus: trilhas e o próximo
@@ -142,8 +140,10 @@ func buildAccount(ctx context.Context, p mesa.Profile) *tui.Account {
 		}
 	}
 	// O nome vai para o endereço que o navegador abre: só o formato de nome de lab
-	if best != nil && labName.MatchString(best.Name) {
-		account.NextLab, account.NextLabTitle = best.Name, best.Title
+	if best != nil {
+		if _, err := browser.LabPath(best.Name); err == nil {
+			account.NextLab, account.NextLabTitle = best.Name, best.Title
+		}
 	}
 	return account
 }
@@ -299,7 +299,7 @@ confirmación. Vea lo que vale con girus privacy.`),
 		if err != nil || !open {
 			return err
 		}
-		return helpers.OpenBrowser("http://localhost:8000/lab/" + summary.NextLab)
+		return openGirus(ctx, "/lab/"+summary.NextLab)
 	},
 }
 

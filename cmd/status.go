@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/k8s"
+	"github.com/badtuxx/girus-cli/internal/live"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -178,7 +180,12 @@ var statusCmd = &cobra.Command{
 		// URL de acesso
 		fmt.Println("\n" + headerColor("Acesso à Aplicação:"))
 		url := getAccessURL()
-		fmt.Printf("   %s\n", magenta(url))
+		if url == browser.Frontend {
+			// Abrir o endereço na mão cai na tela que pede para voltar ao terminal
+			fmt.Printf("   %s\n", magenta("girus open"))
+		} else {
+			fmt.Printf("   %s\n", magenta(url))
+		}
 
 		// Dicas e informações adicionais
 		fmt.Println("\n" + headerColor("Dicas Rápidas:"))
@@ -429,30 +436,20 @@ func getInstalledLabs() []string {
 		return []string{}
 	}
 
-	// Fazer uma solicitação para a API para obter a lista de laboratórios
-	apiCmd := k8s.Kubectl("exec", "-n", "girus", "deploy/girus-backend", "--",
-		"wget", "-q", "-O-", "http://localhost:8080/api/v1/templates")
-	apiOutput, err := apiCmd.Output()
-
+	// A lista vem da API, pelo cliente que assina as chamadas com o token do cluster. O status só
+	// observa: se a conexão com o Girus caiu, ele não a refaz, e a lista fica de fora.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !live.Healthy(ctx) {
+		return []string{}
+	}
+	installed, err := live.Labs(ctx)
 	if err != nil {
 		return []string{}
 	}
 
-	// Processar a resposta JSON
-	var response struct {
-		Templates []struct {
-			Name        string `json:"name"`
-			Title       string `json:"title"`
-			Description string `json:"description"`
-		} `json:"templates"`
-	}
-
-	if err := json.Unmarshal(apiOutput, &response); err != nil {
-		return []string{}
-	}
-
 	var labs []string
-	for _, template := range response.Templates {
+	for _, template := range installed {
 		labs = append(labs, fmt.Sprintf("%s - %s", template.Name, template.Title))
 	}
 
@@ -728,7 +725,7 @@ func getAccessURL() string {
 	portForwards := getActivePortForwards()
 	for _, pf := range portForwards {
 		if strings.Contains(pf, "girus-frontend") && strings.Contains(pf, "8000:") {
-			return "http://localhost:8000"
+			return browser.Frontend
 		}
 	}
 

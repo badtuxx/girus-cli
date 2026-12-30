@@ -146,6 +146,8 @@ func (m home) View() tea.View {
 			style := good
 			if !check.OK {
 				style = bad
+			} else if check.Note != "" {
+				style = warn
 			}
 			row = append(row, led(style, true)+" "+muted.Render(check.Name))
 		}

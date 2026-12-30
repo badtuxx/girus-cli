@@ -227,6 +227,9 @@ func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name
 					},
 				},
 			},
+			// O mesmo que o manifesto de girus create cluster: sem esta variável, um
+			// girus stop seguido de girus start devolveria o backend sem o token
+			TokenEnvVar(),
 		}
 	} else {
 		envs = []corev1.EnvVar{}
@@ -530,8 +533,9 @@ func checkHealthEndpoint() (bool, error) {
 }
 
 // portForwardBindAddress retorna o endereço em que os port-forwards escutam.
-// O padrão é só a máquina local: a API do Girus não tem autenticação e dá acesso
-// a pods privilegiados. GIRUS_BIND_ADDRESS permite expor em outro IP de propósito.
+// O padrão é só a máquina local: a API do Girus dá acesso a pods privilegiados e
+// trafega em http, com a sessão do navegador junto. GIRUS_BIND_ADDRESS permite expor
+// em outro IP de propósito.
 func portForwardBindAddress() (string, error) {
 	address := strings.TrimSpace(os.Getenv("GIRUS_BIND_ADDRESS"))
 	if address == "" || address == "localhost" {
@@ -551,7 +555,8 @@ func portForwardBindAddress() (string, error) {
 
 // portForwardCommand monta o comando de port-forward que roda em background
 func portForwardCommand(namespace, service, ports, address string) string {
-	return fmt.Sprintf("kubectl port-forward -n %s svc/%s %s --address %s > /dev/null 2>&1 &", namespace, service, ports, address)
+	// Sempre no cluster do Girus, qualquer que seja o contexto atual do kubectl
+	return fmt.Sprintf("kubectl --context %s port-forward -n %s svc/%s %s --address %s > /dev/null 2>&1 &", Context, namespace, service, ports, address)
 }
 
 // setupPortForward configura port-forward para os serviços do Girus

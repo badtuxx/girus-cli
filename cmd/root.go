@@ -2,12 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
-	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/tui"
 )
 
@@ -49,12 +50,13 @@ func runHome(cmd *cobra.Command, _ []string) error {
 		if err := ensureBackend(ctx); err != nil {
 			return err
 		}
-		return helpers.OpenBrowser("http://localhost:8000/lab/" + account.NextLab)
+		// O nome já foi conferido por buildAccount, e openGirus confere de novo
+		return openGirus(ctx, "/lab/"+account.NextLab)
 	case tui.ChoiceBrowser:
 		if err := ensureBackend(ctx); err != nil {
 			return err
 		}
-		return helpers.OpenBrowser("http://localhost:8000/labs")
+		return openGirus(ctx, "/labs")
 	case tui.ChoiceCreate:
 		createClusterCmd.Run(createClusterCmd, nil)
 	case tui.ChoiceDoctor:
@@ -67,6 +69,8 @@ func runHome(cmd *cobra.Command, _ []string) error {
 
 // Execute executa o comando raiz
 func Execute() error {
+	// Uma página de abertura que sobrou de outra execução não fica no disco
+	browser.Sweep(time.Minute)
 	return rootCmd.Execute()
 }
 
