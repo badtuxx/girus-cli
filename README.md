@@ -82,6 +82,8 @@ GIRUS_BIND_ADDRESS=192.168.0.10 girus create cluster
 kubectl set env -n girus deployment/girus-backend GIRUS_ALLOWED_ORIGINS=http://192.168.0.10:8000
 ```
 
+Pelo IP, isso basta. Se o acesso for por um nome, como `http://devbox:8000`, use esse nome na origem liberada. O backend só responde a `localhost`, a endereços IP e aos nomes das origens liberadas; outros nomes entram em `GIRUS_ALLOWED_HOSTS`, separados por vírgula. É o que impede um site qualquer de alcançar a API usando um nome que aponte para a sua máquina.
+
 ### Repositórios
 
 - **Adicionar Repositórios**: 
