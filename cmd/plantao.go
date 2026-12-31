@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -29,12 +30,15 @@ func interactive() bool {
 // labShell abre o terminal do laboratório pelo cluster do Girus, mesmo que o
 // contexto atual do kubectl seja outro
 func labShell(ctx context.Context, namespace, pod string) *exec.Cmd {
-	args := []string{"exec", "-it", "-n", namespace, pod, "--", "bash"}
-	if exec.CommandContext(ctx, "kubectl", "config", "get-contexts", "kind-girus").Run() == nil {
-		args = append([]string{"--context", "kind-girus"}, args...)
+	// Os nomes vêm do backend: só o formato de nome do Kubernetes chega ao kubectl,
+	// e sempre no cluster do Girus
+	if !k8sName.MatchString(namespace) || !k8sName.MatchString(pod) {
+		return exec.CommandContext(ctx, "false")
 	}
-	return exec.CommandContext(ctx, "kubectl", args...)
+	return exec.CommandContext(ctx, "kubectl", "--context", "kind-girus", "exec", "-it", "-n", namespace, pod, "--", "bash")
 }
+
+var k8sName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 
 func ensureBackend(ctx context.Context) error {
 	if live.Healthy(ctx) {

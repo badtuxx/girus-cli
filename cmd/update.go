@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/badtuxx/girus-cli/internal/common"
@@ -206,6 +208,13 @@ func downloadAndInstall(version string) error {
 	}
 	defer os.RemoveAll(tempDir)
 
+	// O binário novo vai substituir este, às vezes com sudo: antes de baixar, o
+	// sha256 publicado na mesma release
+	want, err := releaseChecksum(version, binaryName)
+	if err != nil {
+		return err
+	}
+
 	// Baixar binário
 	resp, err := http.Get(url)
 	if err != nil {
@@ -228,8 +237,12 @@ func downloadAndInstall(version string) error {
 	}
 	defer out.Close()
 
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	hash := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(resp.Body, 500<<20)); err != nil {
 		return err
+	}
+	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
+		return fmt.Errorf("o binário baixado não confere com o sha256 da release (esperado %s, recebido %s). Nada foi instalado", want, got)
 	}
 
 	// Tornar binário executável
@@ -257,4 +270,33 @@ func downloadAndInstall(version string) error {
 	}
 
 	return nil
+}
+
+// releaseChecksum lê o sha256 de um binário no arquivo de checksums da release
+func releaseChecksum(version, binaryName string) (string, error) {
+	address := fmt.Sprintf("https://github.com/%s/releases/download/v%s/girus-cli_checksums.txt", cliRepo, version)
+	resp, err := http.Get(address)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("a release v%s não publicou o arquivo de checksums (%s). Atualização cancelada", version, resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	return findChecksum(string(raw), binaryName)
+}
+
+// findChecksum acha a linha "<sha256>  <arquivo>" do binário pedido
+func findChecksum(checksums, binaryName string) (string, error) {
+	for _, line := range strings.Split(checksums, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == binaryName && len(fields[0]) == 64 {
+			return strings.ToLower(fields[0]), nil
+		}
+	}
+	return "", fmt.Errorf("o arquivo de checksums da release não lista %s. Atualização cancelada", binaryName)
 }

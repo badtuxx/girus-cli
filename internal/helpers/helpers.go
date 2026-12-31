@@ -32,13 +32,19 @@ func PortInUse(port int) bool {
 func OpenBrowser(url string) error {
 	var cmd *exec.Cmd
 
+	// Só páginas web: nada de file:, de esquemas de aplicativos nem de opções
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return fmt.Errorf("endereço que não é http nem https: %q", url)
+	}
+
 	switch runtime.GOOS {
 	case "linux":
 		cmd = exec.Command("xdg-open", url)
 	case "darwin":
 		cmd = exec.Command("open", url)
 	case "windows":
-		cmd = exec.Command("cmd", "/c", "start", url)
+		// Sem passar pelo cmd, que expandiria %VARIAVEL% e interpretaria & no endereço
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
 		return fmt.Errorf("não foi possível abrir o navegador (sistema operacional não suportado)")
 	}

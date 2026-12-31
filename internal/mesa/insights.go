@@ -3,7 +3,8 @@ package mesa
 import (
 	"context"
 	"net/http"
-	"regexp"
+	"strings"
+	"time"
 )
 
 // Sharing é o que o aluno autorizou na MESA além da conclusão dos laboratórios. A
@@ -14,6 +15,26 @@ type Sharing struct {
 	Learning bool `json:"learning"`
 	// Commands: os comandos digitados nos laboratórios, com segredos mascarados
 	Commands bool `json:"commands"`
+	// LearningSince e CommandsSince dizem desde quando cada autorização vale. O que
+	// aconteceu antes não foi autorizado, e não é enviado.
+	LearningSince string `json:"learning_since"`
+	CommandsSince string `json:"commands_since"`
+}
+
+// startedAfter diz se a passagem COMEÇOU depois do início da autorização. Uma
+// passagem em andamento na hora em que o aluno autoriza tem uma parte anterior à
+// autorização, e por isso fica de fora inteira. Sem data de início, quem decide é o
+// servidor; com data ilegível, não envia.
+func startedAfter(a Attempt, since string) bool {
+	if since == "" {
+		return true
+	}
+	authorized, errSince := time.Parse(time.RFC3339, since)
+	ended, errEnded := time.Parse(time.RFC3339, a.EndedAt)
+	if errSince != nil || errEnded != nil || a.DurationSeconds < 0 {
+		return false
+	}
+	return !ended.Add(-time.Duration(a.DurationSeconds) * time.Second).Before(authorized)
 }
 
 // TaskInsight resume uma tarefa de uma passagem pelo laboratório
@@ -43,40 +64,6 @@ type Attempt struct {
 	Commands        []CommandInsight `json:"commands,omitempty"`
 }
 
-var redactions = []struct {
-	pattern *regexp.Regexp
-	with    string
-}{
-	// usuário e senha dentro de um endereço
-	{regexp.MustCompile(`://[^/\s:@]+:[^/\s@]+@`), "://***@"},
-	// chaves com formato conhecido
-	{regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`), "***"},
-	{regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|mesa_girus_[A-Za-z0-9_-]+|sk_(live|test)_[A-Za-z0-9]{10,})`), "***"},
-	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*`), "***"},
-	// cabeçalho de autorização
-	{regexp.MustCompile(`(?i)(authorization:\s*(bearer|basic)?\s*)[^\s'"]+`), "$1***"},
-	// nome que indica segredo, com = ou : antes do valor: SENHA=x, password: x
-	{regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(pass(word|wd)?|senha|secret|segredo|token|api[_-]?key|access[_-]?key|credential|private[_-]?key)[A-Za-z0-9_.-]*\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s'"]+)`), "$1***"},
-	// -p de senha, só onde ele costuma ser senha: mysql -pSenha, docker login -p senha
-	{regexp.MustCompile(`(?i)(\b(mysql|mariadb|mysqldump)\b.*?\s-p)[^\s-]\S*`), "$1***"},
-	{regexp.MustCompile(`(?i)(\blogin\b.*?\s-p\s*)[^\s-]\S*`), "$1***"},
-	// opção que indica segredo, com espaço antes do valor: --password x, --token x
-	{regexp.MustCompile(`(?i)(--?[A-Za-z0-9-]*(pass(word|wd)?|senha|secret|token|api-?key|access-?key)[A-Za-z0-9-]*\s+)("[^"]*"|'[^']*'|[^\s'"-][^\s'"]*)`), "$1***"},
-	// e-mails
-	{regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), "***@***"},
-	// sequências longas sem sentido, como hashes e chaves em base64
-	{regexp.MustCompile(`\b[A-Za-z0-9+/_-]{32,}={0,2}`), "***"},
-}
-
-// Redact mascara o que parece segredo ou dado pessoal em um comando. É uma rede de
-// proteção, não uma garantia: por isso os comandos só saem com consentimento.
-func Redact(command string) string {
-	for _, r := range redactions {
-		command = r.pattern.ReplaceAllString(command, r.with)
-	}
-	return command
-}
-
 // SendInsights envia as passagens ainda não enviadas, dentro do que o aluno autorizou,
 // e devolve quantas foram. A MESA aplica a mesma regra do lado dela.
 func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, error) {
@@ -85,11 +72,15 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 		return 0, nil
 	}
 	var pending []Attempt
+	current := make(map[string]bool, len(attempts))
 	for _, a := range attempts {
-		if s.Sent["tentativa|"+a.Name+"|"+a.EndedAt] {
+		key := "tentativa|" + a.Name + "|" + a.EndedAt
+		current[key] = true
+		// Só o que aconteceu depois da autorização
+		if s.Sent[key] || !startedAfter(a, sharing.LearningSince) {
 			continue
 		}
-		if !sharing.Commands {
+		if !sharing.Commands || s.NoCommands || !startedAfter(a, sharing.CommandsSince) {
 			a.Commands = nil
 		} else {
 			masked := make([]CommandInsight, len(a.Commands))
@@ -99,6 +90,11 @@ func (s *Session) SendInsights(ctx context.Context, attempts []Attempt) (int, er
 			a.Commands = masked
 		}
 		pending = append(pending, a)
+	}
+	for key := range s.Sent {
+		if strings.HasPrefix(key, "tentativa|") && !current[key] {
+			delete(s.Sent, key)
+		}
 	}
 	sent := 0
 	for len(pending) > 0 {

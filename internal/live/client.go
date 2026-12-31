@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -70,7 +74,33 @@ func call(ctx context.Context, method, path string, body, into any) (int, error)
 	if into == nil {
 		return resp.StatusCode, nil
 	}
-	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(into)
+	// O backend é local, mas a resposta tem teto: um impostor na porta não enche a memória
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return resp.StatusCode, err
+	}
+	// Títulos e mensagens vêm dos laboratórios instalados e vão para a tela
+	return resp.StatusCode, json.Unmarshal(common.CleanJSON(raw), into)
+}
+
+const maxResponse = 8 << 20
+
+// Local diz se o backend em uso é o desta máquina. O perfil do aluno só é entregue
+// a ele: com GIRUS_BACKEND_URL apontando para outro lugar, não.
+func Local() bool {
+	parsed, err := url.Parse(BaseURL())
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// ClearAttempts apaga as passagens e os comandos guardados no cluster
+func ClearAttempts(ctx context.Context) error {
+	_, err := call(ctx, http.MethodDelete, "/api/v1/attempts", nil, nil)
+	return err
 }
 
 // Healthy diz se o backend responde
@@ -164,7 +194,11 @@ func (s *Session) connect(ctx context.Context) {
 	s.mu.Unlock()
 	for {
 		var m message
-		if err := conn.ReadJSON(&m); err != nil {
+		_, raw, err := conn.ReadMessage()
+		if err == nil {
+			err = json.Unmarshal(common.CleanJSON(raw), &m)
+		}
+		if err != nil {
 			break
 		}
 		if s.apply(m) && s.OnAlert != nil {
@@ -319,6 +353,9 @@ func Progress(ctx context.Context) ([]Done, error) {
 // ShowProfile faz a interface web mostrar quem está logado. Só dados públicos: o
 // token da MESA nunca vai para o cluster. Com profile nil, a interface esquece a conta.
 func ShowProfile(ctx context.Context, profile any) error {
+	if !Local() {
+		return nil
+	}
 	method := http.MethodPut
 	if profile == nil {
 		method = http.MethodDelete

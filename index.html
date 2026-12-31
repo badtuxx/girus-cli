@@ -109,7 +109,8 @@ fi
 
 # Configurações e variáveis
 # Por padrão instala o último release publicado. Para fixar uma versão:
-#   curl -sSL girus.linuxtips.io | GIRUS_VERSION=v0.5.0 bash
+#   curl -fsSL https://girus.linuxtips.io | GIRUS_VERSION=v1.0.0 bash
+# Para instalar sem conferir o sha256 do binário (não recomendado): GIRUS_SKIP_VERIFY=1
 GIRUS_REPO_URL="https://github.com/badtuxx/girus-cli"
 GIRUS_VERSION="${GIRUS_VERSION:-latest}"
 
@@ -388,6 +389,52 @@ check_previous_install() {
     fi
 }
 
+# Confere o sha256 de um arquivo com a lista de checksums publicada na release.
+# Uso: verify_checksum ARQUIVO NOME_NA_LISTA URL_DA_LISTA
+verify_checksum() {
+    local file="$1" name="$2" list_url="$3" list expected actual
+
+    if [ "${GIRUS_SKIP_VERIFY:-}" == "1" ]; then
+        echo "$(t '⚠️  GIRUS_SKIP_VERIFY=1: o sha256 do binário não foi conferido.' '⚠️  GIRUS_SKIP_VERIFY=1: el sha256 del binario no fue verificado.')"
+        return 0
+    fi
+
+    if command -v sha256sum &> /dev/null; then
+        actual=$(sha256sum "$file" | awk '{print $1}')
+    elif command -v shasum &> /dev/null; then
+        actual=$(shasum -a 256 "$file" | awk '{print $1}')
+    else
+        echo "$(t '❌ Erro: sha256sum ou shasum não encontrados, e sem eles não dá para conferir o binário.' '❌ Error: sha256sum o shasum no encontrados, y sin ellos no es posible verificar el binario.')"
+        return 1
+    fi
+
+    if command -v curl &> /dev/null; then
+        list=$(curl -fsSL "$list_url" 2>/dev/null)
+    else
+        list=$(wget -qO- "$list_url" 2>/dev/null)
+    fi
+    if [ -z "$list" ]; then
+        echo "$(t '❌ Erro: não foi possível baixar a lista de checksums da release.' '❌ Error: no fue posible descargar la lista de checksums de la release.')"
+        echo "   $list_url"
+        return 1
+    fi
+
+    expected=$(printf '%s\n' "$list" | awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }')
+    if [ -z "$expected" ]; then
+        echo "$(t '❌ Erro: a lista de checksums da release não tem este binário:' '❌ Error: la lista de checksums de la release no tiene este binario:') $name"
+        return 1
+    fi
+
+    if [ "$(printf '%s' "$actual" | tr 'A-F' 'a-f')" != "$(printf '%s' "$expected" | tr 'A-F' 'a-f')" ]; then
+        echo "$(t '❌ Erro: o binário baixado não confere com o sha256 publicado na release. Nada foi instalado.' '❌ Error: el binario descargado no coincide con el sha256 publicado en la release. No se instaló nada.')"
+        echo "   $(t 'esperado' 'esperado'): $expected"
+        echo "   $(t 'recebido' 'recibido'): $actual"
+        return 1
+    fi
+
+    echo "$(t '✅ sha256 do binário conferido com a release.' '✅ sha256 del binario verificado con la release.')"
+}
+
 # Função para baixar e instalar o binário
 download_and_install() {
     echo "$(t '📥 Baixando o Girus CLI versão $GIRUS_VERSION para $OS-$ARCH...' '📥 Descargando Girus CLI versión $GIRUS_VERSION para $OS-$ARCH...')"
@@ -420,6 +467,12 @@ download_and_install() {
         echo "$(t '❌ Erro: Falha ao baixar o Girus CLI.' '❌ Error: Fallo al descargar Girus CLI.')"
         echo "$(t 'URL: $BINARY_URL' 'URL: $BINARY_URL')"
         echo "$(t 'Verifique sua conexão com a internet e se a versão $GIRUS_VERSION está disponível.' 'Verifica tu conexión a internet y si la versión $GIRUS_VERSION está disponible.')"
+        exit 1
+    fi
+
+    # O binário só segue para a instalação se conferir com o sha256 da release
+    if ! verify_checksum girus "$(basename "$BINARY_URL")" "${BINARY_URL%/*}/girus-cli_checksums.txt"; then
+        rm -f girus
         exit 1
     fi
 

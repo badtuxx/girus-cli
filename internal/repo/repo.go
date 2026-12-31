@@ -2,11 +2,8 @@ package repo
 
 import (
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/badtuxx/girus-cli/internal/common"
 	"sigs.k8s.io/yaml"
@@ -26,6 +23,8 @@ type Lab struct {
 	Duration    string   `yaml:"duration"`
 	Tags        []string `yaml:"tags,omitempty"`
 	URL         string   `yaml:"url"`
+	// Digest é o sha256 do arquivo do laboratório. Quando existe, é conferido.
+	Digest string `yaml:"digest,omitempty"`
 }
 
 // URL padrão do index.yaml
@@ -47,41 +46,10 @@ func GetLabsIndex(indexURL string) (*IndexFile, error) {
 		indexURL = GetIndexURL()
 	}
 
-	var data []byte
-	var err error
-
-	// Verificar se a URL usa o protocolo file://
-	if strings.HasPrefix(indexURL, "file://") {
-		// Extrair o caminho do arquivo da URL
-		filePath := strings.TrimPrefix(indexURL, "file://")
-		// Ler o arquivo local
-		data, err = os.ReadFile(filePath)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao ler o arquivo local %s: %w", filePath, err)
-		}
-	} else {
-		// Configurar cliente HTTP com timeout
-		client := &http.Client{
-			Timeout: 10 * time.Second,
-		}
-
-		// Fazer a requisição HTTP
-		resp, err := client.Get(indexURL)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao acessar o repositório remoto: %w", err)
-		}
-		defer resp.Body.Close()
-
-		// Verificar se a resposta foi bem-sucedida
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("erro HTTP %d ao acessar o repositório remoto", resp.StatusCode)
-		}
-
-		// Ler o conteúdo da resposta
-		data, err = io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, fmt.Errorf("erro ao ler o conteúdo do repositório: %w", err)
-		}
+	// Só por HTTPS, ou de um arquivo local
+	data, err := fetch(indexURL)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao acessar o repositório: %w", err)
 	}
 
 	// Parsear o YAML
@@ -103,6 +71,9 @@ func GetLabsIndex(indexURL string) (*IndexFile, error) {
 				filtered = append(filtered, lab)
 			}
 		}
+	}
+	for i := range filtered {
+		filtered[i].clean()
 	}
 	index.Labs = filtered
 
@@ -126,60 +97,23 @@ func FindLabByID(id string, indexURL string) (*Lab, error) {
 }
 
 // DownloadLabYAML baixa o arquivo lab.yaml para um arquivo temporário
-func DownloadLabYAML(url string) (string, error) {
-	// Criar arquivo temporário
+func DownloadLabYAML(url, digest string) (string, error) {
+	data, err := fetch(url)
+	if err != nil {
+		return "", fmt.Errorf("erro ao baixar o arquivo lab.yaml: %w", err)
+	}
+	if err := verifyDigest(data, digest); err != nil {
+		return "", err
+	}
 	tempFile, err := os.CreateTemp("", "girus-lab-*.yaml")
 	if err != nil {
 		return "", fmt.Errorf("erro ao criar arquivo temporário: %w", err)
 	}
 	defer tempFile.Close()
-
-	var data []byte
-
-	// Verificar se a URL usa o protocolo file://
-	if strings.HasPrefix(url, "file://") {
-		// Extrair o caminho do arquivo da URL
-		filePath := strings.TrimPrefix(url, "file://")
-		// Ler o arquivo local
-		data, err = os.ReadFile(filePath)
-		if err != nil {
-			os.Remove(tempFile.Name())
-			return "", fmt.Errorf("erro ao ler o arquivo local %s: %w", filePath, err)
-		}
-
-		// Escrever o conteúdo no arquivo temporário
-		if _, err := tempFile.Write(data); err != nil {
-			os.Remove(tempFile.Name())
-			return "", fmt.Errorf("erro ao salvar o arquivo lab.yaml: %w", err)
-		}
-	} else {
-		// Configurar cliente HTTP com timeout
-		client := &http.Client{
-			Timeout: 20 * time.Second,
-		}
-
-		// Fazer a requisição HTTP
-		resp, err := client.Get(url)
-		if err != nil {
-			os.Remove(tempFile.Name()) // Limpar o arquivo temporário em caso de erro
-			return "", fmt.Errorf("erro ao baixar o arquivo lab.yaml: %w", err)
-		}
-		defer resp.Body.Close()
-
-		// Verificar se a resposta foi bem-sucedida
-		if resp.StatusCode != http.StatusOK {
-			os.Remove(tempFile.Name())
-			return "", fmt.Errorf("erro HTTP %d ao baixar o arquivo lab.yaml", resp.StatusCode)
-		}
-
-		// Copiar o conteúdo para o arquivo temporário
-		_, err = io.Copy(tempFile, resp.Body)
-		if err != nil {
-			os.Remove(tempFile.Name())
-			return "", fmt.Errorf("erro ao salvar o arquivo lab.yaml: %w", err)
-		}
+	if _, err := tempFile.Write(data); err != nil {
+		os.Remove(tempFile.Name())
+		return "", fmt.Errorf("erro ao salvar o arquivo lab.yaml: %w", err)
 	}
-
 	return tempFile.Name(), nil
 }
 

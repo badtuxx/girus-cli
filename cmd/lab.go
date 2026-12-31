@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -99,6 +100,10 @@ var labInstallCmd = &cobra.Command{
 		fmt.Println(headerColor(common.T("INSTALANDO LABORATÓRIO", "INSTALANDO LABORATORIO")))
 		fmt.Println(strings.Repeat("─", 80))
 		fmt.Printf(common.T("Instalando laboratório %s do repositório %s...\n", "Instalando el laboratorio %s del repositorio %s...\n"), magenta(labName), magenta(repoName))
+
+		if source, err := rm.GetRepository(repoName); err == nil && !repo.Official(source.URL) && !confirmUnofficial(source.URL) {
+			return errors.New(common.T("instalação cancelada", "instalación cancelada"))
+		}
 
 		labFile, err := lm.DownloadLab(repoName, labName, version)
 		if err != nil {
