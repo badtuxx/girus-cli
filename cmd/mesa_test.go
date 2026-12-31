@@ -53,11 +53,11 @@ func projectBackend(t *testing.T, status string) {
 		"checks": []map[string]any{{"id": "dockerfile", "status": "ok", "message": "Dockerfile presente"}, {"id": "from_tag", "status": "fail", "message": "imagem sem tag"}},
 		"ok":     1, "failed": 1, "score": 50, "metrics": map[string]any{"memoryPeakBytes": 300 << 20}, "log": []string{"última linha"}, "nextLog": 1}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/v1/projects":
+		switch r.URL.Path {
+		case "/api/v1/projects":
 			_, _ = w.Write([]byte(`{"projects":[{"slug":"giropops-status","title":"Giropops Status","version":3,"contract":1,"chapters":[
 				{"id":"fase-3-cap-01","title":"Primeiro container","timeout":480,"requires":{"cpu":2,"memory":"2Gi","disk":"5Gi"}}]}]}`))
-		case r.URL.Path == "/api/v1/projects/runs":
+		case "/api/v1/projects/runs":
 			_ = json.NewEncoder(w).Encode(map[string]any{"runs": []any{run}})
 		default:
 			_ = json.NewEncoder(w).Encode(run)
