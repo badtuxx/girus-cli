@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -68,15 +69,13 @@ Por padrão, o deployment embutido no binário é utilizado.`),
 
 		if err == nil && IsNewerVersion(latestVersion, currentVersion) {
 			fmt.Printf(common.T("%s versão %s disponível (atual: %s)\n", "%s versión %s disponible (actual: %s)\n"), yellow(common.T("AVISO:", "AVISO:")), magenta(latestVersion), magenta(currentVersion))
-			fmt.Print(common.T("Deseja atualizar antes de criar o cluster? [S/n]: ", "¿Desea actualizar antes de crear el clúster? [S/n]: "))
-
-			reader := bufio.NewReader(os.Stdin)
-			response, _ := reader.ReadString('\n')
-			response = strings.ToLower(strings.TrimSpace(response))
-
-			if response == "" || common.Yes(response) {
-				// Criar comando de atualização
-				updateCmd := exec.Command("girus", "update")
+			if updateFirst(os.Stdin, interactive()) {
+				// O girus que está rodando, e não o primeiro que o PATH achar
+				binary, err := os.Executable()
+				if err != nil {
+					binary = "girus"
+				}
+				updateCmd := exec.Command(binary, "update")
 				updateCmd.Stdout = os.Stdout
 				updateCmd.Stderr = os.Stderr
 				updateCmd.Stdin = os.Stdin
@@ -883,6 +882,22 @@ func init() {
 
 	// definir o nome do cluster como "girus" sempre
 	clusterName = "girus"
+}
+
+// updateFirst pergunta se o CLI deve ser atualizado antes de criar o cluster. Enter
+// vale como sim, mas só para quem está em um terminal: em um script, pipe ou CI não
+// há quem responda, e uma resposta vazia não pode trocar o binário e encerrar o
+// comando. Ali o cluster é criado com a versão atual.
+func updateFirst(in io.Reader, terminal bool) bool {
+	if !terminal {
+		fmt.Println(common.T("Sem um terminal para responder, o girus segue com a versão atual. Para atualizar, rode: girus update",
+			"Sin una terminal para responder, girus sigue con la versión actual. Para actualizar, ejecute: girus update"))
+		return false
+	}
+	fmt.Print(common.T("Deseja atualizar antes de criar o cluster? [S/n]: ", "¿Desea actualizar antes de crear el clúster? [S/n]: "))
+	response, _ := bufio.NewReader(in).ReadString('\n')
+	response = strings.ToLower(strings.TrimSpace(response))
+	return response == "" || common.Yes(response)
 }
 
 // confirmUnofficial pergunta antes de instalar um laboratório que não vem do

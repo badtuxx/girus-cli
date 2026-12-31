@@ -360,7 +360,7 @@ func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name
 	if err != nil {
 		return fmt.Errorf(common.Tr("falha ao criar o deploy %s no namespace %s: %w"), name, namespace, err)
 	}
-	fmt.Printf(common.Tr("%s: Deploy %s criado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), bold(name))
+	fmt.Printf(common.Tr("%s Deploy %s criado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), bold(name))
 	return nil
 }
 
