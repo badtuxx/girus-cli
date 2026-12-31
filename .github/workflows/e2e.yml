@@ -62,8 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           kubectl --context kind-girus -n girus get secret girus-api-token > /dev/null
-          # Refaz o acesso se o port-forward do passo anterior não sobreviveu
-          girus list labs > /dev/null
+          # Refaz o acesso ao backend e à interface se os port-forwards do passo anterior
+          # não sobreviveram: é o que o girus open faz antes de mandar alguém ao navegador
+          girus open --codigo > /dev/null
           girus doctor
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/health)" = 200
           # Sem o token do cluster, a API não responde
@@ -93,12 +94,8 @@ jobs:
           girus start
           kubectl --context kind-girus -n girus rollout status deploy/girus-backend --timeout=180s
           kubectl --context kind-girus -n girus rollout status deploy/girus-frontend --timeout=180s
-          # Logo depois do start o acesso ainda está sendo refeito: mostra a saída e tenta de novo
-          for attempt in 1 2 3; do
-            if girus list labs | tail -n 3; then break; fi
-            echo "tentativa $attempt falhou"
-            sleep 10
-          done
+          # Uma tentativa só: o primeiro comando depois do start precisa refazer o acesso
+          girus list labs | tail -n 3
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/health)" = 200
           # O backend que o start recria continua exigindo o token
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/templates)" = 401
