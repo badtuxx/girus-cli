@@ -36,6 +36,61 @@ func account(p mesa.Profile) string {
 	return line
 }
 
+// whyUnnamed explica por que a MESA não informou o nome da conta e o que o aluno
+// pode fazer para ele aparecer. Vazio quando o nome veio.
+func whyUnnamed(p mesa.Profile) string {
+	if !p.Unnamed {
+		return ""
+	}
+	// Perfil público, ou conta que já autorizou mostrar o nome: falta o nome no perfil
+	if (p.ProfilePublic != nil && *p.ProfilePublic) || p.Sharing.Identity {
+		return common.Tr("A MESA não informou um nome para esta conta: o perfil dela não tem nome nem apelido preenchidos.\nPara aparecer, preencha o nome do seu perfil na plataforma da LINUXtips.")
+	}
+	text := common.Tr("A MESA não informou o nome desta conta: o perfil dela é privado e a conta ainda não autorizou o Girus a mostrar o nome.\nPara o nome aparecer, há dois caminhos: autorizar \"mostrar o meu nome e o meu XP\" na página do Girus na sua conta (uma vez só, e o perfil continua privado), ou deixar o perfil público na plataforma da LINUXtips.")
+	if p.SettingsURL != "" {
+		text += "\n" + common.Tr("Página do Girus na sua conta: ") + p.SettingsURL
+	}
+	return text
+}
+
+// level resume o nível e o XP da conta, que a MESA informa sempre
+func level(p mesa.Profile) string {
+	if p.Tier == "" {
+		return fmt.Sprintf("%d XP", p.XP)
+	}
+	return fmt.Sprintf("%s, %d XP", p.Tier, p.XP)
+}
+
+// labsSent diz quantos laboratórios a MESA aceitou neste envio e, se ela recusou
+// algum, por quê: o motivo que o aluno pode ter causado é ter apagado a prática na conta
+func labsSent(sent, refused int) string {
+	if refused > 0 {
+		note := common.Tr("A MESA não aceitou parte do envio: o que foi concluído antes de você apagar a prática na sua conta não entra de novo.\n")
+		switch {
+		case sent <= 0:
+			return common.Tr("Nenhum laboratório novo entrou no seu perfil.\n") + note
+		case sent == 1:
+			return common.Tr("1 laboratório enviado.\n") + note
+		}
+		return fmt.Sprintf(common.Tr("%d laboratórios enviados.\n"), sent) + note
+	}
+	switch {
+	case sent <= 0:
+		return common.Tr("Nenhum laboratório novo para enviar.\n")
+	case sent == 1:
+		return common.Tr("1 laboratório enviado. O resto já estava no seu perfil.\n")
+	}
+	return fmt.Sprintf(common.Tr("%d laboratórios enviados. O resto já estava no seu perfil.\n"), sent)
+}
+
+// labsEntered diz quantos laboratórios já concluídos entraram no perfil logo depois do login
+func labsEntered(sent int) string {
+	if sent == 1 {
+		return common.Tr("1 laboratório já concluído neste cluster entrou no seu perfil.\n")
+	}
+	return fmt.Sprintf(common.Tr("%d laboratórios já concluídos neste cluster entraram no seu perfil.\n"), sent)
+}
+
 // publish mostra o perfil na interface web do Girus, se ela estiver no ar
 func publish(ctx context.Context, p *mesa.Profile) {
 	if !live.Healthy(ctx) {
@@ -206,6 +261,8 @@ var loginCmd = &cobra.Command{
 Você confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.
 Depois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:
 vão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
+Os laboratórios que você já concluiu neste cluster antes do login também entram, no
+primeiro envio.
 Como foi cada tarefa e os comandos digitados só vão se você marcar isso na página de
 confirmação. Veja o que vale com girus privacy.`,
 		`Conecta el Girus de esta máquina a su cuenta en MESA, la plataforma de formación de LINUXtips.
@@ -213,6 +270,8 @@ confirmação. Veja o que vale com girus privacy.`,
 Usted confirma el acceso en el navegador, ya en su cuenta: la contraseña nunca pasa por la terminal.
 Después del login, los laboratorios que concluya aquí entran en su perfil como práctica:
 se envían el nombre del laboratorio, la tecnología, cuándo terminó, la duración y cuántas tareas y pistas.
+Los laboratorios que ya concluyó en este clúster antes del login también entran, en el
+primer envío.
 Cómo fue cada tarea y los comandos escritos solo se envían si usted lo marca en la página de
 confirmación. Vea lo que se aplica con girus privacy.`),
 	Args:         cobra.NoArgs,
@@ -263,7 +322,15 @@ confirmación. Vea lo que se aplica con girus privacy.`),
 			_ = session.Revoke(ctx)
 			return err
 		}
-		fmt.Printf(common.T("\nEste Girus foi ligado à conta %s.\n", "\nEste Girus fue conectado a la cuenta %s.\n"), account(session.Profile))
+		named := !session.Profile.Unnamed
+		if named {
+			fmt.Printf(common.T("\nEste Girus foi ligado à conta %s.\n", "\nEste Girus fue conectado a la cuenta %s.\n"), account(session.Profile))
+		} else {
+			// Sem nome não há como reconhecer a conta: o terminal diz isso, em vez de
+			// mostrar um nome genérico como se identificasse alguém
+			fmt.Printf(common.Tr("\nEste Girus foi ligado a uma conta da MESA, mas não dá para dizer aqui de quem ela é.\nO que a MESA informou: %s.\n"), level(session.Profile))
+			fmt.Println(whyUnnamed(session.Profile))
+		}
 		if !interactive() {
 			// Sem terminal não há quem confirme a conta: fica ligada, mas nada é enviado
 			if err := session.Save(); err != nil {
@@ -275,7 +342,14 @@ confirmación. Vea lo que se aplica con girus privacy.`),
 		}
 		// Quem viu o código na tela pode ter confirmado com a conta dele: o aluno confere
 		// antes de qualquer envio
-		if !askYes(common.T("É a sua conta? [S/n] ", "¿Es su cuenta? [S/n] "), true) {
+		fmt.Println(common.Tr("Se você confirmar, os laboratórios que já concluiu neste cluster também entram no seu perfil."))
+		// Com o nome na tela, Enter confirma. Sem nome, a pergunta é outra e só um
+		// "s" digitado confirma: quem viu o código pode ter autorizado com a conta dele
+		question, fallback := common.T("É a sua conta? [S/n] ", "¿Es su cuenta? [S/n] "), true
+		if !named {
+			question, fallback = fmt.Sprintf(common.Tr("Foi você quem autorizou o código %s na MESA agora, com a sua conta? [s/N] "), device.UserCode), false
+		}
+		if !askYes(question, fallback) {
 			_ = session.Revoke(ctx)
 			fmt.Println(common.T("Login desfeito: o acesso foi revogado e nada foi enviado.", "Login deshecho: el acceso fue revocado y no se envió nada."))
 			return nil
@@ -286,7 +360,7 @@ confirmación. Vea lo que se aplica con girus privacy.`),
 		}
 		publish(ctx, &session.Profile)
 		if sent, err := syncPractice(ctx, session); err == nil && sent > 0 {
-			fmt.Printf(common.T("%d laboratórios já concluídos entraram no seu perfil.\n", "%d laboratorios ya concluidos entraron en su perfil.\n"), sent)
+			fmt.Print(labsEntered(sent))
 		}
 		_, _ = syncInsights(ctx, session)
 		if !live.Healthy(ctx) {
@@ -363,6 +437,9 @@ var whoamiCmd = &cobra.Command{
 		if profile.ProfileURL != "" {
 			fmt.Println(profile.ProfileURL)
 		}
+		if why := whyUnnamed(profile); why != "" {
+			fmt.Println(why)
+		}
 		return nil
 	},
 }
@@ -370,6 +447,7 @@ var whoamiCmd = &cobra.Command{
 var syncCmd = &cobra.Command{
 	Use:          "sync",
 	Short:        common.T("Envia para a MESA os laboratórios concluídos", "Envía a MESA los laboratorios concluidos"),
+	Long:         common.Tr("Envia para a MESA os laboratórios concluídos neste cluster que ainda não estão no seu perfil,\ninclusive os que você concluiu antes do login. O que você apagou na página do Girus na\nsua conta não volta: a MESA só aceita o que foi concluído depois de você apagar."),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -409,7 +487,7 @@ var syncCmd = &cobra.Command{
 		if _, err := syncInsights(ctx, session); err != nil {
 			return err
 		}
-		fmt.Printf(common.T("%d laboratórios enviados. O resto já estava no seu perfil.\n", "%d laboratorios enviados. El resto ya estaba en su perfil.\n"), sent)
+		fmt.Print(labsSent(sent, session.Refused))
 		return nil
 	},
 }
@@ -429,7 +507,8 @@ laboratórios ficam no cluster do Girus, com senhas e tokens mascarados. Apague 
 --apagar. Um comando digitado com um espaço na frente não é registrado.
 
 Para a MESA, sempre depois do login: nome e título do laboratório concluído, tecnologia,
-quando terminou, duração, número de tarefas e de dicas.
+quando terminou, duração, número de tarefas e de dicas. Isso vale também para os
+laboratórios que você já tinha concluído neste cluster antes do login.
 Para a MESA, só se você autorizou na sua conta: como foi cada tarefa (nome da tarefa,
 tempo, dicas, onde parou) e, à parte, os comandos digitados. Só vai o que aconteceu
 depois da autorização. O mascaramento é uma rede de proteção, não uma garantia.
@@ -443,7 +522,8 @@ laboratorios quedan en el clúster de Girus, con contraseñas y tokens enmascara
 --apagar. Un comando escrito con un espacio delante no se registra.
 
 A MESA, siempre después del login: nombre y título del laboratorio concluido, tecnología,
-cuándo terminó, duración, número de tareas y de pistas.
+cuándo terminó, duración, número de tareas y de pistas. Esto vale también para los
+laboratorios que ya había concluido en este clúster antes del login.
 A MESA, solo si lo autorizó en su cuenta: cómo fue cada tarea (nombre de la tarea,
 tiempo, pistas, dónde se detuvo) y, aparte, los comandos escritos. Solo se envía lo que
 ocurrió después de la autorización. El enmascaramiento es una red de protección, no una garantía.

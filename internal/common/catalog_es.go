@@ -221,7 +221,8 @@ var catalogES = map[string]string{
 	"falha ao esperar pelo deployment ser terminado gracefully: %w":      "fallo al esperar a que el deployment termine de forma ordenada: %w",
 	"falha ao esperar pelo deployment ser terminado: %w":                 "fallo al esperar a que el deployment termine: %w",
 	"falha ao criar o deploy %s no namespace %s: %w":                     "fallo al crear el deployment %s en el namespace %s: %w",
-	"%s: Deploy %s criado com sucesso!\n":                                "%s ¡Deployment %s creado con éxito!\n",
+	"o GitHub não informou a última versão (%s)":                         "GitHub no informó la última versión (%s)",
+	"%s Deploy %s criado com sucesso!\n":                                 "%s ¡Deployment %s creado con éxito!\n",
 	"\nAguardando os pods do Girus inicializarem...":                     "\nEsperando a que los pods de Girus se inicien...",
 	"Inicializando Girus...":                                             "Inicializando Girus...",
 	"\nStatus atual dos componentes:":                                    "\nEstado actual de los componentes:",
@@ -348,10 +349,8 @@ var catalogES = map[string]string{
 	"não foi possível falar com a MESA. Confira a conexão com a internet": "no fue posible comunicarse con MESA. Revise la conexión a internet",
 	"a MESA respondeu em um formato inesperado":                           "MESA respondió en un formato inesperado",
 	"o seu perfil chegou ao limite de laboratórios registrados":           "su perfil llegó al límite de laboratorios registrados",
-	"muitas tentativas. Espere um minuto e tente de novo":                 "demasiados intentos. Espere un minuto e inténtelo de nuevo",
 	"a MESA recusou o pedido (HTTP %d %s)":                                "MESA rechazó la solicitud (HTTP %d %s)",
 	"a MESA respondeu com um pedido de login inválido":                    "MESA respondió con una solicitud de login inválida",
-	"Aluno da LINUXtips":                                                  "Alumno de LINUXtips",
 
 	// internal/repo/index.go
 	"erro ao obter diretório home: %v":                "error al obtener el directorio home: %v",
@@ -409,4 +408,28 @@ var catalogES = map[string]string{
 
 	// main.go
 	"Erro ao executar o comando: %s\n": "Error al ejecutar el comando: %s\n",
+
+	// acertos do login: conta sem nome visível, envio e tempo de espera
+	"[nome não informado pela MESA]":                           "[nombre no informado por MESA]",
+	"muitas tentativas. Espere alguns minutos e tente de novo": "demasiados intentos. Espere unos minutos e inténtelo de nuevo",
+	"muitas tentativas. Espere %d segundos e tente de novo":    "demasiados intentos. Espere %d segundos e inténtelo de nuevo",
+	"muitas tentativas. Espere 1 minuto e tente de novo":       "demasiados intentos. Espere 1 minuto e inténtelo de nuevo",
+	"muitas tentativas. Espere %d minutos e tente de novo":     "demasiados intentos. Espere %d minutos e inténtelo de nuevo",
+	"muitas tentativas. Espere %d horas e tente de novo":       "demasiados intentos. Espere %d horas e inténtelo de nuevo",
+	"A MESA não informou um nome para esta conta: o perfil dela não tem nome nem apelido preenchidos.\nPara aparecer, preencha o nome do seu perfil na plataforma da LINUXtips.":                                                                                                                                                                     "MESA no informó un nombre para esta cuenta: su perfil no tiene nombre ni apodo.\nPara que aparezca, complete el nombre de su perfil en la plataforma de LINUXtips.",
+	"A MESA não informou o nome desta conta: o perfil dela é privado e a conta ainda não autorizou o Girus a mostrar o nome.\nPara o nome aparecer, há dois caminhos: autorizar \"mostrar o meu nome e o meu XP\" na página do Girus na sua conta (uma vez só, e o perfil continua privado), ou deixar o perfil público na plataforma da LINUXtips.": "MESA no informó el nombre de esta cuenta: su perfil es privado y la cuenta aún no autorizó a Girus a mostrar el nombre.\nPara que el nombre aparezca hay dos caminos: autorizar \"mostrar mi nombre y mi XP\" en la página de Girus en su cuenta (una sola vez, y el perfil sigue privado), o dejar el perfil público en la plataforma de LINUXtips.",
+	"Página do Girus na sua conta: ":                                                                                       "Página de Girus en su cuenta: ",
+	"Nenhum laboratório novo para enviar.\n":                                                                               "Ningún laboratorio nuevo para enviar.\n",
+	"1 laboratório enviado. O resto já estava no seu perfil.\n":                                                            "1 laboratorio enviado. El resto ya estaba en su perfil.\n",
+	"%d laboratórios enviados. O resto já estava no seu perfil.\n":                                                         "%d laboratorios enviados. El resto ya estaba en su perfil.\n",
+	"1 laboratório já concluído neste cluster entrou no seu perfil.\n":                                                     "1 laboratorio ya concluido en este clúster entró en su perfil.\n",
+	"%d laboratórios já concluídos neste cluster entraram no seu perfil.\n":                                                "%d laboratorios ya concluidos en este clúster entraron en su perfil.\n",
+	"\nEste Girus foi ligado a uma conta da MESA, mas não dá para dizer aqui de quem ela é.\nO que a MESA informou: %s.\n": "\nEste Girus fue conectado a una cuenta de MESA, pero aquí no es posible decir de quién es.\nLo que MESA informó: %s.\n",
+	"Se você confirmar, os laboratórios que já concluiu neste cluster também entram no seu perfil.":                        "Si confirma, los laboratorios que ya concluyó en este clúster también entran en su perfil.",
+	"Foi você quem autorizou o código %s na MESA agora, com a sua conta? [s/N] ":                                           "¿Fue usted quien autorizó el código %s en MESA ahora, con su cuenta? [s/N] ",
+	"Envia para a MESA os laboratórios concluídos neste cluster que ainda não estão no seu perfil,\ninclusive os que você concluiu antes do login. O que você apagou na página do Girus na\nsua conta não volta: a MESA só aceita o que foi concluído depois de você apagar.": "Envía a MESA los laboratorios concluidos en este clúster que aún no están en su perfil,\nincluidos los que concluyó antes del login. Lo que borró en la página de Girus en\nsu cuenta no vuelve: MESA solo acepta lo que concluyó después de borrar.",
+	"A MESA não aceitou parte do envio: o que foi concluído antes de você apagar a prática na sua conta não entra de novo.\n":                                                                                                                                                 "MESA no aceptó parte del envío: lo que concluyó antes de borrar la práctica en su cuenta no vuelve a entrar.\n",
+	"Nenhum laboratório novo entrou no seu perfil.\n": "Ningún laboratorio nuevo entró en su perfil.\n",
+	"1 laboratório enviado.\n":                        "1 laboratorio enviado.\n",
+	"%d laboratórios enviados.\n":                     "%d laboratorios enviados.\n",
 }

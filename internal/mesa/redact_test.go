@@ -56,6 +56,7 @@ func TestRedactTwiceChangesNothingOnRandomCommands(t *testing.T) {
 		"abc", "S3nha!", "admin:Senha9", "1000:1000", "fulano@exemplo.com", "git@github.com:org/repo.git", "https://u:p@host/x", "/home/maria/x", "123.456.789-09",
 		`"a b"`, `'c d'`, `"x"`, `'y'`, `"`, `'`, "$X", "${Y}", "$(cat s)", "***", "AKIAABCDEFGHIJKLMNOP", "dGhpc0lzQVZlcnlMb25nVG9rZW4xMjM0NTY3ODkw",
 		"|", ";", "&&", ",", "{", "}", "(", ")", "=", ":", "base64", "chpasswd", "sudo -S", "ping", "loja",
+		"vault", "useradd", "usermod", "smbclient", "tee", "-U", "-method=userpass", "fulano%Senha9", "username=fulano", ">", ">>", ".env", "senha.txt", "/run/secrets/db", "notas.txt",
 	}
 	glue := []string{" ", " ", " ", "", ""}
 	random := rand.New(rand.NewSource(20261230))

@@ -165,7 +165,7 @@ func (s *parsedSource) messages(t *testing.T) []message {
 				return true
 			}
 			position := s.fset.Position(call.Pos())
-			where := fmt.Sprintf("%s:%d", strings.TrimPrefix(path, repositoryRoot+"/"), position.Line)
+			where := fmt.Sprintf("%s:%d", strings.TrimPrefix(filepath.ToSlash(path), repositoryRoot+"/"), position.Line)
 			want := map[string]int{"T": 2, "Tr": 1}[kind]
 			if len(call.Args) != want {
 				t.Errorf("%s: %s recebe %d argumentos, e não %d", where, kind, want, len(call.Args))
@@ -367,7 +367,7 @@ var untranslated = map[string]string{
 func TestNoPortugueseOutsideTheCatalog(t *testing.T) {
 	source := parseSource(t)
 	for path, file := range source.files {
-		name := strings.TrimPrefix(path, repositoryRoot+"/")
+		name := strings.TrimPrefix(filepath.ToSlash(path), repositoryRoot+"/")
 		// Os catálogos são as traduções, e o mascaramento tem palavras em vários
 		// idiomas dentro de expressões regulares
 		if strings.HasPrefix(name, "internal/common/catalog_") || name == "internal/mesa/redact.go" {

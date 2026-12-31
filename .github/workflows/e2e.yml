@@ -1,0 +1,203 @@
+name: E2E
+
+# Roda o girus de verdade, em máquinas x86_64: cria o cluster, faz laboratórios
+# inteiros em cada imagem de laboratório, para e inicia o ambiente, instala pelo
+# script e atualiza o próprio binário em Linux, Windows e macOS.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cluster:
+    name: Cluster e laboratórios (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: './go.mod'
+          check-latest: true
+
+      - name: Ferramentas
+        run: |
+          set -euo pipefail
+          command -v kind > /dev/null || go install sigs.k8s.io/kind@v0.33.0
+          docker version --format 'docker {{.Server.Version}}'
+          kind version
+          kubectl version --client
+
+      - name: Compilar
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          # Versão alta: o teste é deste código, não da última release
+          go build -ldflags "-X github.com/badtuxx/girus-cli/internal/common.Version=99.0.0" -o "$RUNNER_TEMP/bin/girus" .
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Criar o cluster
+        run: girus create cluster --skip-browser < /dev/null
+
+      - name: Conferir a instalação
+        run: |
+          set -euo pipefail
+          kubectl --context kind-girus -n girus get secret girus-api-token > /dev/null
+          # Refaz o acesso ao backend e à interface se os port-forwards do passo anterior
+          # não sobreviveram: é o que o girus open faz antes de mandar alguém ao navegador
+          girus open --codigo > /dev/null
+          girus doctor
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/health)" = 200
+          # Sem o token do cluster, a API não responde
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/templates)" = 401
+          test "$(girus list labs | grep -c 'ID: ')" -ge 45
+          test "$(girus --lang en list labs | grep -c 'ID: ')" -ge 45
+
+      - name: Laboratórios, um por imagem e por idioma
+        env:
+          GIRUS_E2E_LABS: >-
+            en:linux-comandos-basicos
+            es:docker-fundamentos
+            fr:kubernetes-deployments
+            zh:terraform-fundamentos
+            pt:observabilidade-prometheus
+        run: |
+          set -euo pipefail
+          girus list labs > /dev/null
+          go test -tags e2e -count=1 -timeout 40m -v ./test/e2e
+
+      - name: Parar, iniciar e fazer mais um laboratório
+        env:
+          GIRUS_E2E_LABS: pt:git-fundamentos
+        run: |
+          set -euo pipefail
+          echo s | girus stop
+          girus start
+          kubectl --context kind-girus -n girus rollout status deploy/girus-backend --timeout=180s
+          kubectl --context kind-girus -n girus rollout status deploy/girus-frontend --timeout=180s
+          # Uma tentativa só: o primeiro comando depois do start precisa refazer o acesso
+          girus list labs | tail -n 3
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/health)" = 200
+          # O backend que o start recria continua exigindo o token
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/templates)" = 401
+          go test -tags e2e -count=1 -timeout 15m -v ./test/e2e
+
+      - name: Diagnóstico
+        if: failure()
+        run: |
+          kubectl --context kind-girus get pods -A -o wide || true
+          kubectl --context kind-girus get events -A --sort-by=.lastTimestamp | tail -n 40 || true
+          kubectl --context kind-girus -n girus logs deploy/girus-backend --tail=200 || true
+
+      - name: Apagar o cluster
+        if: always()
+        run: girus delete cluster -f || true
+
+  installer:
+    name: Instalador (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: O que girus.linuxtips.io serve é o install.sh
+        run: cmp install.sh index.html
+
+      - name: Instalar como a documentação manda, pelo pipe
+        run: |
+          set -euo pipefail
+          sudo rm -f /usr/local/bin/girus
+          rm -rf "$HOME/.girus"
+          cat install.sh | bash
+          girus version
+          # Uma pergunta lida do pipe engoliria linhas do script: o idioma ficaria com lixo
+          test "$(cat "$HOME/.girus/config.yaml")" = "language: pt"
+
+      - name: Reinstalar com outro idioma, sem perder a configuração
+        run: |
+          set -euo pipefail
+          echo "language_hint_shown: true" >> "$HOME/.girus/config.yaml"
+          cat install.sh | GIRUS_LANG=es bash
+          grep -qx "language: es" "$HOME/.girus/config.yaml"
+          grep -qx "language_hint_shown: true" "$HOME/.girus/config.yaml"
+          girus version
+
+  update:
+    name: Testes e atualização (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+
+    permissions:
+      contents: read
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: './go.mod'
+          check-latest: true
+
+      # No Linux os testes já rodam no workflow Test
+      - name: Testes
+        if: runner.os != 'Linux'
+        run: go test ./...
+
+      - name: Atualizar o próprio binário a partir da última release
+        run: |
+          set -euo pipefail
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+          dir="$RUNNER_TEMP/girus-antigo"
+          mkdir -p "$dir"
+          go build -ldflags "-X github.com/badtuxx/girus-cli/internal/common.Version=0.0.1" -o "$dir/girus$ext" .
+          "$dir/girus$ext" version
+          # Sim para atualizar, não para recriar o cluster
+          printf 's\nn\n' | "$dir/girus$ext" update
+          after="$("$dir/girus$ext" version | head -n 1)"
+          echo "$after"
+          case "$after" in
+            *0.0.1*) echo "o binário não foi trocado"; exit 1 ;;
+          esac
