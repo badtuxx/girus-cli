@@ -19,6 +19,9 @@ type Sharing struct {
 	// aconteceu antes não foi autorizado, e não é enviado.
 	LearningSince string `json:"learning_since"`
 	CommandsSince string `json:"commands_since"`
+	// Identity: a conta autorizou a MESA a informar o nome dela a este Girus mesmo
+	// com o perfil privado. Não envia nada: só muda o que a MESA devolve.
+	Identity bool `json:"identity"`
 }
 
 // startedAfter diz se a passagem COMEÇOU depois do início da autorização. Uma

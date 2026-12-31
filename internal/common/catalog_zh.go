@@ -260,7 +260,7 @@ var catalogZH = map[string]string{
 	// cmd/login.go
 	"Observabilidade": "可观测性",
 	"Liga o Girus à sua conta de aluno na MESA": "把 Girus 关联到你在 MESA 的学员账号",
-	"Liga o Girus desta máquina à sua conta na MESA, a plataforma dos treinamentos da LINUXtips.\n\nVocê confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.\nDepois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:\nvão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.\nComo foi cada tarefa e os comandos digitados só vão se você marcar isso na página de\nconfirmação. Veja o que vale com girus privacy.": "把这台机器上的 Girus 关联到你在 MESA 的账号。MESA 是 LINUXtips 的培训平台。\n\n你在浏览器里、在自己的账号下确认授权：密码不会经过终端。\n登录之后，你在这里完成的实验会作为练习记入你的个人资料：\n发送的内容包括实验名称、技术方向、完成时间、用时，以及任务数和提示数。\n每个任务的完成情况和你输入的命令，只有在确认页面上勾选之后才会发送。\n用 girus privacy 查看当前生效的设置。",
+	"Liga o Girus desta máquina à sua conta na MESA, a plataforma dos treinamentos da LINUXtips.\n\nVocê confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.\nDepois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:\nvão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.\nOs laboratórios que você já concluiu neste cluster antes do login também entram, no\nprimeiro envio.\nComo foi cada tarefa e os comandos digitados só vão se você marcar isso na página de\nconfirmação. Veja o que vale com girus privacy.": "把这台机器上的 Girus 关联到你在 MESA 的账号。MESA 是 LINUXtips 的培训平台。\n\n你在浏览器里、在自己的账号下确认授权：密码不会经过终端。\n登录之后，你在这里完成的实验会作为练习记入你的个人资料：\n发送的内容包括实验名称、技术方向、完成时间、用时，以及任务数和提示数。\n登录之前你在这个集群里已经完成的实验，也会在第一次发送时一并记入。\n每个任务的完成情况和你输入的命令，只有在确认页面上勾选之后才会发送。\n用 girus privacy 查看当前生效的设置。",
 	"Você já está ligado como %s. Para trocar de conta, rode girus logout antes.\n": "你已经以 %s 的身份关联。要更换账号，请先运行 girus logout。\n",
 	"\nAVISO: este login não usa o endereço oficial da MESA, e sim %s\n":            "\n警告：这次登录用的不是 MESA 的官方地址，而是 %s\n",
 	"\nConfirme este código na MESA:":                                               "\n请在 MESA 上确认这个代码：",
@@ -273,7 +273,6 @@ var catalogZH = map[string]string{
 	"Para enviar seus laboratórios, confirme a conta rodando: girus sync": "要发送你的实验记录，请运行以下命令确认账号：girus sync",
 	"É a sua conta? [S/n] ":                                               "这是你的账号吗？[Y/n] ",
 	"Login desfeito: o acesso foi revogado e nada foi enviado.":           "登录已撤销：访问权限已收回，没有发送任何内容。",
-	"%d laboratórios já concluídos entraram no seu perfil.\n":             "已有 %d 个之前完成的实验记入你的个人资料。\n",
 	"Desliga o Girus da sua conta na MESA":                                "取消 Girus 与你的 MESA 账号的关联",
 	"Nenhuma conta ligada.":                                               "没有关联任何账号。",
 	"Conta removida desta máquina, mas a MESA não respondeu. Revogue o acesso também nas configurações da sua conta.": "账号已从这台机器上移除，但 MESA 没有响应。请同时在你的账号设置中收回访问权限。",
@@ -287,7 +286,7 @@ var catalogZH = map[string]string{
 	"Enviando para a conta %s.\n":                                                                                     "正在发送到账号 %s。\n",
 	"%d laboratórios enviados. O resto já estava no seu perfil.\n":                                                    "已发送 %d 个实验。其余的已经在你的个人资料里了。\n",
 	"Mostra e limita o que este Girus guarda e compartilha":                                                           "查看并限制这个 Girus 保存和共享的内容",
-	"Mostra o que este Girus guarda nesta máquina e o que envia para a MESA.\n\nNesta máquina, com ou sem login: os comandos digitados nas últimas passagens pelos\nlaboratórios ficam no cluster do Girus, com senhas e tokens mascarados. Apague com\n--apagar. Um comando digitado com um espaço na frente não é registrado.\n\nPara a MESA, sempre depois do login: nome e título do laboratório concluído, tecnologia,\nquando terminou, duração, número de tarefas e de dicas.\nPara a MESA, só se você autorizou na sua conta: como foi cada tarefa (nome da tarefa,\ntempo, dicas, onde parou) e, à parte, os comandos digitados. Só vai o que aconteceu\ndepois da autorização. O mascaramento é uma rede de proteção, não uma garantia.\n\n--comandos off faz este computador nunca enviar comandos, qualquer que seja a\nautorização da conta. Para parar tudo, use girus logout.": "显示这个 Girus 在这台机器上保存了什么，以及向 MESA 发送了什么。\n\n在这台机器上，无论是否登录：你最近几次做实验时输入的命令会保存在 Girus 集群中，\n其中的密码和 token 会被打码。用 --apagar 可以清除。以空格开头输入的命令不会被记录。\n\n发送到 MESA，登录后始终发送：已完成实验的名称和标题、技术方向、完成时间、用时、\n任务数和提示数。\n发送到 MESA，仅当你在账号中授权后：每个任务的完成情况（任务名称、用时、提示、\n停在哪里），以及单独授权的命令记录。只发送授权之后产生的内容。\n打码只是一层保护，并不能保证万无一失。\n\n--comandos off 让这台电脑永远不发送命令，无论账号的授权如何。\n要停止一切发送，请使用 girus logout。",
+	"Mostra o que este Girus guarda nesta máquina e o que envia para a MESA.\n\nNesta máquina, com ou sem login: os comandos digitados nas últimas passagens pelos\nlaboratórios ficam no cluster do Girus, com senhas e tokens mascarados. Apague com\n--apagar. Um comando digitado com um espaço na frente não é registrado.\n\nPara a MESA, sempre depois do login: nome e título do laboratório concluído, tecnologia,\nquando terminou, duração, número de tarefas e de dicas. Isso vale também para os\nlaboratórios que você já tinha concluído neste cluster antes do login.\nPara a MESA, só se você autorizou na sua conta: como foi cada tarefa (nome da tarefa,\ntempo, dicas, onde parou) e, à parte, os comandos digitados. Só vai o que aconteceu\ndepois da autorização. O mascaramento é uma rede de proteção, não uma garantia.\n\n--comandos off faz este computador nunca enviar comandos, qualquer que seja a\nautorização da conta. Para parar tudo, use girus logout.": "显示这个 Girus 在这台机器上保存了什么，以及向 MESA 发送了什么。\n\n在这台机器上，无论是否登录：你最近几次做实验时输入的命令会保存在 Girus 集群中，\n其中的密码和 token 会被打码。用 --apagar 可以清除。以空格开头输入的命令不会被记录。\n\n发送到 MESA，登录后始终发送：已完成实验的名称和标题、技术方向、完成时间、用时、\n任务数和提示数。登录之前你在这个集群里已经完成的实验也同样发送。\n发送到 MESA，仅当你在账号中授权后：每个任务的完成情况（任务名称、用时、提示、\n停在哪里），以及单独授权的命令记录。只发送授权之后产生的内容。\n打码只是一层保护，并不能保证万无一失。\n\n--comandos off 让这台电脑永远不发送命令，无论账号的授权如何。\n要停止一切发送，请使用 girus logout。",
 	"use --comandos on ou --comandos off":                                                 "请使用 --comandos on 或 --comandos off",
 	"o Girus não está no ar: não há o que apagar agora. Rode girus start e tente de novo": "Girus 没有在运行：现在没有可以清除的内容。请运行 girus start 后重试",
 	"não foi possível apagar: %v":                                                         "无法清除：%v",
@@ -656,10 +655,8 @@ var catalogZH = map[string]string{
 	"não foi possível falar com a MESA. Confira a conexão com a internet": "无法连接 MESA。请检查网络连接",
 	"a MESA respondeu em um formato inesperado":                           "MESA 的响应格式不符合预期",
 	"o seu perfil chegou ao limite de laboratórios registrados":           "你的个人资料已达到可记录实验数量的上限",
-	"muitas tentativas. Espere um minuto e tente de novo":                 "尝试次数过多。请等一分钟后重试",
 	"a MESA recusou o pedido (HTTP %d %s)":                                "MESA 拒绝了请求（HTTP %d %s）",
 	"a MESA respondeu com um pedido de login inválido":                    "MESA 返回了无效的登录请求",
-	"Aluno da LINUXtips":                                                  "LINUXtips 学员",
 
 	// internal/repo/index.go
 	"erro ao obter diretório home: %v":                "获取用户主目录时出错：%v",
@@ -800,4 +797,27 @@ var catalogZH = map[string]string{
 
 	// main.go
 	"Erro ao executar o comando: %s\n": "运行命令时出错：%s\n",
+
+	// acertos do login: conta sem nome visível, envio e tempo de espera
+	"[nome não informado pela MESA]":                           "[MESA 未提供姓名]",
+	"muitas tentativas. Espere alguns minutos e tente de novo": "尝试次数过多。请等几分钟后重试",
+	"muitas tentativas. Espere %d segundos e tente de novo":    "尝试次数过多。请等 %d 秒后重试",
+	"muitas tentativas. Espere 1 minuto e tente de novo":       "尝试次数过多。请等 1 分钟后重试",
+	"muitas tentativas. Espere %d minutos e tente de novo":     "尝试次数过多。请等 %d 分钟后重试",
+	"muitas tentativas. Espere %d horas e tente de novo":       "尝试次数过多。请等 %d 小时后重试",
+	"A MESA não informou um nome para esta conta: o perfil dela não tem nome nem apelido preenchidos.\nPara aparecer, preencha o nome do seu perfil na plataforma da LINUXtips.":                                                                                                                                                                     "MESA 没有提供这个账号的姓名：它的个人资料里没有填写姓名和昵称。\n要在这里显示，请在 LINUXtips 平台上填写个人资料的姓名。",
+	"A MESA não informou o nome desta conta: o perfil dela é privado e a conta ainda não autorizou o Girus a mostrar o nome.\nPara o nome aparecer, há dois caminhos: autorizar \"mostrar o meu nome e o meu XP\" na página do Girus na sua conta (uma vez só, e o perfil continua privado), ou deixar o perfil público na plataforma da LINUXtips.": "MESA 没有提供这个账号的姓名：它的个人资料是私密的，而且账号还没有授权 Girus 显示姓名。\n要显示姓名有两种办法：在账号的 Girus 页面授权“显示我的姓名和 XP”（只需一次，个人资料仍然私密），或者在 LINUXtips 平台上把个人资料设为公开。",
+	"Página do Girus na sua conta: ":                                                                                       "账号中的 Girus 页面：",
+	"Nenhum laboratório novo para enviar.\n":                                                                               "没有新的实验需要发送。\n",
+	"1 laboratório enviado. O resto já estava no seu perfil.\n":                                                            "已发送 1 个实验。其余的已经在你的个人资料里了。\n",
+	"1 laboratório já concluído neste cluster entrou no seu perfil.\n":                                                     "已有 1 个之前在这个集群里完成的实验记入你的个人资料。\n",
+	"%d laboratórios já concluídos neste cluster entraram no seu perfil.\n":                                                "已有 %d 个之前在这个集群里完成的实验记入你的个人资料。\n",
+	"\nEste Girus foi ligado a uma conta da MESA, mas não dá para dizer aqui de quem ela é.\nO que a MESA informou: %s.\n": "\n这个 Girus 已关联到一个 MESA 账号，但在这里无法确认它是谁的。\nMESA 提供的信息：%s。\n",
+	"Se você confirmar, os laboratórios que já concluiu neste cluster também entram no seu perfil.":                        "如果确认，你在这个集群里已经完成的实验也会记入你的个人资料。",
+	"Foi você quem autorizou o código %s na MESA agora, com a sua conta? [s/N] ":                                           "刚才是你本人用自己的账号在 MESA 上授权了代码 %s 吗？[y/N] ",
+	"Envia para a MESA os laboratórios concluídos neste cluster que ainda não estão no seu perfil,\ninclusive os que você concluiu antes do login. O que você apagou na página do Girus na\nsua conta não volta: a MESA só aceita o que foi concluído depois de você apagar.": "把这个集群里已完成、但还没有记入你个人资料的实验发送到 MESA，\n包括你在登录之前完成的实验。你在账号的 Girus 页面上清除的内容不会再回来：\nMESA 只接收清除之后完成的实验。",
+	"A MESA não aceitou parte do envio: o que foi concluído antes de você apagar a prática na sua conta não entra de novo.\n":                                                                                                                                                 "MESA 没有接收这次发送的一部分：你在账号中清除练习之前完成的实验不会再次记入。\n",
+	"Nenhum laboratório novo entrou no seu perfil.\n": "没有新的实验记入你的个人资料。\n",
+	"1 laboratório enviado.\n":                        "已发送 1 个实验。\n",
+	"%d laboratórios enviados.\n":                     "已发送 %d 个实验。\n",
 }

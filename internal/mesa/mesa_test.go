@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fakeMesa responde como a MESA, seguindo docs/login-mesa.md
@@ -53,7 +54,7 @@ func fakeMesa(t *testing.T, polls int32) (*httptest.Server, *atomic.Int32) {
 			t.Errorf("lote com %d labs", len(body.Labs))
 		}
 		practiced.Add(int32(len(body.Labs)))
-		w.Write([]byte(`{"accepted":1}`))
+		json.NewEncoder(w).Encode(map[string]int{"accepted": len(body.Labs), "rejected": 0})
 	}))
 	mux.HandleFunc("POST /girus/device/revoke", authed(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	server = httptest.NewServer(mux)
@@ -338,5 +339,125 @@ func TestStoredFindsTheTokenOfAnotherAddress(t *testing.T) {
 	stored, err := Stored()
 	if err != nil || stored.URL != "https://uma.example.com" {
 		t.Fatalf("o token que ficou para trás não foi achado: %v", err)
+	}
+}
+
+// A MESA diz quanto esperar (Retry-After), e o terminal repete esse tempo em vez de
+// um minuto fixo
+func TestTooManyAttemptsUsesTheServerWait(t *testing.T) {
+	cases := []struct{ header, want string }{
+		{"600", "10 minutos"},
+		{"60", "1 minuto"},
+		{"45", "45 segundos"},
+		{"61", "1 minuto"},
+		{"91", "2 minutos"},
+		{"7200", "2 horas"},
+		{"", "alguns minutos"},
+		{"abc", "alguns minutos"},
+		{"-5", "alguns minutos"},
+		{"99999999999999999999", "alguns minutos"},
+	}
+	for _, c := range cases {
+		limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.header != "" {
+				w.Header().Set("Retry-After", c.header)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"error":"slow_down"}`))
+		}))
+		t.Setenv("GIRUS_MESA_URL", limited.URL)
+		_, _, err := Start(context.Background(), "1.1.0")
+		limited.Close()
+		if err == nil || !strings.Contains(err.Error(), "Espere "+c.want+" e tente de novo") {
+			t.Errorf("Retry-After %q: esperava %q, veio %v", c.header, c.want, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "um minuto") {
+			t.Errorf("Retry-After %q: a mensagem ainda diz um minuto fixo: %v", c.header, err)
+		}
+	}
+	// Uma data também vale, e o servidor não manda esperar mais de um dia
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	if got := retryAfter(now.Add(10*time.Minute).Format(http.TimeFormat), now); got != 10*time.Minute {
+		t.Errorf("data: %v", got)
+	}
+	if got := retryAfter("999999", now); got != 24*time.Hour {
+		t.Errorf("teto: %v", got)
+	}
+	if got := retryAfter(now.Add(-time.Minute).Format(http.TimeFormat), now); got != 0 {
+		t.Errorf("data no passado: %v", got)
+	}
+}
+
+// Sem nome nem apelido, o perfil não ganha um nome genérico: fica marcado como sem
+// nome, com um rótulo que não se passa por identificação
+func TestProfileWithoutNameIsNotGivenAGenericOne(t *testing.T) {
+	answer := `{"nick":null,"name":null,"tier":"Pinguim-azul","xp":0,"profile_url":null,"profile_public":false,"sharing":{"learning":false,"commands":false,"identity":false}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(answer)) }))
+	defer server.Close()
+	session := &Session{URL: server.URL, Token: "mesa_girus_abc"}
+	profile, err := session.Me(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !profile.Unnamed || profile.Nick != "[nome não informado pela MESA]" || strings.Contains(profile.Nick, "Aluno") {
+		t.Fatalf("perfil sem nome: %+v", profile)
+	}
+	if profile.ProfilePublic == nil || *profile.ProfilePublic || profile.Sharing.Identity {
+		t.Fatalf("o perfil privado e a autorização não foram lidos: %+v", profile)
+	}
+	// Com a autorização da conta, a MESA manda o nome mesmo com o perfil privado
+	answer = `{"nick":null,"name":"Fulano de Tal","tier":"Pinguim-azul","xp":40,"profile_url":null,"profile_public":false,"sharing":{"identity":true}}`
+	profile, err = session.Me(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.Unnamed || profile.Nick != "Fulano de Tal" || !profile.Sharing.Identity {
+		t.Fatalf("perfil com o nome autorizado: %+v", profile)
+	}
+	// O servidor não decide que o perfil tem nome: quem marca é o terminal
+	answer = `{"nick":"","name":"","unnamed":false,"tier":"Pinguim-azul"}`
+	if profile, _ = session.Me(context.Background()); !profile.Unnamed {
+		t.Fatalf("o servidor desligou a marca de sem nome: %+v", profile)
+	}
+	// MESA antiga, que não diz se o perfil é público
+	answer = `{"nick":"giropops","tier":"Pinguim-azul"}`
+	if profile, _ = session.Me(context.Background()); profile.Unnamed || profile.ProfilePublic != nil {
+		t.Fatalf("perfil com nick: %+v", profile)
+	}
+}
+
+// O que a MESA recusa (por exemplo, o que foi concluído antes de o aluno apagar a
+// prática na conta) não conta como enviado, e não é reenviado para sempre
+func TestSendCountsOnlyWhatMesaAccepted(t *testing.T) {
+	var calls atomic.Int32
+	answer := `{"accepted":1,"rejected":2}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	t.Setenv("GIRUS_MESA_URL", server.URL)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	session := &Session{URL: server.URL, Token: "mesa_girus_abc"}
+	labs := []Practice{{Name: "a", CompletedAt: "2026-12-30T10:00:00Z"}, {Name: "b", CompletedAt: "2026-12-30T11:00:00Z"}, {Name: "c", CompletedAt: "2026-12-30T12:00:00Z"}}
+	sent, err := session.Send(context.Background(), labs)
+	if err != nil || sent != 1 || session.Refused != 2 {
+		t.Fatalf("esperava 1 aceito e 2 recusados: %d %d %v", sent, session.Refused, err)
+	}
+	// Os recusados não voltam no envio seguinte
+	if sent, err = session.Send(context.Background(), labs); err != nil || sent != 0 || calls.Load() != 1 {
+		t.Fatalf("reenviou o que a MESA recusou: %d %v, %d chamadas", sent, err, calls.Load())
+	}
+	if session.Refused != 0 {
+		t.Fatalf("a conta de recusados não zerou no envio seguinte: %d", session.Refused)
+	}
+	// MESA antiga, sem o campo: vale o lote. Número torto também não aumenta a conta.
+	for _, old := range []string{`{}`, `{"accepted":99}`, `{"accepted":-1}`} {
+		answer = old
+		fresh := &Session{URL: server.URL, Token: "mesa_girus_abc"}
+		if sent, err = fresh.Send(context.Background(), labs); err != nil || sent != 3 {
+			t.Fatalf("resposta %s: %d %v", old, sent, err)
+		}
 	}
 }

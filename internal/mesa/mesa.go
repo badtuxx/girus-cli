@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -61,13 +62,19 @@ type Device struct {
 	Interval        int    `json:"interval"`
 }
 
-// Profile é a parte pública do perfil do aluno
+// Profile é o que a MESA informa da conta ligada: a parte pública do perfil e, se a
+// conta autorizou, o nome mesmo com o perfil privado
 type Profile struct {
 	Nick       string `json:"nick"`
 	Name       string `json:"name"`
 	Tier       string `json:"tier"`
 	XP         int64  `json:"xp"`
 	ProfileURL string `json:"profile_url"`
+	// ProfilePublic diz se o perfil é público. Nulo: a MESA não informou.
+	ProfilePublic *bool `json:"profile_public,omitempty"`
+	// Unnamed diz que a MESA não informou nome nem apelido: Nick traz só um rótulo,
+	// que não identifica ninguém. Quem preenche é o Me, nunca o servidor.
+	Unnamed bool `json:"unnamed,omitempty"`
 	// NextTier e NextTierXP dizem o próximo nível e quanto XP ele pede, se houver
 	NextTier   string `json:"next_tier"`
 	NextTierXP int64  `json:"next_tier_xp"`
@@ -138,18 +145,49 @@ type apiError struct {
 	Error string `json:"error"`
 }
 
+// retryAfter lê o cabeçalho Retry-After: segundos, ou uma data. Zero: sem valor útil.
+func retryAfter(header string, now time.Time) time.Duration {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	var wait time.Duration
+	if seconds, err := strconv.ParseInt(header, 10, 64); err == nil {
+		// Antes de multiplicar: um número enorme não pode dar a volta e virar pouco
+		if seconds > 86400 {
+			seconds = 86400
+		}
+		wait = time.Duration(seconds) * time.Second
+	} else if when, err := http.ParseTime(header); err == nil {
+		wait = when.Sub(now)
+	}
+	// O servidor não manda o terminal esperar mais de um dia
+	if wait <= 0 {
+		return 0
+	}
+	return min(wait, 24*time.Hour)
+}
+
+// call faz o pedido e devolve o status e o código de erro
 func call(ctx context.Context, method, base, path, token string, body, into any) (int, string, error) {
+	status, code, _, err := callWait(ctx, method, base, path, token, body, into)
+	return status, code, err
+}
+
+// callWait faz o pedido e devolve também quanto tempo a MESA pediu para esperar
+// (Retry-After), ou zero
+func callWait(ctx context.Context, method, base, path, token string, body, into any) (int, string, time.Duration, error) {
 	var payload io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return 0, "", err
+			return 0, "", 0, err
 		}
 		payload = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, base+path, payload)
 	if err != nil {
-		return 0, "", err
+		return 0, "", 0, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -160,27 +198,46 @@ func call(ctx context.Context, method, base, path, token string, body, into any)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, "", errors.New(common.Tr("não foi possível falar com a MESA. Confira a conexão com a internet"))
+		return 0, "", 0, errors.New(common.Tr("não foi possível falar com a MESA. Confira a conexão com a internet"))
 	}
 	defer resp.Body.Close()
+	wait := retryAfter(resp.Header.Get("Retry-After"), time.Now())
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return resp.StatusCode, "", err
+		return resp.StatusCode, "", wait, err
 	}
 	if resp.StatusCode >= 300 {
 		var failure apiError
 		_ = json.Unmarshal(raw, &failure)
-		return resp.StatusCode, Clean(failure.Error, 60), nil
+		return resp.StatusCode, Clean(failure.Error, 60), wait, nil
 	}
 	if into != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, into); err != nil {
-			return resp.StatusCode, "", errors.New(common.Tr("a MESA respondeu em um formato inesperado"))
+			return resp.StatusCode, "", wait, errors.New(common.Tr("a MESA respondeu em um formato inesperado"))
 		}
 	}
-	return resp.StatusCode, "", nil
+	return resp.StatusCode, "", wait, nil
 }
 
-func unexpected(status int, code string) error {
+// tooMany monta a mensagem de muitas tentativas com o tempo que a MESA informou
+func tooMany(wait time.Duration) error {
+	switch {
+	case wait <= 0:
+		return errors.New(common.Tr("muitas tentativas. Espere alguns minutos e tente de novo"))
+	case wait < 90*time.Second:
+		if seconds := int(wait.Round(time.Second) / time.Second); seconds < 60 {
+			return fmt.Errorf(common.Tr("muitas tentativas. Espere %d segundos e tente de novo"), max(seconds, 1))
+		}
+		return errors.New(common.Tr("muitas tentativas. Espere 1 minuto e tente de novo"))
+	case wait < 90*time.Minute:
+		// Para cima: mandar esperar menos do que o servidor pediu só gera outra recusa
+		return fmt.Errorf(common.Tr("muitas tentativas. Espere %d minutos e tente de novo"), int((wait+time.Minute-time.Second)/time.Minute))
+	}
+	return fmt.Errorf(common.Tr("muitas tentativas. Espere %d horas e tente de novo"), int((wait+time.Hour-time.Second)/time.Hour))
+}
+
+// unexpected traduz uma recusa da MESA. wait é o Retry-After da resposta, quando há.
+func unexpected(status int, code string, wait ...time.Duration) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		return ErrLoggedOut
@@ -189,7 +246,10 @@ func unexpected(status int, code string) error {
 	case code == "practice_limit":
 		return errors.New(common.Tr("o seu perfil chegou ao limite de laboratórios registrados"))
 	case status == http.StatusTooManyRequests:
-		return errors.New(common.Tr("muitas tentativas. Espere um minuto e tente de novo"))
+		if len(wait) > 0 {
+			return tooMany(wait[0])
+		}
+		return tooMany(0)
 	}
 	return fmt.Errorf(common.Tr("a MESA recusou o pedido (HTTP %d %s)"), status, code)
 }
@@ -202,12 +262,12 @@ func Start(ctx context.Context, version string) (string, Device, error) {
 	}
 	var device Device
 	name := fmt.Sprintf("girus-cli %s (%s)", version, runtime.GOOS)
-	status, code, err := call(ctx, http.MethodPost, base, "/girus/device/code", "", map[string]string{"client_id": clientID, "device_name": name}, &device)
+	status, code, wait, err := callWait(ctx, http.MethodPost, base, "/girus/device/code", "", map[string]string{"client_id": clientID, "device_name": name}, &device)
 	if err != nil {
 		return "", Device{}, err
 	}
 	if status != http.StatusOK {
-		return "", Device{}, unexpected(status, code)
+		return "", Device{}, unexpected(status, code, wait)
 	}
 	// O código vai para a tela e os endereços para o navegador: só o formato esperado,
 	// e só endereços da mesma MESA que respondeu
@@ -236,7 +296,7 @@ func Wait(ctx context.Context, base string, device Device) (string, error) {
 		var granted struct {
 			AccessToken string `json:"access_token"`
 		}
-		status, code, err := call(ctx, http.MethodPost, base, "/girus/device/token", "", map[string]string{"client_id": clientID, "device_code": device.DeviceCode}, &granted)
+		status, code, wait, err := callWait(ctx, http.MethodPost, base, "/girus/device/token", "", map[string]string{"client_id": clientID, "device_code": device.DeviceCode}, &granted)
 		if err != nil {
 			continue // queda de rede no meio da espera: tenta de novo até o código vencer
 		}
@@ -251,7 +311,7 @@ func Wait(ctx context.Context, base string, device Device) (string, error) {
 		case code == "expired_token":
 			return "", ErrExpired
 		default:
-			return "", unexpected(status, code)
+			return "", unexpected(status, code, wait)
 		}
 	}
 	return "", ErrExpired
@@ -260,20 +320,24 @@ func Wait(ctx context.Context, base string, device Device) (string, error) {
 // Me lê o perfil público do aluno
 func (s *Session) Me(ctx context.Context) (Profile, error) {
 	var profile Profile
-	status, code, err := call(ctx, http.MethodGet, s.URL, "/girus/me", s.Token, nil, &profile)
+	status, code, wait, err := callWait(ctx, http.MethodGet, s.URL, "/girus/me", s.Token, nil, &profile)
 	if err != nil {
 		return profile, err
 	}
 	if status != http.StatusOK {
-		return profile, unexpected(status, code)
+		return profile, unexpected(status, code, wait)
 	}
 	profile.Nick, profile.Name, profile.Tier, profile.NextTier = Clean(profile.Nick, 60), Clean(profile.Name, 80), Clean(profile.Tier, 40), Clean(profile.NextTier, 40)
-	// Quem ainda não escolheu um nick na MESA aparece pelo nome público
+	// Quem ainda não escolheu um nick na MESA aparece pelo nome do perfil
 	if profile.Nick == "" {
 		profile.Nick = profile.Name
 	}
-	if profile.Nick == "" {
-		profile.Nick = common.Tr("Aluno da LINUXtips")
+	// Sem nome nem apelido (perfil privado sem a autorização de mostrar o nome), o
+	// terminal não inventa um nome: mostra um rótulo que diz isso, e quem pergunta
+	// "É a sua conta?" sabe que não tem como identificar por ele.
+	profile.Unnamed = profile.Nick == ""
+	if profile.Unnamed {
+		profile.Nick = common.Tr("[nome não informado pela MESA]")
 	}
 	if profile.ProfileURL != "" && !sameSite(s.URL, profile.ProfileURL) {
 		profile.ProfileURL = ""
@@ -284,7 +348,9 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 	return profile, nil
 }
 
-// Send registra na MESA os laboratórios ainda não enviados e devolve quantos foram
+// Send registra na MESA os laboratórios ainda não enviados e devolve quantos ela
+// aceitou. O que ela recusa (fora do formato, ou concluído antes de o aluno apagar a
+// prática na conta) não é reenviado.
 func (s *Session) Send(ctx context.Context, labs []Practice) (int, error) {
 	var pending []Practice
 	current := make(map[string]bool, len(labs))
@@ -296,14 +362,23 @@ func (s *Session) Send(ctx context.Context, labs []Practice) (int, error) {
 	}
 	s.prune(current)
 	sent := 0
+	s.Refused = 0
 	for len(pending) > 0 {
 		batch := pending[:min(batchSize, len(pending))]
-		status, code, err := call(ctx, http.MethodPost, s.URL, "/girus/practice", s.Token, map[string][]Practice{"labs": batch}, nil)
+		// Sem o campo na resposta (MESA antiga), vale o lote inteiro
+		answer := struct {
+			Accepted *int `json:"accepted"`
+		}{}
+		status, code, wait, err := callWait(ctx, http.MethodPost, s.URL, "/girus/practice", s.Token, map[string][]Practice{"labs": batch}, &answer)
 		if err != nil {
 			return sent, err
 		}
 		if status != http.StatusOK {
-			return sent, unexpected(status, code)
+			return sent, unexpected(status, code, wait)
+		}
+		accepted := len(batch)
+		if answer.Accepted != nil && *answer.Accepted >= 0 && *answer.Accepted < accepted {
+			accepted = *answer.Accepted
 		}
 		if s.Sent == nil {
 			s.Sent = map[string]bool{}
@@ -311,7 +386,8 @@ func (s *Session) Send(ctx context.Context, labs []Practice) (int, error) {
 		for _, lab := range batch {
 			s.Sent[lab.Name+"|"+lab.CompletedAt] = true
 		}
-		sent += len(batch)
+		sent += accepted
+		s.Refused += len(batch) - accepted
 		pending = pending[len(batch):]
 		if err := s.Save(); err != nil {
 			return sent, err
@@ -341,6 +417,8 @@ type Session struct {
 	// Confirmed diz que o aluno viu a conta ligada e confirmou que é a dele. Sem isso
 	// nada é enviado: quem viu o código na tela poderia ter confirmado com outra conta.
 	Confirmed bool `json:"confirmed,omitempty"`
+	// Refused é quantos laboratórios do último Send a MESA não aceitou. Não vai para o disco.
+	Refused int `json:"-"`
 	// NoCommands é a recusa local: com ela, este computador nunca envia comandos
 	// digitados, qualquer que seja a autorização gravada na conta.
 	NoCommands bool `json:"no_commands,omitempty"`
