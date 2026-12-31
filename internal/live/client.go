@@ -3,15 +3,23 @@ package live
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/k8s"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +32,132 @@ const LabID = "kubernetes-loja-no-ar"
 
 const historyLimit = 4000
 
-var httpClient = &http.Client{Timeout: 15 * time.Second}
+// O cliente não segue redirecionamento para outro endereço: uma assinatura feita
+// para o Girus desta máquina não tem o que fazer em outro lugar
+var httpClient = &http.Client{
+	Timeout: 15 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) > 0 && req.URL.Host != via[0].URL.Host {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
+}
+
+// AuthHeader leva a assinatura de cada requisição. O token do cluster nunca trafega:
+// ele é só a chave da assinatura. Antes de assinar, o CLI pede um desafio ao backend,
+// e a assinatura cobre o desafio, o método, o caminho e o corpo. Quem escuta a porta
+// no lugar do Girus recebe, no máximo, uma assinatura que vale para aquela requisição,
+// uma vez. Nada depende de o relógio desta máquina bater com o do cluster.
+const AuthHeader = "X-Girus-Auth"
+
+// O token vem do Secret do cluster. São variáveis para os testes não chamarem o kubectl.
+var (
+	clusterToken       = k8s.APIToken
+	forgetClusterToken = k8s.ForgetAPIToken
+)
+
+// ErrAuth indica que o backend exige a prova do token do cluster e o CLI não a tem
+var ErrAuth = errors.New(common.T(
+	"este Girus exige o token do cluster e o girus não conseguiu usá-lo. Confira com girus doctor se o kubectl alcança o cluster kind-girus",
+	"este Girus exige el token del clúster y girus no logró usarlo. Verifique con girus doctor si kubectl alcanza el clúster kind-girus"))
+
+// signingKey devolve o token com que as requisições são assinadas. Só o Girus desta
+// máquina recebe assinaturas: com GIRUS_BACKEND_URL apontando para outro lugar, não.
+func signingKey() string {
+	if !Local() {
+		return ""
+	}
+	return clusterToken()
+}
+
+// sign assina uma requisição: o desafio, o método, o caminho com a query e o hash do
+// corpo. O formato é
+// v2.<desafio>.<hex(HMAC-SHA256(token, "v2\n<desafio>\n<MÉTODO>\n<caminho>\n<hex do sha256 do corpo>"))>.
+func sign(token, nonce, method, target string, body []byte) string {
+	sum := sha256.Sum256(body)
+	mac := hmac.New(sha256.New, []byte(token))
+	mac.Write([]byte("v2\n" + nonce + "\n" + method + "\n" + target + "\n" + hex.EncodeToString(sum[:])))
+	return "v2." + nonce + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+const (
+	healthPath    = "/api/v1/health"
+	challengePath = "/api/v1/session/challenge"
+	codePath      = "/api/v1/session/code"
+)
+
+// localized acrescenta ao caminho o idioma do terminal, para o backend responder
+// nele: os textos dos laboratórios e o que a sessão ao vivo escreve. Em português,
+// que é o idioma do backend, nada é acrescentado. Um backend que não conhece o idioma
+// responde em português.
+//
+// O caminho devolvido é o que precisa ser assinado: a assinatura cobre a query.
+func localized(path string) string {
+	lang := common.Lang()
+	if lang == common.DefaultLanguage {
+		return path
+	}
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "lang=" + url.QueryEscape(lang)
+}
+
+var nonceFormat = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+
+// challenge pede ao backend o desafio que entra na próxima assinatura. Devolve vazio
+// quando não há desafio para pedir: o backend é anterior ao token, ou não respondeu.
+func challenge(ctx context.Context) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, BaseURL()+challengePath, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Nonce string `json:"nonce"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out) != nil || !nonceFormat.MatchString(out.Nonce) {
+		return ""
+	}
+	return out.Nonce
+}
+
+// seal é a chave e o cifrador do código de acesso: AES-256-GCM, com a chave
+// HMAC-SHA256(token, "girus session code v1")
+func seal(token string) (cipher.AEAD, error) {
+	key := hmac.New(sha256.New, []byte(token))
+	key.Write([]byte("girus session code v1"))
+	block, err := aes.NewCipher(key.Sum(nil))
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// unseal abre o código de acesso que o backend devolve cifrado. O texto é
+// base64url(iv de 12 bytes || cifrado), e o desafio da requisição que o pediu é o dado
+// associado: só abre para quem tem o token e fez aquela requisição.
+func unseal(token, nonce, sealed string) (string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := seal(token)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) < gcm.NonceSize() {
+		return "", errors.New("texto cifrado curto demais")
+	}
+	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(nonce))
+	return string(plain), err
+}
 
 // BaseURL é o endereço do backend. GIRUS_BACKEND_URL permite usar outro.
 func BaseURL() string {
@@ -35,7 +168,7 @@ func BaseURL() string {
 }
 
 // ErrNoLab indica que nenhum laboratório está aberto
-var ErrNoLab = errors.New("nenhum laboratório aberto")
+var ErrNoLab = errors.New(common.Tr("nenhum laboratório aberto"))
 
 // Lab é o laboratório aberto no momento
 type Lab struct {
@@ -44,43 +177,90 @@ type Lab struct {
 	Pod        string `json:"podName"`
 }
 
+// attempt é com o que uma chamada foi assinada: o token e o desafio
+type attempt struct{ token, nonce string }
+
 func call(ctx context.Context, method, path string, body, into any) (int, error) {
-	var payload bytes.Buffer
+	status, _, err := callSigned(ctx, method, path, body, into)
+	return status, err
+}
+
+// callSigned faz uma chamada e devolve com o que ela foi assinada
+func callSigned(ctx context.Context, method, path string, body, into any) (int, attempt, error) {
+	var payload []byte
 	if body != nil {
-		if err := json.NewEncoder(&payload).Encode(body); err != nil {
-			return 0, err
+		var encoded bytes.Buffer
+		if err := json.NewEncoder(&encoded).Encode(body); err != nil {
+			return 0, attempt{}, err
+		}
+		payload = encoded.Bytes()
+	}
+	// A rota de saúde responde sem assinatura, e é ela que diz se há um Girus na
+	// porta: nada é assinado antes disso
+	token := ""
+	if path != healthPath {
+		token = signingKey()
+	}
+	status, nonce, refused, err := send(ctx, method, path, payload, token, into)
+	if !refused || path == healthPath {
+		return status, attempt{token, nonce}, err
+	}
+	// O backend recusou a assinatura: o cluster pode ter sido recriado, ou o desafio
+	// pode ter se perdido. Uma nova leitura do Secret e uma única nova tentativa, com
+	// outro desafio.
+	if Local() {
+		forgetClusterToken()
+		if fresh := clusterToken(); fresh != "" {
+			if status, nonce, refused, err = send(ctx, method, path, payload, fresh, into); !refused {
+				return status, attempt{fresh, nonce}, err
+			}
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, BaseURL()+path, &payload)
+	return status, attempt{}, ErrAuth
+}
+
+// send faz uma chamada, assinada quando há token e o backend entrega um desafio.
+// Devolve o desafio usado. refused diz que o backend exige uma prova do token que não
+// recebeu.
+func send(ctx context.Context, method, path string, payload []byte, token string, into any) (status int, nonce string, refused bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, method, BaseURL()+path, bytes.NewReader(payload))
 	if err != nil {
-		return 0, err
+		return 0, "", false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		// Um backend anterior ao token não tem desafio para dar: a chamada vai sem assinatura
+		if nonce = challenge(ctx); nonce != "" {
+			req.Header.Set(AuthHeader, sign(token, nonce, method, req.URL.RequestURI(), payload))
+		}
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, nonce, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		var failure struct {
 			Error string `json:"error"`
+			Auth  string `json:"auth"`
 		}
-		_ = json.NewDecoder(resp.Body).Decode(&failure)
+		_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&failure)
 		if failure.Error == "" {
 			failure.Error = resp.Status
 		}
-		return resp.StatusCode, errors.New(failure.Error)
+		refused = resp.StatusCode == http.StatusUnauthorized && failure.Auth == "required"
+		return resp.StatusCode, nonce, refused, errors.New(failure.Error)
 	}
 	if into == nil {
-		return resp.StatusCode, nil
+		return resp.StatusCode, nonce, false, nil
 	}
 	// O backend é local, mas a resposta tem teto: um impostor na porta não enche a memória
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
-		return resp.StatusCode, err
+		return resp.StatusCode, nonce, false, err
 	}
 	// Títulos e mensagens vêm dos laboratórios instalados e vão para a tela
-	return resp.StatusCode, json.Unmarshal(common.CleanJSON(raw), into)
+	return resp.StatusCode, nonce, false, json.Unmarshal(common.CleanJSON(raw), into)
 }
 
 const maxResponse = 8 << 20
@@ -105,8 +285,58 @@ func ClearAttempts(ctx context.Context) error {
 
 // Healthy diz se o backend responde
 func Healthy(ctx context.Context) bool {
-	_, err := call(ctx, http.MethodGet, "/api/v1/health", nil, nil)
+	_, err := call(ctx, http.MethodGet, healthPath, nil, nil)
 	return err == nil
+}
+
+// Access diz como o backend em uso trata o token do cluster. Known é false quando ele
+// não respondeu ou é anterior ao token e não tem a rota de sessão.
+type Access struct {
+	Known         bool
+	Required      bool // a API só responde a quem prova que tem o token
+	Authenticated bool // a assinatura deste CLI foi aceita
+}
+
+// TokenAccess pergunta ao backend se ele exige o token e se aceita a assinatura do CLI
+func TokenAccess(ctx context.Context) Access {
+	var session struct {
+		Required      *bool `json:"required"`
+		Authenticated bool  `json:"authenticated"`
+	}
+	if _, err := call(ctx, http.MethodGet, "/api/v1/session", nil, &session); err != nil || session.Required == nil {
+		return Access{}
+	}
+	return Access{Known: true, Required: *session.Required, Authenticated: session.Authenticated}
+}
+
+var codeFormat = regexp.MustCompile(`^[A-Za-z0-9_-]{20,128}$`)
+
+// SessionCode pede ao backend um código de uso único para o navegador entrar. O
+// código vale por pouco tempo (dois minutos, ou a validade pedida, até cinco) e uma
+// vez só: é ele que vai para o navegador, nunca o token. O backend o devolve cifrado,
+// e só quem tem o token e fez a chamada o abre.
+func SessionCode(ctx context.Context, validity time.Duration) (string, error) {
+	var request any
+	if validity > 0 {
+		request = map[string]int64{"ttlSeconds": int64(validity / time.Second)}
+	}
+	var out struct {
+		Sealed string `json:"sealed"`
+	}
+	_, signed, err := callSigned(ctx, http.MethodPost, codePath, request, &out)
+	if err != nil {
+		return "", err
+	}
+	unexpected := errors.New(common.T("o Girus devolveu um código de acesso que este girus não consegue abrir", "Girus devolvió un código de acceso que este girus no logra abrir"))
+	if signed.token == "" || signed.nonce == "" || out.Sealed == "" {
+		return "", unexpected
+	}
+	code, err := unseal(signed.token, signed.nonce, out.Sealed)
+	// O código vai para a tela e para o endereço que o navegador abre
+	if err != nil || !codeFormat.MatchString(code) {
+		return "", unexpected
+	}
+	return code, nil
 }
 
 // Supported diz se o backend instalado tem o laboratório ao vivo
@@ -114,7 +344,7 @@ func Supported(ctx context.Context) bool {
 	var template struct {
 		Live *struct{} `json:"live"`
 	}
-	_, err := call(ctx, http.MethodGet, "/api/v1/templates/"+LabID, nil, &template)
+	_, err := call(ctx, http.MethodGet, localized("/api/v1/templates/"+LabID), nil, &template)
 	return err == nil && template.Live != nil
 }
 
@@ -177,11 +407,28 @@ func (s *Session) Run(ctx context.Context) {
 }
 
 func (s *Session) connect(ctx context.Context) {
-	url := "ws" + strings.TrimPrefix(BaseURL(), "http") + "/ws/cluster"
-	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, nil)
+	// O idioma vai na query, e a query faz parte do caminho assinado
+	path := localized("/ws/cluster")
+	url := "ws" + strings.TrimPrefix(BaseURL(), "http") + path
+	// O handshake é assinado como qualquer outra requisição, com o corpo vazio
+	var header http.Header
+	if token := signingKey(); token != "" {
+		if nonce := challenge(ctx); nonce != "" {
+			header = http.Header{AuthHeader: {sign(token, nonce, http.MethodGet, path, nil)}}
+		}
+	}
+	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, header)
 	if err != nil {
-		if resp != nil && resp.StatusCode == http.StatusNotFound {
-			s.SetNotice("O laboratório foi encerrado.")
+		switch {
+		case resp == nil:
+		case resp.StatusCode == http.StatusNotFound:
+			s.SetNotice(common.Tr("O laboratório foi encerrado."))
+		case resp.StatusCode == http.StatusUnauthorized:
+			// O token guardado pode não servir mais: a próxima tentativa lê o Secret de novo
+			if Local() {
+				forgetClusterToken()
+			}
+			s.SetNotice(common.Tr("Este Girus exige o token do cluster. Confira com girus doctor."))
 		}
 		return
 	}
@@ -190,7 +437,8 @@ func (s *Session) connect(ctx context.Context) {
 	defer conn.Close()
 
 	s.mu.Lock()
-	s.conn, s.view.Connected = conn, true
+	// Conectou: o aviso de uma tentativa anterior recusada não vale mais
+	s.conn, s.view.Connected, s.view.Notice = conn, true, ""
 	s.mu.Unlock()
 	for {
 		var m message
@@ -266,12 +514,12 @@ func (s *Session) Send(a Action) {
 	defer s.mu.Unlock()
 	s.view.Notice = ""
 	if s.conn == nil {
-		s.view.Notice = "Reconectando. Tente de novo em instantes."
+		s.view.Notice = common.Tr("Reconectando. Tente de novo em instantes.")
 		return
 	}
 	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err := s.conn.WriteJSON(a); err != nil {
-		s.view.Notice = "Não foi possível enviar. Tente de novo."
+		s.view.Notice = common.Tr("Não foi possível enviar. Tente de novo.")
 	}
 }
 
@@ -295,7 +543,7 @@ func IncidentMarks(marks []Mark, inc *Incident) []Mark {
 func Report(inc *Incident, marks []Mark) string {
 	since := func(t int64) string {
 		if t == 0 {
-			return "não registrado"
+			return common.Tr("não registrado")
 		}
 		return Clock(t - inc.OpenedAt)
 	}
@@ -304,14 +552,14 @@ func Report(inc *Incident, marks []Mark) string {
 		pm = &Postmortem{}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Post mortem: %s\n\n## Números\n\n- Tempo até assumir: %s\n- Tempo até mitigar: %s\n- Tempo até resolver: %s\n- Medições com erro: %d\n",
+	fmt.Fprintf(&b, common.Tr("# Post mortem: %s\n\n## Números\n\n- Tempo até assumir: %s\n- Tempo até mitigar: %s\n- Tempo até resolver: %s\n- Medições com erro: %d\n"),
 		inc.Alert, since(inc.AckAt), since(inc.MitigatedAt), since(inc.ResolvedAt), inc.Failed)
 	for _, section := range [][2]string{
-		{"Impacto", pm.Impact}, {"Causa", pm.RootCause}, {"Como evitar que volte", pm.Prevention}, {"O que realmente foi quebrado", inc.Cause},
+		{common.T("Impacto", "Impacto"), pm.Impact}, {common.T("Causa", "Causa"), pm.RootCause}, {common.Tr("Como evitar que volte"), pm.Prevention}, {common.Tr("O que realmente foi quebrado"), inc.Cause},
 	} {
 		fmt.Fprintf(&b, "\n## %s\n\n%s\n", section[0], section[1])
 	}
-	b.WriteString("\n## Linha do tempo\n\n")
+	b.WriteString(common.Tr("\n## Linha do tempo\n\n"))
 	for _, m := range IncidentMarks(marks, inc) {
 		text := strings.Join(strings.Fields(m.Text), " ")
 		if m.Kind == "command" {
@@ -366,10 +614,12 @@ func ShowProfile(ctx context.Context, profile any) error {
 
 // LabInfo é um laboratório instalado
 type LabInfo struct {
-	Name     string `json:"name"`
-	Title    string `json:"title"`
-	Category string `json:"category"`
-	Level    string `json:"level"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Category    string `json:"category"`
+	Level       string `json:"level"`
+	Description string `json:"description"`
+	Duration    string `json:"duration"`
 }
 
 // Labs lista os laboratórios instalados neste cluster
@@ -377,7 +627,7 @@ func Labs(ctx context.Context) ([]LabInfo, error) {
 	var out struct {
 		Templates []LabInfo `json:"templates"`
 	}
-	if _, err := call(ctx, http.MethodGet, "/api/v1/templates", nil, &out); err != nil {
+	if _, err := call(ctx, http.MethodGet, localized("/api/v1/templates"), nil, &out); err != nil {
 		return nil, err
 	}
 	return out.Templates, nil

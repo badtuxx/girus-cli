@@ -1,6 +1,9 @@
 package k8s
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+)
 
 // Context é o contexto do kubectl do cluster que o Girus cria
 const Context = "kind-girus"
@@ -10,4 +13,9 @@ const Context = "kind-girus"
 // comando do Girus deve ir para lá.
 func Kubectl(args ...string) *exec.Cmd {
 	return exec.Command("kubectl", append([]string{"--context", Context}, args...)...)
+}
+
+// KubectlContext é o Kubectl que respeita prazo e cancelamento
+func KubectlContext(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "kubectl", append([]string{"--context", Context}, args...)...)
 }

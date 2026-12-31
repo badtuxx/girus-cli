@@ -220,3 +220,335 @@ data:
           - command: "cd ~/loja && ./teste.sh >/dev/null 2>&1 && [ \"$(git show main:catalogo.txt | wc -l)\" = 27 ] && [ \"$(git show main:cupons.txt | wc -l)\" = 2 ] && echo ok"
             expectedOutput: "ok"
             errorMessage: "O teste ainda falha, ou parte do catálogo ou dos cupons se perdeu"
+  i18n.en: |
+    title: "Rescue in the store repository"
+    description: "A deleted file, a conflict, a commit that vanished and a bug hidden among dozens of changes. Recover everything without erasing anyone's work."
+    groups:
+      arquivos: files
+      commits: commits
+      testes: tests
+    outputs:
+      "falhou: 155 com desconto deu": "failed: 155 with the discount gave"
+      "alterado, falta o commit": "modified, not committed yet"
+      "sumiu do projeto": "gone from the project"
+      ", o certo e 140": ", the right result is 140"
+      "em conflito": "in conflict"
+      "sem estoque": "out of stock"
+      "disponivel": "available"
+      "apagado": "deleted"
+      "gravado": "committed"
+      "passou": "passed"
+    tasks:
+      - name: "The file that vanished from the folder"
+        description: "Someone deleted LEIAME.md from ~/loja by mistake and has not committed yet. Find out what Git knows about it and bring the file back as it was."
+        success: "Whatever has been committed always comes back. Git does not know about what was never committed, and cannot recover it."
+        tips:
+          - title: "Ask Git"
+            content: "git status shows what changed since the last commit. It usually suggests the command to undo it."
+          - title: "Restoring"
+            content: "git restore FILE copies the saved version back. Careful: it also discards changes that were not committed."
+        errors:
+          - "LEIAME.md is not back as it was yet"
+          - "Pending changes still in git status: {output}"
+      - name: "Two people, the same part of the file"
+        description: "Bring the frete branch into main. Both branches changed lines that are next to each other in config.ini, and Git will ask for help: the final file must have frete_gratis=150, which came from main, and prazo_dias=3, which came from frete. Finish the merge with a commit."
+        success: "Git merges on its own whatever does not overlap, and asks when the changes are next to each other. The decision belongs to whoever knows the business."
+        tips:
+          - title: "Getting started"
+            content: "On main, run git merge frete. The conflict warning is not an error: Git stopped and is waiting for your decision."
+          - title: "Reading the markers"
+            content: "Between <<<<<<< and ======= is the version from your branch. From there to >>>>>>> is the other one. Write the correct final text and delete the three markers."
+          - title: "Finishing"
+            content: "git add config.ini says the conflict is over, and git commit closes the merge. If you want to start over, use git merge --abort."
+        errors:
+          - "The frete branch has not been merged into main yet. If the conflict is already resolved, the commit is missing"
+          - "The conflict markers were committed in config.ini. Delete them and make another commit"
+          - "Correct lines in config.ini on main: {output} of 4"
+          - "config.ini on main has {output} lines, and it should have 4"
+      - name: "The commit that disappeared"
+        description: "Yesterday someone created the coupons in cupons.txt, committed them with the message Cria os cupons and then ran git reset --hard. git log shows nothing anymore. Find that commit and bring the file back to main."
+        success: "The reset moved the pointer, but the commit was still there. Git keeps loose commits for weeks before cleaning up."
+        tips:
+          - title: "Git's diary"
+            content: "Git notes every place your branch has been, even after a reset. The command is git reflog."
+          - title: "Bringing just one commit"
+            content: "git cherry-pick HASH applies that commit on top of where you are. The hash is the code at the start of the line."
+        errors:
+          - "main does not have cupons.txt with the two coupons yet"
+          - "The coupons are back, but the frete merge was lost. git reflog shows how to get back to it"
+      - name: "Undo without rewriting history"
+        description: "In the loja repository, the commit Remove a checagem de estoque (it removes the stock check) is in production, and the store is selling what it does not have. The team has already pulled this history, so nothing can be erased: create a new commit that undoes only that change."
+        success: "The check is back, and the history shows both the mistake and the fix. On a shared branch, revert. reset is for what only you have."
+        tips:
+          - title: "Finding the commit"
+            content: "git log --oneline --grep=estoque filters by message."
+          - title: "The opposite of a commit"
+            content: "git revert HASH creates a commit with the inverse change. git reset would also erase everything that came after."
+        errors:
+          - "The original commit is gone from the history of main. Get it back with git reflog and take another route"
+          - "estoque.sh on main still does not check the quantity"
+          - "What came after was lost: cupons.txt is no longer on main"
+      - name: "Find the bug among thirty commits"
+        description: "./teste.sh passes on the v1.0 tag and fails today. Find the commit that broke the price and write its hash to ~/culpado.txt. Then make the test pass again with a new commit on main, without losing the rest."
+        success: "The message said it was only tidying up, and the order of the calculation changed the result. With a test and bisect, you do not have to trust the message."
+        tips:
+          - title: "Halving the search"
+            content: "git bisect takes you to the middle of the range and asks whether things are good or bad there. Thirty commits become five questions."
+          - title: "How to start"
+            content: "git bisect start, then git bisect bad for the current point and git bisect good v1.0. At each stop, run ./teste.sh and answer good or bad."
+          - title: "Let Git do the work"
+            content: "git bisect run ./teste.sh answers on its own, using the exit code of the test. At the end, git bisect reset goes back to main."
+        errors:
+          - "The hash in ~/culpado.txt is not yet the hash of the commit that broke the price"
+          - "You are not on the main branch. Finish the search with git bisect reset"
+          - "The price committed on main is still wrong. For 155, 200 and 99, it gives: {output}"
+          - "The test still fails, or part of the catalog or of the coupons was lost"
+  i18n.es: |
+    title: "Rescate en el repositorio de la tienda"
+    description: "Un archivo borrado, un conflicto, un commit que desapareció y un bug escondido entre decenas de cambios. Recupere todo sin borrar el trabajo de nadie."
+    groups:
+      arquivos: archivos
+      commits: commits
+      testes: pruebas
+    outputs:
+      "falhou: 155 com desconto deu": "falló: 155 con descuento dio"
+      "alterado, falta o commit": "modificado, falta el commit"
+      "sumiu do projeto": "desapareció del proyecto"
+      ", o certo e 140": ", lo correcto es 140"
+      "em conflito": "en conflicto"
+      "sem estoque": "sin inventario"
+      "disponivel": "disponible"
+      "apagado": "borrado"
+      "gravado": "guardado"
+      "passou": "pasó"
+    tasks:
+      - name: "El archivo que desapareció de la carpeta"
+        description: "Alguien borró LEIAME.md de ~/loja por error y todavía no hizo commit. Descubra qué sabe Git sobre eso y traiga el archivo de vuelta como estaba."
+        success: "Lo que ya tuvo commit siempre vuelve. Lo que nunca tuvo commit, Git no lo conoce y no lo recupera."
+        tips:
+          - title: "Pregúntele a Git"
+            content: "git status muestra qué cambió desde el último commit. Suele sugerir el comando para deshacer."
+          - title: "Restaurar"
+            content: "git restore ARCHIVO copia de vuelta la versión guardada. Cuidado: también descarta los cambios que no se guardaron."
+        errors:
+          - "LEIAME.md todavía no volvió como estaba"
+          - "Cambios todavía pendientes en git status: {output}"
+      - name: "Dos personas, la misma parte del archivo"
+        description: "Traiga el branch frete al main. Los dos cambiaron config.ini en líneas vecinas, y Git va a pedir ayuda: el archivo final debe tener frete_gratis=150, que vino del main, y prazo_dias=3, que vino de frete. Termine el merge con un commit."
+        success: "Git une por su cuenta lo que no se toca y pregunta cuando los cambios son vecinos. La decisión es de quien conoce el negocio."
+        tips:
+          - title: "Empezar"
+            content: "En el main, ejecute git merge frete. El aviso de conflicto no es un error: Git se detuvo y espera su decisión."
+          - title: "Leer las marcas"
+            content: "Entre <<<<<<< y ======= está la versión de su branch. De ahí hasta >>>>>>> está la del otro. Deje el texto final correcto y borre las tres marcas."
+          - title: "Terminar"
+            content: "git add config.ini dice que el conflicto terminó, y git commit cierra el merge. Si quiere empezar de nuevo, use git merge --abort."
+        errors:
+          - "El branch frete todavía no se unió al main. Si el conflicto ya está resuelto, falta el commit"
+          - "Las marcas de conflicto quedaron guardadas en config.ini. Bórrelas y haga otro commit"
+          - "Líneas correctas en el config.ini de main: {output} de 4"
+          - "El config.ini de main tiene {output} líneas, y debía tener 4"
+      - name: "El commit que desapareció"
+        description: "Ayer alguien creó los cupones en cupons.txt, hizo commit con el mensaje Cria os cupons y después ejecutó git reset --hard. git log ya no muestra nada. Encuentre ese commit y traiga el archivo de vuelta al main."
+        success: "El reset movió el puntero, pero el commit seguía ahí. Git guarda commits sueltos durante semanas antes de limpiar."
+        tips:
+          - title: "El diario de Git"
+            content: "Git anota todos los lugares por donde pasó su branch, incluso después de un reset. El comando es git reflog."
+          - title: "Traer un solo commit"
+            content: "git cherry-pick HASH aplica ese commit encima de donde usted está. El hash es el código al comienzo de la línea."
+        errors:
+          - "El main todavía no tiene cupons.txt con los dos cupones"
+          - "Los cupones volvieron, pero el merge de frete se perdió. git reflog muestra cómo volver a él"
+      - name: "Deshaga sin reescribir la historia"
+        description: "En el repositorio loja, el commit Remove a checagem de estoque (quita la verificación de inventario) está en producción, y la tienda vende lo que no tiene. El equipo ya descargó ese historial, así que no se puede borrar nada: cree un commit nuevo que deshaga solo ese cambio."
+        success: "La verificación volvió, y el historial cuenta el error y el arreglo. En un branch compartido, revert. El reset queda para lo que solo usted tiene."
+        tips:
+          - title: "Encontrar el commit"
+            content: "git log --oneline --grep=estoque filtra por el mensaje."
+          - title: "Lo contrario de un commit"
+            content: "git revert HASH crea un commit con el cambio inverso. git reset borraría también todo lo que vino después."
+        errors:
+          - "El commit original desapareció del historial de main. Vuelva con git reflog y use otro camino"
+          - "El estoque.sh de main todavía no volvió a verificar la cantidad"
+          - "Se perdió lo que vino después: cupons.txt ya no está en el main"
+      - name: "Encuentre el bug entre treinta commits"
+        description: "./teste.sh pasa en el tag v1.0 y falla hoy. Encuentre el commit que rompió el precio y escriba su hash en ~/culpado.txt. Después haga que la prueba vuelva a pasar con un commit nuevo en el main, sin perder el resto."
+        success: "El mensaje decía que era solo una reorganización, y el orden de la cuenta cambió el resultado. Con una prueba y bisect, no necesita confiar en el mensaje."
+        tips:
+          - title: "Búsqueda por mitades"
+            content: "git bisect lo lleva a la mitad del camino y pregunta si ahí está bien o mal. Treinta commits se convierten en cinco preguntas."
+          - title: "Cómo empezar"
+            content: "git bisect start, después git bisect bad para el punto actual y git bisect good v1.0. En cada parada, ejecute ./teste.sh y responda good o bad."
+          - title: "Deje que Git trabaje"
+            content: "git bisect run ./teste.sh responde por su cuenta, usando el código de salida de la prueba. Al final, git bisect reset vuelve al main."
+        errors:
+          - "El hash en ~/culpado.txt todavía no es el del commit que rompió el precio"
+          - "Usted no está en el branch main. Termine la búsqueda con git bisect reset"
+          - "El precio guardado en el main todavía está mal. Para 155, 200 y 99, da: {output}"
+          - "La prueba todavía falla, o se perdió parte del catálogo o de los cupones"
+  i18n.fr: |
+    title: "Sauvetage dans le dépôt de la boutique"
+    description: "Un fichier supprimé, un conflit, un commit disparu et un bug caché parmi des dizaines de changements. Récupérez tout sans effacer le travail de personne."
+    groups:
+      arquivos: fichiers
+      commits: commits
+      testes: tests
+    outputs:
+      "falhou: 155 com desconto deu": "échec : 155 avec la remise a donné"
+      "alterado, falta o commit": "modifié, il manque le commit"
+      "sumiu do projeto": "a disparu du projet"
+      ", o certo e 140": ", le bon résultat est 140"
+      "em conflito": "en conflit"
+      "sem estoque": "en rupture de stock"
+      "disponivel": "disponible"
+      "apagado": "supprimé"
+      "gravado": "enregistré"
+      "passou": "réussi"
+    tasks:
+      - name: "Le fichier qui a disparu du dossier"
+        description: "Quelqu'un a supprimé LEIAME.md de ~/loja par erreur et n'a pas encore fait de commit. Découvrez ce que Git en sait et ramenez le fichier tel qu'il était."
+        success: "Ce qui a déjà fait l'objet d'un commit revient toujours. Ce qui n'en a jamais eu, Git ne le connaît pas et ne le récupère pas."
+        tips:
+          - title: "Demandez à Git"
+            content: "git status montre ce qui a changé depuis le dernier commit. Il suggère souvent la commande pour annuler."
+          - title: "Restaurer"
+            content: "git restore FICHIER recopie la version enregistrée. Attention : il abandonne aussi les changements qui n'ont pas été enregistrés."
+        errors:
+          - "LEIAME.md n'est pas encore revenu tel qu'il était"
+          - "Changements encore en attente dans git status : {output}"
+      - name: "Deux personnes, la même partie du fichier"
+        description: "Intégrez la branche frete dans main. Les deux ont modifié config.ini côte à côte, et Git va demander de l'aide : le fichier final doit contenir frete_gratis=150, qui vient de main, et prazo_dias=3, qui vient de frete. Terminez le merge par un commit."
+        success: "Git fusionne tout seul ce qui ne se touche pas et pose la question quand les changements sont voisins. La décision revient à ceux qui connaissent le métier."
+        tips:
+          - title: "Commencer"
+            content: "Sur main, lancez git merge frete. L'avertissement de conflit n'est pas une erreur : Git s'est arrêté et attend votre décision."
+          - title: "Lire les marqueurs"
+            content: "Entre <<<<<<< et ======= se trouve la version de votre branche. De là jusqu'à >>>>>>> se trouve celle de l'autre. Laissez le bon texte final et supprimez les trois marqueurs."
+          - title: "Conclure"
+            content: "git add config.ini indique que le conflit est réglé, et git commit termine le merge. Pour recommencer, utilisez git merge --abort."
+        errors:
+          - "La branche frete n'a pas encore été fusionnée dans main. Si le conflit est déjà résolu, il manque le commit"
+          - "Les marqueurs de conflit ont été enregistrés dans config.ini. Supprimez-les et faites un autre commit"
+          - "Lignes correctes dans le config.ini de main : {output} sur 4"
+          - "Le config.ini de main a {output} lignes, alors qu'il devrait en avoir 4"
+      - name: "Le commit qui a disparu"
+        description: "Hier, quelqu'un a créé les coupons dans cupons.txt, a fait un commit avec le message Cria os cupons, puis a lancé git reset --hard. git log ne montre plus rien. Retrouvez ce commit et ramenez le fichier dans main."
+        success: "Le reset a déplacé le pointeur, mais le commit était toujours là. Git garde les commits isolés pendant des semaines avant de faire le ménage."
+        tips:
+          - title: "Le journal de bord de Git"
+            content: "Git note tous les endroits par lesquels votre branche est passée, même après un reset. La commande est git reflog."
+          - title: "Ramener un seul commit"
+            content: "git cherry-pick HASH applique ce commit par-dessus l'endroit où vous êtes. Le hash est le code au début de la ligne."
+        errors:
+          - "main n'a pas encore cupons.txt avec les deux coupons"
+          - "Les coupons sont revenus, mais le merge de frete s'est perdu. git reflog montre comment y revenir"
+      - name: "Annulez sans réécrire l'histoire"
+        description: "Dans le dépôt loja, le commit Remove a checagem de estoque (il retire la vérification du stock) est en production, et la boutique vend ce qu'elle n'a pas. L'équipe a déjà récupéré cet historique, donc rien ne peut être effacé : créez un nouveau commit qui annule uniquement ce changement."
+        success: "La vérification est revenue, et l'historique raconte l'erreur et la réparation. Sur une branche partagée, revert. Le reset est réservé à ce que vous êtes seul à avoir."
+        tips:
+          - title: "Trouver le commit"
+            content: "git log --oneline --grep=estoque filtre sur le message."
+          - title: "Le contraire d'un commit"
+            content: "git revert HASH crée un commit avec le changement inverse. git reset effacerait aussi tout ce qui est venu après."
+        errors:
+          - "Le commit d'origine a disparu de l'historique de main. Revenez en arrière avec git reflog et prenez un autre chemin"
+          - "L'estoque.sh de main ne vérifie pas encore de nouveau la quantité"
+          - "Ce qui est venu après s'est perdu : cupons.txt n'est plus dans main"
+      - name: "Trouvez le bug parmi trente commits"
+        description: "./teste.sh passe sur le tag v1.0 et échoue aujourd'hui. Trouvez le commit qui a cassé le prix et écrivez son hash dans ~/culpado.txt. Faites ensuite repasser le test avec un nouveau commit sur main, sans perdre le reste."
+        success: "Le message disait que ce n'était que du rangement, et l'ordre du calcul a changé le résultat. Avec un test et bisect, vous n'avez pas besoin de faire confiance au message."
+        tips:
+          - title: "Recherche par moitiés"
+            content: "git bisect vous amène au milieu du chemin et demande si, à cet endroit, c'est bon ou mauvais. Trente commits deviennent cinq questions."
+          - title: "Comment commencer"
+            content: "git bisect start, puis git bisect bad pour le point actuel et git bisect good v1.0. À chaque arrêt, lancez ./teste.sh et répondez good ou bad."
+          - title: "Laissez Git travailler"
+            content: "git bisect run ./teste.sh répond tout seul, à partir du code de sortie du test. À la fin, git bisect reset revient sur main."
+        errors:
+          - "Le hash dans ~/culpado.txt n'est pas encore celui du commit qui a cassé le prix"
+          - "Vous n'êtes pas sur la branche main. Terminez la recherche avec git bisect reset"
+          - "Le prix enregistré dans main est encore faux. Pour 155, 200 et 99, il donne : {output}"
+          - "Le test échoue encore, ou une partie du catalogue ou des coupons s'est perdue"
+  i18n.zh: |
+    title: "商店仓库救援"
+    description: "一个被删掉的文件，一次冲突，一个消失的 commit，还有一个藏在几十次改动里的 bug。把一切都找回来，同时不抹掉任何人的工作。"
+    groups:
+      arquivos: 文件
+      commits: commit
+      testes: 测试
+    outputs:
+      "falhou: 155 com desconto deu": "失败：155 打折后得到"
+      "alterado, falta o commit": "已修改，还没有 commit"
+      "sumiu do projeto": "从项目里消失了"
+      ", o certo e 140": "，正确结果是 140"
+      "em conflito": "有冲突"
+      "sem estoque": "无库存"
+      "disponivel": "有货"
+      "apagado": "已删除"
+      "gravado": "已保存到 Git"
+      "passou": "通过"
+    tasks:
+      - name: "从文件夹里消失的文件"
+        description: "有人不小心删掉了 ~/loja 中的 LEIAME.md，还没有做 commit。看看 Git 对这件事知道些什么，把文件原样找回来。"
+        success: "做过 commit 的内容总能找回来。从没做过 commit 的内容，Git 不认识，也找不回来。"
+        tips:
+          - title: "问问 Git"
+            content: "git status 显示上一次 commit 之后有哪些变化。它通常还会提示用来撤销的命令。"
+          - title: "恢复"
+            content: "git restore 文件 把保存过的版本复制回来。注意：它也会丢弃还没有保存的改动。"
+        errors:
+          - "LEIAME.md 还没有恢复原样"
+          - "git status 中还有 {output} 处未处理的改动"
+      - name: "两个人，文件的同一个位置"
+        description: "把 frete 分支合并到 main。两边都改了 config.ini 中相邻的行，Git 会请你帮忙：最终的文件必须有来自 main 的 frete_gratis=150，以及来自 frete 的 prazo_dias=3。用一个 commit 完成这次 merge。"
+        success: "互不相干的改动，Git 会自己合并；改动挨在一起时，它会来问你。做决定的应该是懂业务的人。"
+        tips:
+          - title: "开始"
+            content: "在 main 上运行 git merge frete。冲突提示不是错误：Git 停了下来，在等你做决定。"
+          - title: "读懂标记"
+            content: "<<<<<<< 和 ======= 之间是你当前分支的版本。从那里到 >>>>>>> 是另一个分支的版本。把最终的文本改对，再删掉这三个标记。"
+          - title: "完成"
+            content: "git add config.ini 表示冲突已经解决，git commit 结束这次 merge。如果想重来，用 git merge --abort。"
+        errors:
+          - "frete 分支还没有合并到 main。如果冲突已经解决，那就是还差 commit"
+          - "冲突标记被保存进了 config.ini。删掉它们，再做一次 commit"
+          - "main 上 config.ini 中正确的行：{output} 行，应为 4 行"
+          - "main 上的 config.ini 有 {output} 行，应该是 4 行"
+      - name: "消失的 commit"
+        description: "昨天有人在 cupons.txt 里创建了优惠券，做了 commit（提交说明是 Cria os cupons），之后又运行了 git reset --hard。git log 里什么都看不到了。找到那个 commit，把文件带回 main。"
+        success: "reset 移动了指针，但 commit 一直都在。Git 会把游离的 commit 保留几个星期，之后才清理。"
+        tips:
+          - title: "Git 的日记"
+            content: "你的分支到过的每个位置，Git 都会记下来，即使做过 reset 也一样。命令是 git reflog。"
+          - title: "只带回一个 commit"
+            content: "git cherry-pick HASH 把那个 commit 应用到你当前的位置上。hash 就是每行开头的那串字符。"
+        errors:
+          - "main 上还没有包含两张优惠券的 cupons.txt"
+          - "优惠券回来了，但 frete 的 merge 丢了。git reflog 会告诉你怎么回到它那里"
+      - name: "撤销，但不改写历史"
+        description: "在 loja 仓库中，Remove a checagem de estoque（移除库存检查）这个 commit 已经上了生产环境，商店正在卖没有库存的商品。团队已经拉取了这段历史，所以什么都不能删：创建一个新的 commit，只撤销那一处改动。"
+        success: "库存检查恢复了，历史既记录了错误，也记录了修复。在共享分支上，用 revert。reset 只用在只有你自己有的内容上。"
+        tips:
+          - title: "找到那个 commit"
+            content: "git log --oneline --grep=estoque 按提交说明过滤。"
+          - title: "与 commit 相反的操作"
+            content: "git revert HASH 创建一个内容相反的 commit。git reset 则会把之后的一切也抹掉。"
+        errors:
+          - "原来的 commit 从 main 的历史中消失了。用 git reflog 回去，换一种方法"
+          - "main 上的 estoque.sh 还没有恢复对数量的检查"
+          - "之后的内容丢了：cupons.txt 已经不在 main 上了"
+      - name: "在三十个 commit 中找出 bug"
+        description: "./teste.sh 在 tag v1.0 上能通过，今天却失败了。找出把价格弄坏的那个 commit，把它的 hash 写入 ~/culpado.txt。然后在 main 上用一个新的 commit 让测试重新通过，同时不丢掉其他内容。"
+        success: "提交说明说只是整理代码，可是运算顺序改变了结果。有了测试和 bisect，你就不必相信提交说明。"
+        tips:
+          - title: "对半查找"
+            content: "git bisect 把你带到中间的位置，问你那里是好的还是坏的。三十个 commit 只需要五次回答。"
+          - title: "如何开始"
+            content: "先运行 git bisect start，然后对当前位置运行 git bisect bad，再运行 git bisect good v1.0。每停一次，运行 ./teste.sh，然后回答 good 或 bad。"
+          - title: "让 Git 来干活"
+            content: "git bisect run ./teste.sh 会根据测试的退出码自动回答。最后用 git bisect reset 回到 main。"
+        errors:
+          - "~/culpado.txt 中的 hash 还不是把价格弄坏的那个 commit 的 hash"
+          - "你不在 main 分支上。用 git bisect reset 结束查找"
+          - "main 上保存的价格仍然不对。对 155、200 和 99，它算出的是：{output}"
+          - "测试仍然失败，或者商品目录或优惠券丢了一部分"

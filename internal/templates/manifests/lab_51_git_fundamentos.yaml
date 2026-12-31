@@ -187,3 +187,366 @@ data:
           - command: "ls ~/copia/index.html ~/copia/estilo.css ~/copia/promocao.html ~/copia/.git/HEAD 2>/dev/null | wc -l"
             expectedOutput: "4"
             errorMessage: "Falta o clone completo em ~/copia"
+  i18n.en: |
+    title: "The site with no history"
+    description: "The store's site lives in a folder with no version control, and nobody knows who changed what. Put everything in Git, create a promotion on a branch and publish it for the team."
+    groups:
+      arquivos: files
+      commits: commits
+      branches: branches
+    outputs:
+      "preparado ou alterado, falta o commit": "staged or modified, not committed yet"
+      "ignorado de propósito": "ignored on purpose"
+      "você está aqui": "you are here"
+      "fora do Git": "not in Git"
+      "gravado": "committed"
+      ", por": ", by"
+    tasks:
+      - name: "Start the history"
+        description: "Turn ~/site into a Git repository. Then tell Git who you are, with a name (user.name) and an email (user.email), because every commit carries that signature. You can use made-up data."
+        success: "The repository exists, but it does not hold anything yet. git status shows the files it sees and does not track."
+        tips:
+          - title: "Creating the repository"
+            content: "Enter the folder with cd ~/site and run git init. It creates the hidden .git directory, where the whole history is kept."
+          - title: "Identity"
+            content: "git config --global user.name \"Your Name\" saves it for every repository in your account. The email uses user.email."
+        errors:
+          - "The ~/site folder is not a Git repository yet"
+          - "Your name (user.name) still has to be configured"
+          - "Your email (user.email) still has to be configured"
+      - name: "Record the first version, without the secret"
+        description: "Make the first commit on the main branch with index.html and estilo.css. The .env file has a payment key and must never go in: create a .gitignore that ignores it and include the .gitignore in the commit."
+        success: "A secret that gets into the history stays there even after it is deleted. With the .gitignore ready before the first commit, that does not happen."
+        tips:
+          - title: "Ignoring"
+            content: ".gitignore is a text file with one name or pattern per line. Whatever is in it disappears from git status."
+          - title: "Two steps"
+            content: "git add FILE stages the change. git commit -m \"message\" records everything that is staged."
+          - title: "If .env already went in"
+            content: "Before the commit, git rm --cached .env takes it out of staging. After the first commit, fix it and use git commit --amend."
+        errors:
+          - ".env got into the history. Take it out with git rm --cached .env and git commit --amend"
+          - "Files in the commit on the main branch: {output} of 3 (index.html, estilo.css and .gitignore)"
+          - ".gitignore does not ignore the .env file yet"
+      - name: "Change, check and record"
+        description: "Change the title in index.html from Loja to Loja Giropops. Look at the difference before recording it and make a second commit with only that change."
+        success: "One subject per commit. When something breaks, the history will tell you which change it was, and not just the day."
+        tips:
+          - title: "Editing"
+            content: "nano ~/site/index.html opens the file. Ctrl+O saves and Ctrl+X exits."
+          - title: "Look before you record"
+            content: "git diff shows the lines removed, with -, and the lines added, with +."
+        errors:
+          - "The newest commit on main does not have the title Loja Giropops yet"
+          - "The change needs a commit of its own. Commits on main: {output}"
+          - "The last commit should change only index.html. It changed: {output}"
+      - name: "Work without getting in the way"
+        description: "The promotion can only go live after it is approved. Create the promocao branch and, on it, record a commit with the new file promocao.html, which must contain the word Desconto. main must not change."
+        success: "Two states of the same site live side by side in the same folder. A branch costs almost nothing: it is just a name that points to a commit."
+        tips:
+          - title: "Create and enter"
+            content: "git switch -c NAME creates a branch from where you are and switches to it right away."
+          - title: "Going back"
+            content: "git switch main goes back. The promotion file disappears from the folder, because it only exists on the other branch."
+        errors:
+          - "The promocao branch does not exist yet"
+          - "The promocao branch still needs a commit with promocao.html and the word Desconto"
+          - "promocao.html ended up on main. It should be only on the promocao branch"
+      - name: "Approved: merge it and tag the version"
+        description: "The promotion was approved. Bring the promocao branch into main and mark that point with the tag v1.0."
+        success: "If main did not change along the way, Git only moves the pointer forward: that is a fast-forward. The tag says exactly what went live."
+        tips:
+          - title: "Which branch receives the changes"
+            content: "merge brings changes into the branch you are on. Go to main first."
+          - title: "Tagging"
+            content: "git tag NAME creates a fixed mark on the current commit. The branch moves, the tag does not."
+        errors:
+          - "main does not have what is on the promocao branch yet"
+          - "The v1.0 tag is missing on the newest commit of main"
+      - name: "Publish it for the team"
+        description: "The team's repository is at ~/remoto/site.git, still empty. Register that address under the name origin and send the main branch and the v1.0 tag. To be sure, download a fresh copy to ~/copia and check that the site is complete."
+        success: "Anyone on the team now has the site and the entire history, and the payment key stayed with you alone. This is how it works with GitHub and GitLab."
+        tips:
+          - title: "Registering the address"
+            content: "git remote add NAME ADDRESS. The address can be a URL or a path on disk, as it is here."
+          - title: "Sending"
+            content: "git push -u origin main sends the branch and links the two. Tags do not go with it: send the tag with git push origin v1.0."
+          - title: "Downloading"
+            content: "git clone ADDRESS FOLDER creates a full copy, with the whole history."
+        errors:
+          - "~/remoto/site.git still has to be registered under the name origin"
+          - "The team's repository does not have your updated main yet"
+          - "The v1.0 tag has not been sent yet"
+          - "The full clone in ~/copia is missing"
+  i18n.es: |
+    title: "El sitio sin historial"
+    description: "El sitio de la tienda vive en una carpeta sin control de versiones, y nadie sabe quién cambió qué. Ponga todo en Git, cree una promoción en un branch y publíquela para el equipo."
+    groups:
+      arquivos: archivos
+      commits: commits
+      branches: branches
+    outputs:
+      "preparado ou alterado, falta o commit": "preparado o modificado, falta el commit"
+      "ignorado de propósito": "ignorado a propósito"
+      "você está aqui": "usted está aquí"
+      "fora do Git": "fuera de Git"
+      "gravado": "guardado"
+    tasks:
+      - name: "Empiece el historial"
+        description: "Convierta ~/site en un repositorio Git. Después dígale a Git quién es usted, con nombre (user.name) y correo (user.email), porque todo commit lleva esa firma. Puede usar datos inventados."
+        success: "El repositorio existe, pero todavía no guarda nada. git status muestra los archivos que ve y a los que no les da seguimiento."
+        tips:
+          - title: "Crear el repositorio"
+            content: "Entre a la carpeta con cd ~/site y ejecute git init. Crea el directorio oculto .git, donde queda todo el historial."
+          - title: "Identidad"
+            content: "git config --global user.name \"Su Nombre\" lo guarda para todos los repositorios de su cuenta. El correo usa user.email."
+        errors:
+          - "La carpeta ~/site todavía no es un repositorio Git"
+          - "Falta configurar su nombre (user.name)"
+          - "Falta configurar su correo (user.email)"
+      - name: "Guarde la primera versión, sin el secreto"
+        description: "Haga el primer commit en el branch main con index.html y estilo.css. El archivo .env tiene una clave de pago y nunca puede entrar: cree un .gitignore que lo ignore e incluya el .gitignore en el commit."
+        success: "Un secreto que entra al historial se queda ahí incluso después de borrarlo. Con el .gitignore listo antes del primer commit, eso no pasa."
+        tips:
+          - title: "Ignorar"
+            content: ".gitignore es un archivo de texto con un nombre o patrón por línea. Lo que está en él desaparece de git status."
+          - title: "Dos pasos"
+            content: "git add ARCHIVO prepara el cambio. git commit -m \"mensaje\" guarda todo lo que está preparado."
+          - title: "Si el .env ya entró"
+            content: "Antes del commit, git rm --cached .env lo saca de la preparación. Después del primer commit, corrija y use git commit --amend."
+        errors:
+          - "El .env entró al historial. Sáquelo con git rm --cached .env y git commit --amend"
+          - "Archivos en el commit del branch main: {output} de 3 (index.html, estilo.css y .gitignore)"
+          - "El .gitignore todavía no ignora el archivo .env"
+      - name: "Cambie, revise y guarde"
+        description: "Cambie el título de index.html de Loja a Loja Giropops. Vea la diferencia antes de guardar y haga un segundo commit solo con ese cambio."
+        success: "Un tema por commit. Cuando algo se rompa, el historial va a decir qué cambio fue, y no solo el día."
+        tips:
+          - title: "Editar"
+            content: "nano ~/site/index.html abre el archivo. Ctrl+O guarda y Ctrl+X sale."
+          - title: "Ver antes de guardar"
+            content: "git diff muestra las líneas eliminadas, con -, y las agregadas, con +."
+        errors:
+          - "El commit más nuevo de main todavía no tiene el título Loja Giropops"
+          - "El cambio necesita un commit propio. Commits en main: {output}"
+          - "El último commit debía cambiar solo index.html. Cambió: {output}"
+      - name: "Trabaje sin estorbar"
+        description: "La promoción solo puede salir al aire una vez aprobada. Cree el branch promocao y, en él, guarde un commit con el archivo nuevo promocao.html, que debe tener la palabra Desconto. El main no puede cambiar."
+        success: "Dos estados del mismo sitio conviven en la misma carpeta. Un branch no cuesta casi nada: es solo un nombre que apunta a un commit."
+        tips:
+          - title: "Crear y entrar"
+            content: "git switch -c NOMBRE crea un branch a partir de donde usted está y cambia a él de una vez."
+          - title: "Volver"
+            content: "git switch main vuelve. El archivo de la promoción desaparece de la carpeta, porque solo existe en el otro branch."
+        errors:
+          - "El branch promocao todavía no existe"
+          - "Falta un commit en el branch promocao con promocao.html y la palabra Desconto"
+          - "promocao.html fue a parar al main. Debía estar solo en el branch promocao"
+      - name: "Aprobada: una los cambios y marque la versión"
+        description: "La promoción fue aprobada. Traiga el branch promocao al main y marque ese punto con el tag v1.0."
+        success: "Si el main no cambió en el camino, Git solo avanza el puntero: es el fast-forward. El tag dice exactamente qué salió al aire."
+        tips:
+          - title: "Quién recibe"
+            content: "El merge trae cambios al branch en el que usted está. Vaya primero al main."
+          - title: "Marcar"
+            content: "git tag NOMBRE crea una marca fija en el commit actual. El branch avanza, el tag no."
+        errors:
+          - "El main todavía no tiene lo que está en el branch promocao"
+          - "Falta el tag v1.0 en el commit más nuevo de main"
+      - name: "Publique para el equipo"
+        description: "El repositorio del equipo está en ~/remoto/site.git, todavía vacío. Registre esa dirección con el nombre origin y envíe el branch main y el tag v1.0. Para estar seguro, descargue una copia nueva en ~/copia y vea si el proyecto site está completo."
+        success: "Ahora cualquier persona del equipo tiene el sitio y todo el historial, y la clave de pago quedó solo con usted. Así funciona con GitHub y GitLab."
+        tips:
+          - title: "Registrar la dirección"
+            content: "git remote add NOMBRE DIRECCIÓN. La dirección puede ser una URL o una ruta en el disco, como aquí."
+          - title: "Enviar"
+            content: "git push -u origin main envía el branch y conecta los dos. Los tags no van incluidos: envíe el tag con git push origin v1.0."
+          - title: "Descargar"
+            content: "git clone DIRECCIÓN CARPETA crea una copia completa, con todo el historial."
+        errors:
+          - "Falta registrar ~/remoto/site.git con el nombre origin"
+          - "El repositorio del equipo todavía no tiene su main actualizado"
+          - "El tag v1.0 todavía no fue enviado"
+          - "Falta el clon completo en ~/copia"
+  i18n.fr: |
+    title: "Le site sans historique"
+    description: "Le site de la boutique vit dans un dossier sans gestion de versions, et personne ne sait qui a changé quoi. Mettez tout dans Git, créez une promotion dans une branche et publiez-la pour l'équipe."
+    groups:
+      arquivos: fichiers
+      commits: commits
+      branches: branches
+    outputs:
+      "preparado ou alterado, falta o commit": "préparé ou modifié, il manque le commit"
+      "ignorado de propósito": "ignoré volontairement"
+      "você está aqui": "vous êtes ici"
+      "fora do Git": "hors de Git"
+      "gravado": "enregistré"
+      ", por": ", par"
+    tasks:
+      - name: "Commencez l'historique"
+        description: "Transformez ~/site en dépôt Git. Dites ensuite à Git qui vous êtes, avec un nom (user.name) et une adresse e-mail (user.email), parce que chaque commit porte cette signature. Vous pouvez utiliser des données inventées."
+        success: "Le dépôt existe, mais il ne garde encore rien. git status montre les fichiers qu'il voit et ne suit pas."
+        tips:
+          - title: "Créer le dépôt"
+            content: "Entrez dans le dossier avec cd ~/site et lancez git init. Il crée le répertoire caché .git, où se trouve tout l'historique."
+          - title: "Identité"
+            content: "git config --global user.name \"Votre Nom\" l'enregistre pour tous les dépôts de votre compte. L'e-mail utilise user.email."
+        errors:
+          - "Le dossier ~/site n'est pas encore un dépôt Git"
+          - "Il reste à configurer votre nom (user.name)"
+          - "Il reste à configurer votre e-mail (user.email)"
+      - name: "Enregistrez la première version, sans le secret"
+        description: "Faites le premier commit sur la branche main avec index.html et estilo.css. Le fichier .env contient une clé de paiement et ne doit jamais y entrer : créez un .gitignore qui l'ignore et incluez le .gitignore dans le commit."
+        success: "Un secret qui entre dans l'historique y reste, même après sa suppression. Avec le .gitignore prêt avant le premier commit, cela n'arrive pas."
+        tips:
+          - title: "Ignorer"
+            content: "Le .gitignore est un fichier texte avec un nom ou un motif par ligne. Ce qui s'y trouve disparaît de git status."
+          - title: "Deux étapes"
+            content: "git add FICHIER prépare le changement. git commit -m \"message\" enregistre tout ce qui est préparé."
+          - title: "Si le .env est déjà entré"
+            content: "Avant le commit, git rm --cached .env le retire de la préparation. Après le premier commit, corrigez et utilisez git commit --amend."
+        errors:
+          - "Le .env est entré dans l'historique. Retirez-le avec git rm --cached .env et git commit --amend"
+          - "Fichiers dans le commit de la branche main : {output} sur 3 (index.html, estilo.css et .gitignore)"
+          - "Le .gitignore n'ignore pas encore le fichier .env"
+      - name: "Modifiez, vérifiez et enregistrez"
+        description: "Changez le titre d'index.html de Loja en Loja Giropops. Regardez la différence avant d'enregistrer et faites un deuxième commit avec ce seul changement."
+        success: "Un sujet par commit. Quand quelque chose cassera, l'historique dira quel changement est en cause, et pas seulement le jour."
+        tips:
+          - title: "Éditer"
+            content: "nano ~/site/index.html ouvre le fichier. Ctrl+O enregistre et Ctrl+X quitte."
+          - title: "Voir avant d'enregistrer"
+            content: "git diff montre les lignes retirées, avec -, et les lignes ajoutées, avec +."
+        errors:
+          - "Le commit le plus récent de main n'a pas encore le titre Loja Giropops"
+          - "Le changement a besoin de son propre commit. Commits sur main : {output}"
+          - "Le dernier commit ne devait modifier qu'index.html. Il a modifié : {output}"
+      - name: "Travaillez sans gêner personne"
+        description: "La promotion ne peut être mise en ligne qu'après validation. Créez la branche promocao et, dans celle-ci, enregistrez un commit avec le nouveau fichier promocao.html, qui doit contenir le mot Desconto. main ne doit pas changer."
+        success: "Deux états du même site cohabitent dans le même dossier. Une branche ne coûte presque rien : ce n'est qu'un nom qui pointe vers un commit."
+        tips:
+          - title: "Créer et entrer"
+            content: "git switch -c NOM crée une branche à partir de l'endroit où vous êtes et bascule aussitôt dessus."
+          - title: "Revenir"
+            content: "git switch main fait le chemin inverse. Le fichier de la promotion disparaît du dossier, parce qu'il n'existe que dans l'autre branche."
+        errors:
+          - "La branche promocao n'existe pas encore"
+          - "Il manque un commit sur la branche promocao avec promocao.html et le mot Desconto"
+          - "promocao.html s'est retrouvé sur main. Il ne devait être que sur la branche promocao"
+      - name: "Validée : fusionnez et marquez la version"
+        description: "La promotion a été validée. Intégrez la branche promocao dans main et marquez ce point avec le tag v1.0."
+        success: "Si main n'a pas changé entre-temps, Git se contente d'avancer le pointeur : c'est le fast-forward. Le tag dit exactement ce qui a été mis en ligne."
+        tips:
+          - title: "Qui reçoit"
+            content: "Le merge apporte les changements dans la branche où vous êtes. Passez d'abord sur main."
+          - title: "Marquer"
+            content: "git tag NOM crée une marque fixe sur le commit actuel. La branche avance, le tag non."
+        errors:
+          - "main n'a pas encore ce qui se trouve sur la branche promocao"
+          - "Il manque le tag v1.0 sur le commit le plus récent de main"
+      - name: "Publiez pour l'équipe"
+        description: "Le dépôt de l'équipe se trouve dans ~/remoto/site.git, encore vide. Enregistrez cette adresse sous le nom origin et envoyez la branche main et le tag v1.0. Pour en être sûr, téléchargez une nouvelle copie dans ~/copia et vérifiez que le site est complet."
+        success: "Toute l'équipe a maintenant le site et l'historique complet, et la clé de paiement est restée chez vous. C'est ainsi que cela fonctionne avec GitHub et GitLab."
+        tips:
+          - title: "Enregistrer l'adresse"
+            content: "git remote add NOM ADRESSE. L'adresse peut être une URL ou un chemin sur le disque, comme ici."
+          - title: "Envoyer"
+            content: "git push -u origin main envoie la branche et relie les deux. Les tags ne suivent pas : envoyez le tag avec git push origin v1.0."
+          - title: "Télécharger"
+            content: "git clone ADRESSE DOSSIER crée une copie complète, avec tout l'historique."
+        errors:
+          - "Il reste à enregistrer ~/remoto/site.git sous le nom origin"
+          - "Le dépôt de l'équipe n'a pas encore votre main à jour"
+          - "Le tag v1.0 n'a pas encore été envoyé"
+          - "Il manque le clone complet dans ~/copia"
+  i18n.zh: |
+    title: "没有历史记录的网站"
+    description: "商店的网站放在一个没有版本控制的文件夹里，没人知道谁改了什么。把一切放进 Git，在一个分支上创建促销活动，再发布给团队。"
+    groups:
+      arquivos: 文件
+      commits: commit
+      branches: 分支
+    outputs:
+      "preparado ou alterado, falta o commit": "已暂存或已修改，还没有 commit"
+      "ignorado de propósito": "有意忽略"
+      "você está aqui, ": "你在这里，"
+      "fora do Git": "不在 Git 中"
+      "gravado": "已保存到 Git"
+      ", por ": "，作者："
+    tasks:
+      - name: "开始记录历史"
+        description: "把 ~/site 变成一个 Git 仓库。然后告诉 Git 你是谁，包括名字（user.name）和邮箱（user.email），因为每个 commit 都带着这个签名。可以用编造的信息。"
+        success: "仓库已经有了，但里面还什么都没有保存。git status 会显示它看到了却还没有跟踪的文件。"
+        tips:
+          - title: "创建仓库"
+            content: "用 cd ~/site 进入文件夹，然后运行 git init。它会创建隐藏目录 .git，全部历史都保存在里面。"
+          - title: "身份"
+            content: "git config --global user.name \"你的名字\" 会对你账号下的所有仓库生效。邮箱用 user.email。"
+        errors:
+          - "~/site 文件夹还不是 Git 仓库"
+          - "还需要配置你的名字（user.name）"
+          - "还需要配置你的邮箱（user.email）"
+      - name: "保存第一个版本，但不包含密钥"
+        description: "在 main 分支上做第一次 commit，包含 index.html 和 estilo.css。.env 文件里有支付密钥，绝对不能提交：创建一个忽略它的 .gitignore，并把 .gitignore 也加入这次 commit。"
+        success: "密钥一旦进入历史，即使之后删掉也仍然留在那里。在第一次 commit 之前就准备好 .gitignore，这种事就不会发生。"
+        tips:
+          - title: "忽略"
+            content: ".gitignore 是一个文本文件，每行写一个名字或模式。写在里面的文件会从 git status 中消失。"
+          - title: "两个步骤"
+            content: "git add 文件 把改动放入暂存区。git commit -m \"说明\" 保存暂存区里的全部内容。"
+          - title: "如果 .env 已经加进去了"
+            content: "在 commit 之前，git rm --cached .env 把它移出暂存区。如果第一次 commit 已经做了，先修正，再用 git commit --amend。"
+        errors:
+          - ".env 进入了历史。用 git rm --cached .env 和 git commit --amend 把它拿掉"
+          - "main 分支的 commit 中的文件：{output} 个，应为 3 个（index.html、estilo.css 和 .gitignore）"
+          - ".gitignore 还没有忽略 .env 文件"
+      - name: "修改、检查、保存"
+        description: "把 index.html 的标题从 Loja 改成 Loja Giropops。保存之前先看看差异，然后做第二次 commit，只包含这一处改动。"
+        success: "一个 commit 只做一件事。出问题的时候，历史会告诉你是哪次改动造成的，而不只是哪一天。"
+        tips:
+          - title: "编辑"
+            content: "nano ~/site/index.html 打开文件。Ctrl+O 保存，Ctrl+X 退出。"
+          - title: "保存之前先看"
+            content: "git diff 显示删除的行（以 - 开头）和新增的行（以 + 开头）。"
+        errors:
+          - "main 上最新的 commit 中，标题还不是 Loja Giropops"
+          - "这处改动需要单独的一个 commit。main 上的 commit 数：{output}"
+          - "最后一个 commit 应该只改 index.html。它改了：{output}"
+      - name: "工作时不妨碍别人"
+        description: "促销活动要批准之后才能上线。创建 promocao 分支，在这个分支上做一个 commit，加入新文件 promocao.html，其中必须包含 Desconto 这个词。main 不能有变化。"
+        success: "同一个网站的两种状态共存于同一个文件夹。分支几乎没有成本：它只是一个指向某个 commit 的名字。"
+        tips:
+          - title: "创建并切换"
+            content: "git switch -c 名称 从你当前的位置创建一个分支，并立即切换过去。"
+          - title: "切回去"
+            content: "git switch main 切回去。促销页面的文件会从文件夹里消失，因为它只存在于另一个分支上。"
+        errors:
+          - "promocao 分支还不存在"
+          - "promocao 分支上缺少一个包含 promocao.html 和 Desconto 这个词的 commit"
+          - "promocao.html 跑到 main 上去了。它应该只在 promocao 分支上"
+      - name: "已批准：合并并标记版本"
+        description: "促销活动已经批准。把 promocao 分支合并到 main，并用 tag v1.0 标记这个位置。"
+        success: "如果 main 在这期间没有变化，Git 只需要把指针往前移：这就是 fast-forward。tag 准确地说明了上线的是什么。"
+        tips:
+          - title: "谁来接收"
+            content: "merge 会把改动带到你当前所在的分支。先切换到 main。"
+          - title: "打标记"
+            content: "git tag 名称 在当前 commit 上创建一个固定的标记。分支会往前走，tag 不会。"
+        errors:
+          - "main 还没有包含 promocao 分支上的内容"
+          - "main 最新的 commit 上缺少 tag v1.0"
+      - name: "发布给团队"
+        description: "团队的仓库在 ~/remoto/site.git，目前还是空的。用 origin 这个名字登记这个地址，然后推送 main 分支和 tag v1.0。为了确认，再把一份新的副本下载到 ~/copia，看看网站是否完整。"
+        success: "现在团队里的任何人都能拿到网站和完整的历史，而支付密钥只留在你这里。GitHub 和 GitLab 也是这样工作的。"
+        tips:
+          - title: "登记地址"
+            content: "git remote add 名称 地址。地址可以是 URL，也可以像这里一样是磁盘上的路径。"
+          - title: "推送"
+            content: "git push -u origin main 推送分支，并把两边关联起来。tag 不会跟着一起推送：用 git push origin v1.0 单独推送。"
+          - title: "下载"
+            content: "git clone 地址 文件夹 创建一份完整的副本，包含全部历史。"
+        errors:
+          - "还需要用 origin 这个名字登记 ~/remoto/site.git"
+          - "团队的仓库里还没有你最新的 main"
+          - "tag v1.0 还没有推送"
+          - "~/copia 中缺少完整的克隆"

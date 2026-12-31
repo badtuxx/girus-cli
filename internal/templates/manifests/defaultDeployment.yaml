@@ -131,6 +131,14 @@ spec:
                   name: girus-config
                   key: lab.defaultImage
                   optional: true
+            # O token do cluster, criado pelo girus create cluster. Com ele, a API só
+            # responde a quem prova que o tem. Sem o Secret, o backend sobe sem autenticação.
+            - name: GIRUS_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: girus-api-token
+                  key: token
+                  optional: true
           volumeMounts:
             - name: config-volume
               mountPath: /app/config
@@ -258,7 +266,19 @@ data:
             proxy_read_timeout 86400;
         }
         
-        # Configuração para React Router
+        # O index.html é conferido com o servidor a cada visita. Sem isso, depois de uma
+        # atualização o navegador poderia seguir abrindo o app antigo, guardado em cache.
+        # Os arquivos de js e css têm o hash no nome e seguem em cache.
+        location = /index.html {
+            add_header Cache-Control "no-cache" always;
+            # add_header em um location substitui os do server: repetir os de segurança
+            add_header X-Frame-Options "DENY" always;
+            add_header Content-Security-Policy "frame-ancestors 'none'" always;
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "no-referrer" always;
+        }
+
+        # Configuração para React Router: toda rota do app cai no index.html acima
         location / {
             try_files $uri $uri/ /index.html;
         }

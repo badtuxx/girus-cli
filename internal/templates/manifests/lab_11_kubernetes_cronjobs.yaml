@@ -172,3 +172,282 @@ data:
           - command: "kubectl -n lab-jobs get cronjob limpeza -o jsonpath='{.spec.concurrencyPolicy} {.spec.successfulJobsHistoryLimit}' 2>/dev/null"
             expectedOutput: "Forbid 1"
             errorMessage: "O CronJob limpeza ainda permite execuções simultâneas ou guarda mais de um Job concluído"
+  i18n.en: |
+    title: "Work that is meant to finish"
+    description: "Not everything at Giropops stays up all day: reports, imports and backups run, finish and go away. Run Jobs, find out why the overnight import failed and schedule tasks with CronJobs."
+    groups:
+      cronjobs: cronjobs
+      jobs: jobs
+      pods: pods
+    tasks:
+      - name: "Run a task to completion"
+        description: "Finance wants the sales report now. Create a Job named relatorio, with the busybox:1.37 image, that writes a message to the output, such as \"relatorio de vendas gerado\", and finishes."
+        success: "The pod is done and still in the list, as Completed: that is why you can still read the log of work that has already finished."
+        tips:
+          - title: "Job"
+            content: "A Deployment keeps pods up forever. A Job creates a pod, waits for the work to finish and records whether it succeeded."
+          - title: "Creating"
+            content: "kubectl create job NAME --image=IMAGE -- COMMAND creates the Job. What comes after the two dashes is the container command."
+        errors:
+          - "Waiting for the relatorio Job to finish successfully"
+      - name: "The overnight import failed"
+        description: "The importacao Job ran overnight and failed. Find out why, fix the manifest at ~/jobs/importacao.yaml and make the importacao Job finish successfully. The batch that still needs to be imported is 2026-12 (\"lote\" in the log)."
+        success: "The log showed the empty variable, and the fix was in the manifest. A Job does not retry on its own after it reaches its retry limit, so someone has to look: that is why every failed Job deserves an alert."
+        tips:
+          - title: "What happened"
+            content: "The failed pod is still there. kubectl logs job/importacao shows what it wrote before it died."
+          - title: "You cannot edit a Job"
+            content: "The pod template of a Job cannot be changed after the Job is created. The way to do it is to delete the Job and create it again with the fixed manifest."
+        errors:
+          - "The importacao Job has not finished successfully yet"
+          - "The importacao Job must import batch 2026-12"
+      - name: "Schedule the backup"
+        description: "The backup must run on its own. Create a CronJob named backup, with the busybox:1.37 image, that runs every minute and writes a message to the output."
+        success: "Schedule created. When the next minute starts, a new Job appears on the map, with its pod right behind it."
+        tips:
+          - title: "CronJob"
+            content: "A CronJob creates a new Job at each time in its schedule. The schedule uses the cron format: minute, hour, day of the month, month and day of the week."
+          - title: "Creating"
+            content: "kubectl create cronjob NAME --image=IMAGE --schedule='SCHEDULE' -- COMMAND. To run every minute, the minutes field is an asterisk or */1."
+        errors:
+          - "Waiting for the backup CronJob, scheduled to run every minute"
+      - name: "Do not wait for the clock"
+        description: "The database is about to go through a change, and you want a backup before it, without waiting for the scheduled time. Create a Job named backup-manual from the backup CronJob."
+        success: "The same template, triggered right away. This command is also the fastest way to test a CronJob without touching its schedule."
+        tips:
+          - title: "From the CronJob"
+            content: "kubectl create job has the --from=cronjob/NAME option, which copies the CronJob template into a standalone Job."
+        errors:
+          - "Waiting for the backup-manual Job, created from the backup CronJob"
+          - "The backup-manual Job has not finished yet"
+      - name: "Maintenance window"
+        description: "During maintenance, the backup must not run: pause the backup CronJob without deleting it. Also create the limpeza CronJob, with the busybox:1.37 image, scheduled every 5 minutes, that never runs two executions at the same time and keeps only the last completed Job."
+        success: "Suspending keeps the schedule and the history. With Forbid, the next run does not start while a slow one is still running, and the history limit stops old Jobs from piling up."
+        tips:
+          - title: "The fields"
+            content: "All of this lives in the spec of the CronJob. kubectl explain cronjob.spec lists the fields and explains each one."
+        errors:
+          - "The backup CronJob is not suspended yet"
+          - "Waiting for the limpeza CronJob with the schedule */5 * * * *"
+          - "The limpeza CronJob still allows concurrent runs or keeps more than one completed Job"
+    outputs:
+      "agenda": "schedule"
+      "suspenso": "suspended"
+      "última execução:": "last run:"
+      "nunca": "never"
+      "falhou": "failed"
+      "concluído": "completed"
+      "em execução": "running"
+      "terminou sem erro": "finished without errors"
+      "terminou com erro": "finished with an error"
+      "rodando": "running"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "Trabajo con hora de terminar"
+    description: "No todo en Giropops está en línea todo el día: el informe, la importación y el backup se ejecutan, terminan y se van. Ejecute Jobs, descubra por qué falló la importación de la madrugada y programe tareas con CronJobs."
+    groups:
+      cronjobs: cronjobs
+      jobs: jobs
+      pods: pods
+    tasks:
+      - name: "Ejecute una tarea hasta el final"
+        description: "Finanzas pidió el informe de ventas para ahora mismo. Cree un Job llamado relatorio, con la imagen busybox:1.37, que escriba un mensaje en la salida, por ejemplo \"relatorio de vendas gerado\", y termine."
+        success: "El pod terminó y sigue en la lista, como Completed: así es como usted todavía puede leer el log de un trabajo que ya acabó."
+        tips:
+          - title: "Job"
+            content: "Un Deployment mantiene pods en línea para siempre. Un Job crea un pod, espera a que el trabajo termine y registra si salió bien."
+          - title: "Crear"
+            content: "kubectl create job NOMBRE --image=IMAGEN -- COMANDO crea el Job. Lo que viene después de los dos guiones es el comando del contenedor."
+        errors:
+          - "Se espera que el Job relatorio termine con éxito"
+      - name: "La importación de la madrugada falló"
+        description: "El Job importacao se ejecutó de madrugada y falló. Descubra el motivo, corrija el manifiesto en ~/jobs/importacao.yaml y haga que el Job importacao termine con éxito. El lote que faltó importar es el 2026-12."
+        success: "El log mostró la variable vacía, y el arreglo estaba en el manifiesto. Como el Job no reintenta solo después de agotar el límite, alguien tiene que mirar: por eso todo Job que falla merece una alerta."
+        tips:
+          - title: "Qué pasó"
+            content: "El pod que falló sigue ahí. kubectl logs job/importacao muestra lo que escribió antes de morir."
+          - title: "Un Job no se edita"
+            content: "La plantilla de pod de un Job no se puede cambiar después de crearlo. El camino es borrar el Job y crearlo de nuevo con el manifiesto corregido."
+        errors:
+          - "El Job importacao todavía no terminó con éxito"
+          - "El Job importacao tiene que importar el lote 2026-12"
+      - name: "Programe el backup"
+        description: "El backup tiene que ejecutarse solo. Cree un CronJob llamado backup, con la imagen busybox:1.37, que se ejecute cada minuto y escriba un mensaje en la salida."
+        success: "Horario creado. Al empezar el próximo minuto, aparece un Job nuevo en el mapa, con su pod justo detrás."
+        tips:
+          - title: "CronJob"
+            content: "El CronJob crea un Job nuevo cada vez que el horario lo indica. El horario usa el formato de cron: minuto, hora, día del mes, mes y día de la semana."
+          - title: "Crear"
+            content: "kubectl create cronjob NOMBRE --image=IMAGEN --schedule='HORARIO' -- COMANDO. Para ejecutar cada minuto, el campo de los minutos es un asterisco o */1."
+        errors:
+          - "Se espera el CronJob backup, programado para ejecutarse cada minuto"
+      - name: "No espere al reloj"
+        description: "La base de datos va a pasar por un cambio ahora, y usted quiere un backup antes, sin esperar la hora programada. Cree un Job llamado backup-manual a partir del CronJob backup."
+        success: "La misma plantilla, lanzada al instante. Este comando también es la forma más rápida de probar un CronJob sin tocar el horario."
+        tips:
+          - title: "A partir del CronJob"
+            content: "kubectl create job tiene la opción --from=cronjob/NOMBRE, que copia la plantilla del CronJob a un Job independiente."
+        errors:
+          - "Se espera el Job backup-manual, creado a partir del CronJob backup"
+          - "El Job backup-manual todavía no terminó"
+      - name: "Ventana de mantenimiento"
+        description: "Durante el mantenimiento, el backup no puede ejecutarse: pause el CronJob backup sin borrarlo. Cree también el CronJob limpeza, con la imagen busybox:1.37, cada 5 minutos, que nunca tenga dos ejecuciones al mismo tiempo y guarde solo el último Job completado."
+        success: "Suspender conserva el horario y el historial. Con Forbid, la siguiente ejecución no arranca mientras una lenta todavía se está ejecutando, y el límite de historial evita que se acumulen Jobs viejos."
+        tips:
+          - title: "Los campos"
+            content: "Todo eso está en el spec del CronJob. kubectl explain cronjob.spec lista los campos y explica cada uno."
+        errors:
+          - "El CronJob backup todavía no está suspendido"
+          - "Se espera el CronJob limpeza con el horario */5 * * * *"
+          - "El CronJob limpeza todavía permite ejecuciones simultáneas o guarda más de un Job completado"
+    outputs:
+      "agenda": "horario"
+      "suspenso": "suspendido"
+      "última execução:": "última ejecución:"
+      "falhou": "falló"
+      "concluído": "completado"
+      "em execução": "en ejecución"
+      "terminou sem erro": "terminó sin errores"
+      "terminou com erro": "terminó con error"
+      "rodando": "en ejecución"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "Un travail qui a une fin"
+    description: "Chez Giropops, tout ne reste pas en ligne toute la journée : le rapport, l'import et la sauvegarde s'exécutent, se terminent et disparaissent. Exécutez des Jobs, trouvez pourquoi l'import de la nuit a échoué et planifiez des tâches avec des CronJobs."
+    groups:
+      cronjobs: cronjobs
+      jobs: jobs
+      pods: pods
+    tasks:
+      - name: "Exécutez une tâche jusqu'au bout"
+        description: "Le service financier veut le rapport des ventes tout de suite. Créez un Job nommé relatorio, avec l'image busybox:1.37, qui écrit un message sur la sortie, par exemple « relatorio de vendas gerado », puis se termine."
+        success: "Le pod s'est terminé et reste dans la liste, à l'état Completed : c'est ainsi que vous pouvez encore lire le log d'un travail déjà fini."
+        tips:
+          - title: "Job"
+            content: "Un Deployment garde des pods en ligne en permanence. Un Job crée un pod, attend la fin du travail et note s'il a réussi."
+          - title: "Créer"
+            content: "kubectl create job NOM --image=IMAGE -- COMMANDE crée le Job. Ce qui suit les deux tirets est la commande du conteneur."
+        errors:
+          - "En attente de la réussite du Job relatorio"
+      - name: "L'import de la nuit a échoué"
+        description: "Le Job importacao a tourné cette nuit et a échoué. Trouvez pourquoi, corrigez le manifeste dans ~/jobs/importacao.yaml et faites en sorte que le Job importacao se termine avec succès. Le lot qui reste à importer (« lote » dans le log) est le 2026-12."
+        success: "Le log a montré la variable vide, et c'est le manifeste qu'il fallait corriger. Une fois la limite de tentatives atteinte, le Job ne réessaie plus tout seul et quelqu'un doit aller voir : c'est pourquoi tout Job en échec mérite une alerte."
+        tips:
+          - title: "Ce qui s'est passé"
+            content: "Le pod en échec est toujours là. kubectl logs job/importacao affiche ce qu'il a écrit avant de mourir."
+          - title: "Un Job ne se modifie pas"
+            content: "Le modèle de pod d'un Job ne peut plus être modifié après la création. La solution : supprimer le Job et le recréer à partir du manifeste corrigé."
+        errors:
+          - "Le Job importacao ne s'est pas encore terminé avec succès"
+          - "Le Job importacao doit importer le lot 2026-12"
+      - name: "Planifiez la sauvegarde"
+        description: "La sauvegarde doit tourner toute seule. Créez un CronJob nommé backup, avec l'image busybox:1.37, qui s'exécute chaque minute et écrit un message sur la sortie."
+        success: "Planification créée. Au début de la prochaine minute, un nouveau Job apparaît sur la carte, suivi de près par son pod."
+        tips:
+          - title: "CronJob"
+            content: "Le CronJob crée un nouveau Job à chaque échéance de sa planification. La planification suit le format de cron : minute, heure, jour du mois, mois et jour de la semaine."
+          - title: "Créer"
+            content: "kubectl create cronjob NOM --image=IMAGE --schedule='PLANIFICATION' -- COMMANDE. Pour une exécution chaque minute, le champ des minutes est un astérisque ou */1."
+        errors:
+          - "En attente du CronJob backup, planifié chaque minute"
+      - name: "N'attendez pas l'heure"
+        description: "La base de données va subir un changement maintenant, et vous voulez une sauvegarde avant, sans attendre l'heure prévue. Créez un Job nommé backup-manual à partir du CronJob backup."
+        success: "Le même modèle, déclenché tout de suite. Cette commande est aussi le moyen le plus rapide de tester un CronJob sans toucher à sa planification."
+        tips:
+          - title: "À partir du CronJob"
+            content: "kubectl create job accepte l'option --from=cronjob/NOM, qui copie le modèle du CronJob dans un Job indépendant."
+        errors:
+          - "En attente du Job backup-manual, créé à partir du CronJob backup"
+          - "Le Job backup-manual n'est pas encore terminé"
+      - name: "Fenêtre de maintenance"
+        description: "Pendant la maintenance, la sauvegarde ne doit pas tourner : mettez le CronJob backup en pause sans le supprimer. Créez aussi le CronJob limpeza, avec l'image busybox:1.37, toutes les 5 minutes, qui ne lance jamais deux exécutions en même temps et ne garde que le dernier Job terminé."
+        success: "Suspendre conserve la planification et l'historique. Avec Forbid, l'exécution suivante ne démarre pas tant qu'une exécution lente n'est pas terminée, et la limite d'historique évite l'accumulation de vieux Jobs."
+        tips:
+          - title: "Les champs"
+            content: "Tout cela se trouve dans la spec du CronJob. kubectl explain cronjob.spec liste les champs et explique chacun."
+        errors:
+          - "Le CronJob backup n'est pas encore suspendu"
+          - "En attente du CronJob limpeza avec la planification */5 * * * *"
+          - "Le CronJob limpeza autorise encore des exécutions simultanées ou garde plus d'un Job terminé"
+    outputs:
+      "agenda": "planification"
+      "suspenso": "suspendu"
+      "última execução:": "dernière exécution :"
+      "nunca": "jamais"
+      "falhou": "en échec"
+      "concluído": "terminé"
+      "em execução": "en cours d'exécution"
+      "terminou sem erro": "terminé sans erreur"
+      "terminou com erro": "terminé en erreur"
+      "rodando": "en cours d'exécution"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "跑完就收工的任务"
+    description: "在 Giropops，并不是什么都要全天在线：报表、导入和备份跑完就退出。运行 Job，查明凌晨的导入为什么失败，再用 CronJob 安排定时任务。"
+    groups:
+      cronjobs: cronjobs
+      jobs: jobs
+      pods: pods
+    tasks:
+      - name: "把一个任务跑完"
+        description: "财务现在就要销售报表。创建一个名为 relatorio 的 Job，使用镜像 busybox:1.37，让它在输出中写一条消息（例如“relatorio de vendas gerado”），然后结束。"
+        success: "pod 已经结束，但还留在列表里，状态是 Completed：所以任务跑完之后，你仍然能读到它的日志。"
+        tips:
+          - title: "Job"
+            content: "Deployment 让 pod 一直在线。Job 创建一个 pod，等任务跑完，并记录是否成功。"
+          - title: "创建"
+            content: "kubectl create job NAME --image=IMAGE -- COMMAND 可以创建 Job。两个短横线后面的内容就是容器要执行的命令。"
+        errors:
+          - "等待 Job relatorio 成功结束"
+      - name: "凌晨的导入失败了"
+        description: "Job importacao 在凌晨运行并失败了。查明原因，修正 ~/jobs/importacao.yaml 中的清单，让 Job importacao 成功结束。还没导入的批次（日志里叫“lote”）是 2026-12。"
+        success: "日志显示变量是空的，要修的是清单。Job 超过重试上限后不会再自己重试，必须有人来看：所以每个失败的 Job 都应该配一条告警。"
+        tips:
+          - title: "发生了什么"
+            content: "失败的 pod 还在。kubectl logs job/importacao 会显示它退出前写了什么。"
+          - title: "Job 不能修改"
+            content: "Job 创建之后，它的 pod 模板就不能再改。办法是删除这个 Job，再用修正后的清单重新创建。"
+        errors:
+          - "Job importacao 还没有成功结束"
+          - "Job importacao 需要导入批次 2026-12"
+      - name: "给备份定时"
+        description: "备份需要自动运行。创建一个名为 backup 的 CronJob，使用镜像 busybox:1.37，每分钟执行一次，并在输出中写一条消息。"
+        success: "定时计划已创建。下一分钟一到，地图上就会出现一个新的 Job，它的 pod 紧随其后。"
+        tips:
+          - title: "CronJob"
+            content: "CronJob 每到定时计划中的时间点，就创建一个新的 Job。定时计划使用 cron 格式：分、时、日、月、星期。"
+          - title: "创建"
+            content: "kubectl create cronjob NAME --image=IMAGE --schedule='SCHEDULE' -- COMMAND。要每分钟运行一次，分钟字段写星号或 */1。"
+        errors:
+          - "等待 CronJob backup：定时计划为每分钟一次"
+      - name: "别等到点"
+        description: "数据库马上要做一次变更，你想在变更前先备份一次，不想等到定时时间。基于 CronJob backup 创建一个名为 backup-manual 的 Job。"
+        success: "同一个模板，立刻触发。这条命令也是测试 CronJob 最快的办法，不用改定时计划。"
+        tips:
+          - title: "基于 CronJob"
+            content: "kubectl create job 有 --from=cronjob/NAME 选项，会把 CronJob 的模板复制成一个独立的 Job。"
+        errors:
+          - "等待 Job backup-manual：要基于 CronJob backup 创建"
+          - "Job backup-manual 还没有结束"
+      - name: "维护窗口"
+        description: "维护期间不能运行备份：暂停 CronJob backup，但不要删除。再创建 CronJob limpeza，使用镜像 busybox:1.37，每 5 分钟执行一次，不允许两次执行同时进行，并且只保留最近一个已完成的 Job。"
+        success: "暂停会保留定时计划和历史记录。设置 Forbid 后，执行得慢的一次不会被下一次撞上；历史上限则避免旧 Job 越积越多。"
+        tips:
+          - title: "字段"
+            content: "这些都在 CronJob 的 spec 里。kubectl explain cronjob.spec 会列出各个字段并逐一说明。"
+        errors:
+          - "CronJob backup 还没有暂停"
+          - "等待 CronJob limpeza：定时计划为 */5 * * * *"
+          - "CronJob limpeza 仍允许并发执行，或保留了不止一个已完成的 Job"
+    outputs:
+      "agenda": "定时计划"
+      "suspenso": "已暂停"
+      "última execução: ": "上次执行："
+      "nunca": "从未"
+      "falhou": "失败"
+      "concluído": "已完成"
+      "em execução": "执行中"
+      "terminou sem erro": "正常结束"
+      "terminou com erro": "出错结束"
+      "rodando": "运行中"
+      "encerrando": "正在终止"

@@ -301,3 +301,315 @@ data:
           - command: "for i in $(seq 15); do curl -s -m 2 localhost:9090; done | grep -o 'atendida por .*' | sort -u | wc -l"
             expectedOutput: "3"
             errorMessage: "Cópias respondendo pelo site na porta 9090: {output} de 3"
+  i18n.en: |
+    title: "From script to Compose"
+    description: "The Giropops store starts with a script only one person understands. Turn the script into a Compose file, with data that lasts, a startup order, per-environment configuration and three copies of the API."
+    groups:
+      containers: containers
+      volumes: volumes
+      redes: networks
+    outputs:
+      "porta #": "port #"
+      "saúde:": "health:"
+      "em uso": "in use"
+      "sem uso": "not in use"
+      "sem healthcheck": "no healthcheck"
+    tasks:
+      - name: "Translate the script"
+        description: "Read ~/loja/subir.sh and write ~/loja/compose.yaml with the same two services, api and cache. Bring everything up with Compose: the loja store must answer at localhost:8080."
+        success: "What used to be a list of steps became a description of what must exist. Anyone can bring the store up with one command."
+        tips:
+          - title: "One option, one key"
+            content: "Each docker run becomes an item under services. The image becomes image, -p becomes ports, -e becomes environment, -v becomes volumes, and what comes after the image becomes command."
+          - title: "And the network?"
+            content: "Compose creates a network for the project, and each service is found by its name. No need to declare it."
+          - title: "Bringing it up and checking"
+            content: "Inside ~/loja, docker compose config points out errors in the file and docker compose up -d brings everything up. If you ran the script before, remove its api and cache containers, because port 8080 is taken."
+        errors:
+          - "Compose did not accept the file: {output}"
+          - "Compose services running: {output}. Waiting for api and cache"
+          - "The store is not answering at localhost:8080 yet"
+      - name: "Make the counter last"
+        description: "Visit the loja store a few times, run docker compose down and bring it up again: the counter starts over. Give the cache service a named volume, declared in the file as dados and mounted at /data."
+        success: "down removes the containers and the network, but spares the volume. Only docker compose down -v deletes the data, so be careful with that option."
+        tips:
+          - title: "Two places"
+            content: "The service says where to mount the volume, and the volumes section, at the end of the file and outside services, declares that it exists."
+          - title: "Applying"
+            content: "Run docker compose up -d again. Compose compares the file with what is running and recreates only what changed."
+        errors:
+          - "The file does not declare the dados volume yet"
+          - "The running cache container does not use the dados volume at /data yet"
+      - name: "Start in the right order"
+        description: "Yesterday the API started before the cache and the first customers saw error 503. Create a healthcheck on the cache and make the api wait until the cache is healthy."
+        success: "A running container does not mean a ready service. The healthcheck shows the difference, and depends_on respects it."
+        tips:
+          - title: "How to know it is ready"
+            content: "healthcheck runs a command inside the container from time to time. On Redis, redis-cli ping answers once it accepts connections. Use a short interval, such as 3s."
+          - title: "Really waiting"
+            content: "depends_on alone waits for the container to start. With condition: service_healthy, it waits for the healthcheck to pass."
+        errors:
+          - "Health of the running cache: {output}. Waiting for healthy"
+          - "The api does not wait for the cache to become healthy yet (current condition: {output})"
+          - "The store is not answering at localhost:8080"
+      - name: "Take the port out of the file"
+        description: "In staging, the loja store uses port 9090. Replace the server port with the PORTA variable and set the value 9090 in ~/loja/.env, so the same file works for any environment."
+        success: "The file describes the application, and the .env describes the environment. That is how the same Compose file serves both your machine and staging."
+        tips:
+          - title: "Variables in Compose"
+            content: "Compose replaces ${NAME} with the value of the variable. It automatically reads the .env file next to compose.yaml, with NAME=value lines."
+          - title: "Which side"
+            content: "In ports, the first number is the server port and the second is the container port. Only the first one changes."
+        errors:
+          - "The server port does not come from the PORTA variable yet"
+          - "The ~/loja/.env file does not set PORTA to 9090 yet"
+          - "The store is not answering at localhost:9090 yet"
+      - name: "Three copies behind a site"
+        description: "Get the loja store ready for the sale: three replicas of the api, with no published port, behind a site service running nginx:1.28-alpine. The site uses ~/loja/site.conf at /etc/nginx/conf.d/default.conf and becomes the owner of the port defined in PORTA."
+        success: "Three copies sharing the work, and a single counter because they all use the same cache. Beto's script can now be retired."
+        tips:
+          - title: "Why take the port off the api"
+            content: "Three containers cannot occupy the same server port. The site is the one that receives the customer, and it talks to the copies over the project network."
+          - title: "Replicas"
+            content: "The deploy key, with replicas inside it, says how many containers the service has. The scale key does the same."
+          - title: "Checking the split"
+            content: "Call the loja store several times. The end of the answer shows which copy served it."
+        errors:
+          - "Copies of the api running: {output} of 3"
+          - "The api still publishes a port on the server"
+          - "The site service is not running yet"
+          - "Copies answering through the site on port 9090: {output} of 3"
+  i18n.es: |
+    title: "Del script a Compose"
+    description: "La tienda de Giropops se levanta con un script que solo una persona entiende. Convierta el script en un archivo de Compose, con datos que perduran, orden de arranque, configuración por entorno y tres copias de la API."
+    groups:
+      containers: contenedores
+      volumes: volúmenes
+      redes: redes
+    outputs:
+      "porta #": "puerto #"
+      "saúde:": "salud:"
+      "em uso": "en uso"
+      "sem uso": "sin uso"
+      "sem healthcheck": "sin healthcheck"
+    tasks:
+      - name: "Traduzca el script"
+        description: "Lea ~/loja/subir.sh y escriba ~/loja/compose.yaml con los mismos dos servicios, api y cache. Levante todo con Compose: la tienda loja debe responder en localhost:8080."
+        success: "Lo que era una lista de pasos se convirtió en una descripción de lo que debe existir. Cualquier persona levanta la tienda con un comando."
+        tips:
+          - title: "Una opción, una clave"
+            content: "Cada docker run se convierte en un elemento de services. La imagen pasa a ser image, -p pasa a ser ports, -e pasa a ser environment, -v pasa a ser volumes, y lo que viene después de la imagen pasa a ser command."
+          - title: "¿Y la red?"
+            content: "Compose crea una red para el proyecto, y cada servicio se encuentra por su nombre. No hace falta declararla."
+          - title: "Levantar y verificar"
+            content: "Dentro de ~/loja, docker compose config señala errores en el archivo y docker compose up -d levanta todo. Si ejecutó el script antes, elimine sus contenedores api y cache, porque el puerto 8080 está ocupado."
+        errors:
+          - "Compose no aceptó el archivo: {output}"
+          - "Servicios de Compose en ejecución: {output}. Se esperan api y cache"
+          - "La tienda todavía no responde en localhost:8080"
+      - name: "Haga que el contador perdure"
+        description: "Visite la tienda loja algunas veces, ejecute docker compose down y levántela de nuevo: el contador vuelve al inicio. Dele al servicio cache un volumen con nombre, declarado en el archivo como dados y montado en /data."
+        success: "El down elimina los contenedores y la red, pero conserva el volumen. Solo docker compose down -v borra los datos, así que cuidado con esa opción."
+        tips:
+          - title: "Dos lugares"
+            content: "El servicio dice dónde montar el volumen, y la sección volumes, al final del archivo y fuera de services, declara que existe."
+          - title: "Aplicar"
+            content: "Ejecute docker compose up -d de nuevo. Compose compara el archivo con lo que está en ejecución y recrea solo lo que cambió."
+        errors:
+          - "El archivo todavía no declara el volumen dados"
+          - "El contenedor del cache en ejecución todavía no usa el volumen dados en /data"
+      - name: "Levante en el orden correcto"
+        description: "Ayer la API arrancó antes que el cache y los primeros clientes vieron un error 503. Cree un healthcheck en el cache y haga que la api espere hasta que esté saludable."
+        success: "Un contenedor en ejecución no significa un servicio listo. El healthcheck muestra la diferencia, y el depends_on la respeta."
+        tips:
+          - title: "Cómo saber si está listo"
+            content: "healthcheck ejecuta un comando dentro del contenedor cada cierto tiempo. En Redis, redis-cli ping responde cuando ya acepta conexiones. Use un interval corto, como 3s."
+          - title: "Esperar de verdad"
+            content: "depends_on por sí solo espera a que el contenedor arranque. Con condition: service_healthy, espera a que el healthcheck pase."
+        errors:
+          - "Salud del cache en ejecución: {output}. Se espera healthy"
+          - "La api todavía no espera a que el cache quede saludable (condición actual: {output})"
+          - "La tienda no responde en localhost:8080"
+      - name: "Saque el puerto del archivo"
+        description: "En staging, la tienda loja usa el puerto 9090. Reemplace el puerto del servidor por la variable PORTA y defina el valor 9090 en ~/loja/.env, para que el mismo archivo sirva en cualquier entorno."
+        success: "El archivo describe la aplicación, y el .env describe el entorno. Así es como el mismo Compose sirve para su máquina y para staging."
+        tips:
+          - title: "Variables en Compose"
+            content: "Compose reemplaza ${NOMBRE} por el valor de la variable. Lee automáticamente el archivo .env que está al lado del compose.yaml, con líneas NOMBRE=valor."
+          - title: "Cuál de los lados"
+            content: "En ports, el primer número es el puerto del servidor y el segundo es el del contenedor. Solo cambia el primero."
+        errors:
+          - "El puerto del servidor todavía no viene de la variable PORTA"
+          - "El archivo ~/loja/.env todavía no define PORTA con 9090"
+          - "La tienda todavía no responde en localhost:9090"
+      - name: "Tres copias detrás de un sitio"
+        description: "Prepare la tienda loja para la promoción: tres réplicas de la api, sin puerto publicado, detrás de un servicio site con nginx:1.28-alpine. El site usa ~/loja/site.conf en /etc/nginx/conf.d/default.conf y pasa a ser el dueño del puerto definido en PORTA."
+        success: "Tres copias repartiéndose el trabajo, y el contador es uno solo porque todas usan el mismo cache. El script de Beto ya se puede jubilar."
+        tips:
+          - title: "Por qué quitarle el puerto a la api"
+            content: "Tres contenedores no pueden ocupar el mismo puerto del servidor. Quien recibe al cliente es el site, que se comunica con las copias por la red del proyecto."
+          - title: "Réplicas"
+            content: "La clave deploy, con replicas adentro, dice cuántos contenedores tiene el servicio. La clave scale hace lo mismo."
+          - title: "Verificar el reparto"
+            content: "Llame a la tienda loja varias veces. El final de la respuesta muestra qué copia atendió."
+        errors:
+          - "Copias de la api en ejecución: {output} de 3"
+          - "La api todavía publica un puerto en el servidor"
+          - "El servicio site todavía no está en ejecución"
+          - "Copias que responden a través del site en el puerto 9090: {output} de 3"
+  i18n.fr: |
+    title: "Du script à Compose"
+    description: "La boutique de Giropops démarre avec un script qu'une seule personne comprend. Transformez ce script en fichier Compose, avec des données qui durent, un ordre de démarrage, une configuration par environnement et trois copies de l'API."
+    groups:
+      containers: conteneurs
+      volumes: volumes
+      redes: réseaux
+    outputs:
+      "porta #": "port #"
+      "saúde:": "santé :"
+      "em uso": "utilisé"
+      "sem uso": "inutilisé"
+      "sem healthcheck": "aucun healthcheck"
+    tasks:
+      - name: "Traduisez le script"
+        description: "Lisez ~/loja/subir.sh et écrivez ~/loja/compose.yaml avec les deux mêmes services, api et cache. Démarrez le tout avec Compose : la boutique loja doit répondre sur localhost:8080."
+        success: "Ce qui était une suite d'étapes est devenu une description de ce qui doit exister. N'importe qui démarre la boutique avec une seule commande."
+        tips:
+          - title: "Une option, une clé"
+            content: "Chaque docker run devient une entrée de services. L'image devient image, -p devient ports, -e devient environment, -v devient volumes, et ce qui suit l'image devient command."
+          - title: "Et le réseau ?"
+            content: "Compose crée un réseau pour le projet, et chaque service est joignable par son nom. Inutile de le déclarer."
+          - title: "Démarrer et vérifier"
+            content: "Dans ~/loja, docker compose config signale les erreurs du fichier et docker compose up -d démarre le tout. Si vous avez lancé le script avant, supprimez ses conteneurs api et cache, car le port 8080 est occupé."
+        errors:
+          - "Compose n'a pas accepté le fichier : {output}"
+          - "Services Compose en marche : {output}. Attendus : api et cache"
+          - "La boutique ne répond pas encore sur localhost:8080"
+      - name: "Faites durer le compteur"
+        description: "Consultez la boutique loja plusieurs fois, lancez docker compose down puis redémarrez : le compteur repart de zéro. Donnez au service cache un volume nommé, déclaré dans le fichier sous le nom dados et monté sur /data."
+        success: "down supprime les conteneurs et le réseau, mais épargne le volume. Seul docker compose down -v efface les données, alors attention à cette option."
+        tips:
+          - title: "Deux endroits"
+            content: "Le service indique où monter le volume, et la section volumes, à la fin du fichier et en dehors de services, déclare qu'il existe."
+          - title: "Appliquer"
+            content: "Relancez docker compose up -d. Compose compare le fichier avec ce qui tourne et ne recrée que ce qui a changé."
+        errors:
+          - "Le fichier ne déclare pas encore le volume dados"
+          - "Le conteneur du cache en marche n'utilise pas encore le volume dados sur /data"
+      - name: "Démarrez dans le bon ordre"
+        description: "Hier, l'API a démarré avant le cache et les premiers clients ont vu une erreur 503. Créez un healthcheck sur le cache et faites attendre l'api jusqu'à ce qu'il soit en bonne santé."
+        success: "Un conteneur en marche ne veut pas dire un service prêt. Le healthcheck montre la différence, et depends_on la respecte."
+        tips:
+          - title: "Comment savoir s'il est prêt"
+            content: "healthcheck exécute une commande dans le conteneur à intervalles réguliers. Avec Redis, redis-cli ping répond dès qu'il accepte les connexions. Utilisez un interval court, par exemple 3s."
+          - title: "Attendre pour de bon"
+            content: "depends_on seul attend que le conteneur démarre. Avec condition: service_healthy, il attend que le healthcheck réussisse."
+        errors:
+          - "Santé du cache en marche : {output}. Attendu : healthy"
+          - "L'api n'attend pas encore que le cache soit en bonne santé (condition actuelle : {output})"
+          - "La boutique ne répond pas sur localhost:8080"
+      - name: "Sortez le port du fichier"
+        description: "En préproduction, la boutique loja utilise le port 9090. Remplacez le port du serveur par la variable PORTA et définissez la valeur 9090 dans ~/loja/.env, pour que le même fichier serve à tous les environnements."
+        success: "Le fichier décrit l'application, et le .env décrit l'environnement. C'est ainsi que le même Compose sert à votre machine comme à la préproduction."
+        tips:
+          - title: "Variables dans Compose"
+            content: "Compose remplace ${NOM} par la valeur de la variable. Il lit automatiquement le fichier .env placé à côté de compose.yaml, avec des lignes NOM=valeur."
+          - title: "De quel côté"
+            content: "Dans ports, le premier nombre est le port du serveur et le second celui du conteneur. Seul le premier change."
+        errors:
+          - "Le port du serveur ne vient pas encore de la variable PORTA"
+          - "Le fichier ~/loja/.env ne définit pas encore PORTA à 9090"
+          - "La boutique ne répond pas encore sur localhost:9090"
+      - name: "Trois copies derrière un site"
+        description: "Préparez la boutique loja pour la promotion : trois réplicas de l'api, sans port publié, derrière un service site avec nginx:1.28-alpine. Le site utilise ~/loja/site.conf sur /etc/nginx/conf.d/default.conf et devient le propriétaire du port défini dans PORTA."
+        success: "Trois copies se partagent le travail, et le compteur est unique parce que toutes utilisent le même cache. Le script de Beto peut maintenant partir à la retraite."
+        tips:
+          - title: "Pourquoi retirer le port de l'api"
+            content: "Trois conteneurs ne peuvent pas occuper le même port du serveur. C'est le site qui reçoit le client, et il parle aux copies par le réseau du projet."
+          - title: "Réplicas"
+            content: "La clé deploy, avec replicas à l'intérieur, indique combien de conteneurs compte le service. La clé scale fait la même chose."
+          - title: "Vérifier la répartition"
+            content: "Appelez la boutique loja plusieurs fois. La fin de la réponse indique quelle copie a répondu."
+        errors:
+          - "Copies de l'api en marche : {output} sur 3"
+          - "L'api publie encore un port sur le serveur"
+          - "Le service site ne tourne pas encore"
+          - "Copies qui répondent via le site sur le port 9090 : {output} sur 3"
+  i18n.zh: |
+    title: "从脚本到 Compose"
+    description: "Giropops 的商店靠一个只有一个人看得懂的脚本启动。把这个脚本改写成 Compose 文件：数据能持久保存，启动有先后顺序，配置随环境而变，API 有三个副本。"
+    groups:
+      containers: 容器
+      volumes: 卷
+      redes: 网络
+    outputs:
+      "porta #": "端口 #"
+      "saúde: ": "健康状态："
+      "em uso": "使用中"
+      "sem uso": "未使用"
+      "sem healthcheck": "未配置 healthcheck"
+    tasks:
+      - name: "翻译这个脚本"
+        description: "阅读 ~/loja/subir.sh，编写 ~/loja/compose.yaml，包含同样的两个服务：api 和 cache。用 Compose 把它们全部启动：商店应该在 localhost:8080 上响应。"
+        success: "原来的一串操作步骤，变成了一份对“应该存在什么”的描述。任何人只用一条命令就能把商店启动起来。"
+        tips:
+          - title: "一个选项，一个键"
+            content: "每条 docker run 对应 services 下的一项。镜像写成 image，-p 写成 ports，-e 写成 environment，-v 写成 volumes，镜像名后面的内容写成 command。"
+          - title: "网络呢？"
+            content: "Compose 会为项目创建一个网络，每个服务都可以通过名字被找到。不需要另外声明。"
+          - title: "启动并检查"
+            content: "在 ~/loja 目录下，docker compose config 会指出文件里的错误，docker compose up -d 会把所有服务启动。如果你之前运行过那个脚本，先删掉它创建的容器 api 和 cache，因为 8080 端口被占用了。"
+        errors:
+          - "Compose 没有接受这个文件：{output}"
+          - "正在运行的 Compose 服务：{output}。应为 api 和 cache"
+          - "商店在 localhost:8080 上还没有响应"
+      - name: "让计数器持久保存"
+        description: "访问几次商店 loja，执行 docker compose down，再重新启动：计数器从头开始了。给服务 cache 加一个命名卷，在文件里声明为 dados，挂载到 /data。"
+        success: "down 会删除容器和网络，但会留下卷。只有 docker compose down -v 才会删除数据，所以用这个选项时要小心。"
+        tips:
+          - title: "两个地方"
+            content: "服务里写卷挂载到哪里；文件末尾、services 之外的 volumes 部分则声明这个卷的存在。"
+          - title: "让改动生效"
+            content: "再执行一次 docker compose up -d。Compose 会把文件和正在运行的内容做对比，只重建有变化的部分。"
+        errors:
+          - "文件里还没有声明卷 dados"
+          - "正在运行的 cache 容器还没有把卷 dados 挂载到 /data"
+      - name: "按正确的顺序启动"
+        description: "昨天 API 比缓存先启动，最早的一批客户看到了 503 错误。给 cache 加一个 healthcheck，让 api 等到它健康之后再启动。"
+        success: "容器在运行，不代表服务已经就绪。healthcheck 能区分这两者，depends_on 则据此行事。"
+        tips:
+          - title: "怎么知道它准备好了"
+            content: "healthcheck 会每隔一段时间在容器里执行一条命令。对 Redis 来说，它能接受连接时，redis-cli ping 就会有响应。interval 设短一点，比如 3s。"
+          - title: "真正地等待"
+            content: "只写 depends_on，等的只是容器启动。加上 condition: service_healthy，才会等到 healthcheck 通过。"
+        errors:
+          - "运行中的 cache 的健康状态：{output}。应为 healthy"
+          - "api 还没有等待 cache 变为健康状态（当前条件：{output}）"
+          - "商店在 localhost:8080 上没有响应"
+      - name: "把端口从文件里拿出来"
+        description: "在预发布环境里，商店使用 9090 端口。把服务器端口换成变量 PORTA，并在 ~/loja/.env 里把它的值设为 9090，这样同一个文件就能用于任何环境。"
+        success: "这个文件描述的是应用，.env 描述的是环境。这样，同一份 Compose 文件既能用在你的机器上，也能用在预发布环境里。"
+        tips:
+          - title: "Compose 里的变量"
+            content: "Compose 会把 ${名称} 替换成变量的值。它会自动读取 compose.yaml 旁边的 .env 文件，里面每行都是 名称=值 的形式。"
+          - title: "改哪一边"
+            content: "在 ports 里，第一个数字是服务器的端口，第二个是容器的端口。只需要改第一个。"
+        errors:
+          - "服务器端口还不是来自变量 PORTA"
+          - "文件 ~/loja/.env 还没有把 PORTA 设为 9090"
+          - "商店在 localhost:9090 上还没有响应"
+      - name: "一个 site 后面的三个副本"
+        description: "为促销活动做好准备：api 要有三个副本，不发布端口，前面放一个使用 nginx:1.28-alpine 的服务 site。site 把 ~/loja/site.conf 用作 /etc/nginx/conf.d/default.conf，并接管 PORTA 定义的端口。"
+        success: "三个副本分担工作，计数器却只有一个，因为它们用的是同一个缓存。Beto 的脚本可以退休了。"
+        tips:
+          - title: "为什么要去掉 api 的端口"
+            content: "三个容器不能占用服务器的同一个端口。接待客户的是 site，它通过项目网络和各个副本通信。"
+          - title: "副本"
+            content: "deploy 这个键下面的 replicas 指定服务有几个容器。scale 这个键也有同样的作用。"
+          - title: "确认请求被分摊了"
+            content: "多访问几次商店 loja。响应的末尾会显示是哪个副本处理的。"
+        errors:
+          - "正在运行的 api 副本：{output}/3"
+          - "api 仍然在服务器上发布了端口"
+          - "服务 site 还没有运行"
+          - "通过 site 在 9090 端口响应的副本：{output}/3"

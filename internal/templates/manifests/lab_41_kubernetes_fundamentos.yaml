@@ -9,7 +9,7 @@ data:
   lab.yaml: |
     name: kubernetes-fundamentos
     title: "Primeiro dia no cluster"
-    description: "Você entrou para a equipe de plataforma da Giropops e recebeu acesso ao cluster. Crie o seu primeiro pod, entre nele, leia logs e descubra por que um pod do time não sobe."
+    description: "Você entrou para a equipe de plataforma da Giropops e recebeu acesso ao cluster. Crie o seu primeiro pod, entre nele, leia logs e descubra por que um pod da equipe não sobe."
     category: kubernetes
     level: iniciante
     duration: 25m
@@ -183,3 +183,295 @@ data:
           - command: "kubectl -n lab-fundamentos get pod site --ignore-not-found -o name | wc -l | tr -d ' '"
             expectedOutput: "0"
             errorMessage: "O pod site ainda existe"
+  i18n.en: |
+    title: "First day on the cluster"
+    description: "You have joined the platform team at Giropops and been given access to the cluster. Create your first pod, get inside it, read logs and find out why one of the team's pods does not start."
+    groups:
+      pods: pods
+    tasks:
+      - name: "See what is already running on the cluster"
+        description: "Your terminal already talks to the cluster, in the team's namespace. List the pods that exist in it."
+        success: "There are two pods: pedidos is healthy and relatorio does not start. The map shows the same thing, and you will take care of relatorio later."
+        tips:
+          - title: "kubectl"
+            content: "Almost everything in Kubernetes follows the format kubectl VERB RESOURCE. To list, the verb is get."
+        errors:
+          - "Waiting for you to list the pods"
+      - name: "Create your first pod"
+        description: "Start a pod named site, with the nginx:1.28-alpine image, and wait for it to become ready."
+        success: "You asked for a pod, and the cluster chose the node, pulled the image and started the container. The READY column tells you when it can work."
+        tips:
+          - title: "Pod"
+            content: "The pod is the smallest unit in Kubernetes: one or more containers that live and die together."
+          - title: "Creating"
+            content: "kubectl run NAME --image=IMAGE creates a pod with one container."
+        errors:
+          - "Waiting for a pod named site with the nginx:1.28-alpine image"
+          - "The site pod is not ready yet"
+      - name: "Get into the pod and change the page"
+        description: "Without recreating the site pod, replace the contents of /usr/share/nginx/html/index.html with a page that has the word Giropops."
+        success: "The page changed, but only inside this pod. If the pod is recreated, the change is gone: what must last goes in the image or in a volume."
+        tips:
+          - title: "Running inside"
+            content: "kubectl exec POD -- COMMAND runs a command inside the container. With -it you open a terminal: kubectl exec -it site -- sh."
+          - title: "Checking"
+            content: "curl is available inside the pod: kubectl exec site -- curl -s localhost shows the page that nginx is serving."
+        errors:
+          - "The page in the site pod does not have the word Giropops yet"
+      - name: "Find the order that failed"
+        description: "The pedidos pod logs every order from the store, and support reported that one of them failed. Find the number of that order and save only the number in ~/pedido.txt."
+        success: "Order 1042, payment declined. An application in a container writes its log to standard output, and Kubernetes keeps it for you to read."
+        tips:
+          - title: "Logs"
+            content: "kubectl logs POD shows what the container wrote to its output. It is the first place to look when something goes wrong."
+          - title: "Filtering"
+            content: "The output is plain text: you can pipe it through grep and search for the word ERRO."
+        errors:
+          - "Waiting for the number of the failed order, on its own, in ~/pedido.txt"
+      - name: "Find out why relatorio does not start"
+        description: "The relatorio pod has been stuck since it was created. Investigate why and get the pod running, without changing its name."
+        success: "It was a typo in the image version. ImagePullBackOff is almost always one of these: the name, the version or the permission to pull."
+        tips:
+          - title: "No logs"
+            content: "The container never started, so there is no log. The events tell the story, at the end of kubectl describe pod relatorio."
+          - title: "The error"
+            content: "Look closely at the name of the image that the cluster tried to pull. The team uses version 1.37 of busybox."
+          - title: "Fixing"
+            content: "The image is one of the few fields you can change in a pod that already exists, with kubectl set image or kubectl edit."
+        errors:
+          - "The relatorio pod is not running yet"
+      - name: "Start the store cache"
+        description: "The store needs a cache. Create the cache pod, with the redis:7-alpine image and the label camada=dados, run redis-cli ping inside it and save the answer in ~/cache.txt. The site pod is no longer needed: remove it."
+        success: "Redis answered PONG and site is gone for good: nobody recreates a standalone pod. That is what a Deployment is for, and it is the subject of the next lab."
+        tips:
+          - title: "Labels"
+            content: "Labels are tags you choose to organize objects. kubectl run accepts the --labels option, and kubectl label works on pods that already exist."
+        errors:
+          - "Waiting for the cache pod with the redis:7-alpine image and the label camada=dados"
+          - "The answer from redis-cli ping is not in ~/cache.txt yet"
+          - "The site pod still exists"
+    outputs:
+      "pronto": "ready"
+      "terminou": "finished"
+      "falhou": "failed"
+      "encerrando": "terminating"
+      "# reinícios": "restarts: #"
+  i18n.es: |
+    title: "Primer día en el clúster"
+    description: "Usted se unió al equipo de plataforma de Giropops y recibió acceso al clúster. Cree su primer pod, entre en él, lea logs y descubra por qué un pod del equipo no arranca."
+    groups:
+      pods: pods
+    tasks:
+      - name: "Vea lo que ya se está ejecutando en el clúster"
+        description: "Su terminal ya habla con el clúster, en el namespace del equipo. Liste los pods que existen en él."
+        success: "Son dos pods: pedidos está sano y relatorio no arranca. El mapa muestra lo mismo, y usted se va a ocupar de relatorio más adelante."
+        tips:
+          - title: "kubectl"
+            content: "Casi todo en Kubernetes sigue el formato kubectl VERBO RECURSO. Para listar, el verbo es get."
+        errors:
+          - "Aún falta listar los pods"
+      - name: "Cree su primer pod"
+        description: "Inicie un pod llamado site, con la imagen nginx:1.28-alpine, y espere a que esté listo."
+        success: "Usted pidió un pod, y el clúster eligió el nodo, descargó la imagen e inició el contenedor. La columna READY dice cuándo puede trabajar."
+        tips:
+          - title: "Pod"
+            content: "El pod es la unidad más pequeña de Kubernetes: uno o más contenedores que nacen y mueren juntos."
+          - title: "Crear"
+            content: "kubectl run NOMBRE --image=IMAGEN crea un pod con un contenedor."
+        errors:
+          - "Se espera un pod llamado site con la imagen nginx:1.28-alpine"
+          - "El pod site todavía no está listo"
+      - name: "Entre al pod y cambie la página"
+        description: "Sin recrear el pod site, reemplace el contenido de /usr/share/nginx/html/index.html por una página que tenga la palabra Giropops."
+        success: "La página cambió, pero solo dentro de este pod. Si el pod se recrea, el cambio desaparece: lo que tiene que durar va en la imagen o en un volumen."
+        tips:
+          - title: "Ejecutar dentro"
+            content: "kubectl exec POD -- COMANDO ejecuta un comando dentro del contenedor. Con -it usted abre una terminal: kubectl exec -it site -- sh."
+          - title: "Verificar"
+            content: "curl existe dentro del pod: kubectl exec site -- curl -s localhost muestra la página que nginx está sirviendo."
+        errors:
+          - "La página del pod site todavía no tiene la palabra Giropops"
+      - name: "Encuentre el pedido que falló"
+        description: "El pod pedidos registra cada pedido de la tienda, y soporte avisó que uno de ellos dio error. Descubra el número de ese pedido y guarde solo el número en ~/pedido.txt."
+        success: "Pedido 1042, pago rechazado. Una aplicación en contenedor escribe el log en la salida estándar, y Kubernetes lo guarda para que usted lo consulte."
+        tips:
+          - title: "Logs"
+            content: "kubectl logs POD muestra lo que el contenedor escribió en la salida. Es el primer lugar donde mirar cuando algo sale mal."
+          - title: "Filtrar"
+            content: "La salida es texto común: se puede pasar por grep y buscar la palabra ERRO."
+        errors:
+          - "Se espera el número del pedido con error, solo, en ~/pedido.txt"
+      - name: "Descubra por qué relatorio no arranca"
+        description: "El pod relatorio está atascado desde que se creó. Investigue el motivo y deje el pod en ejecución, sin cambiarle el nombre."
+        success: "Era un error de tipeo en la versión de la imagen. ImagePullBackOff casi siempre es eso: nombre, versión o permiso para descargar."
+        tips:
+          - title: "Sin logs"
+            content: "El contenedor ni siquiera llegó a arrancar, así que no hay log. Quienes cuentan esta historia son los eventos, al final de kubectl describe pod relatorio."
+          - title: "El error"
+            content: "Lea con calma el nombre de la imagen que el clúster intentó descargar. El equipo usa la versión 1.37 de busybox."
+          - title: "Corregir"
+            content: "La imagen es uno de los pocos campos que se pueden cambiar en un pod que ya existe, con kubectl set image o kubectl edit."
+        errors:
+          - "El pod relatorio todavía no está en ejecución"
+      - name: "Inicie el caché de la tienda"
+        description: "La tienda necesita un caché. Cree el pod cache, con la imagen redis:7-alpine y el label camada=dados, ejecute redis-cli ping dentro de él y guarde la respuesta en ~/cache.txt. El pod site ya no hace falta: elimínelo."
+        success: "Redis respondió PONG y site desapareció para siempre: nadie recrea un pod suelto. De eso se encarga el Deployment, el tema del próximo laboratorio."
+        tips:
+          - title: "Labels"
+            content: "Los labels son etiquetas que usted elige para organizar los objetos. kubectl run acepta la opción --labels, y kubectl label funciona en pods que ya existen."
+        errors:
+          - "Se espera el pod cache con la imagen redis:7-alpine y el label camada=dados"
+          - "La respuesta de redis-cli ping todavía no está en ~/cache.txt"
+          - "El pod site todavía existe"
+    outputs:
+      "pronto": "listo"
+      "terminou": "terminó"
+      "falhou": "falló"
+      "encerrando": "terminando"
+      "# reinícios": "reinicios: #"
+  i18n.fr: |
+    title: "Premier jour sur le cluster"
+    description: "Vous venez de rejoindre l'équipe plateforme de Giropops et vous avez reçu l'accès au cluster. Créez votre premier pod, entrez dedans, lisez des logs et trouvez pourquoi un pod de l'équipe ne démarre pas."
+    groups:
+      pods: pods
+    tasks:
+      - name: "Regardez ce qui tourne déjà sur le cluster"
+        description: "Votre terminal parle déjà au cluster, dans le namespace de l'équipe. Listez les pods qui s'y trouvent."
+        success: "Il y a deux pods : pedidos est en bonne santé et relatorio ne démarre pas. La carte montre la même chose, et vous vous occuperez de relatorio plus tard."
+        tips:
+          - title: "kubectl"
+            content: "Presque tout dans Kubernetes suit le format kubectl VERBE RESSOURCE. Pour lister, le verbe est get."
+        errors:
+          - "Il vous reste à lister les pods"
+      - name: "Créez votre premier pod"
+        description: "Démarrez un pod nommé site, avec l'image nginx:1.28-alpine, et attendez qu'il soit prêt."
+        success: "Vous avez demandé un pod, et le cluster a choisi le nœud, téléchargé l'image et démarré le conteneur. La colonne READY indique quand il peut travailler."
+        tips:
+          - title: "Pod"
+            content: "Le pod est la plus petite unité de Kubernetes : un ou plusieurs conteneurs qui naissent et meurent ensemble."
+          - title: "Créer"
+            content: "kubectl run NOM --image=IMAGE crée un pod avec un conteneur."
+        errors:
+          - "En attente d'un pod nommé site avec l'image nginx:1.28-alpine"
+          - "Le pod site n'est pas encore prêt"
+      - name: "Entrez dans le pod et changez la page"
+        description: "Sans recréer le pod site, remplacez le contenu de /usr/share/nginx/html/index.html par une page qui contient le mot Giropops."
+        success: "La page a changé, mais seulement dans ce pod. S'il est recréé, le changement disparaît : ce qui doit durer va dans l'image ou dans un volume."
+        tips:
+          - title: "Exécuter à l'intérieur"
+            content: "kubectl exec POD -- COMMANDE exécute une commande dans le conteneur. Avec -it, vous ouvrez un terminal : kubectl exec -it site -- sh."
+          - title: "Vérifier"
+            content: "curl est disponible dans le pod : kubectl exec site -- curl -s localhost affiche la page que nginx sert."
+        errors:
+          - "La page du pod site ne contient pas encore le mot Giropops"
+      - name: "Trouvez la commande client qui a échoué"
+        description: "Le pod pedidos enregistre chaque commande passée à la boutique, et le support a signalé que l'une d'elles a échoué. Trouvez le numéro de cette commande et écrivez uniquement ce numéro dans ~/pedido.txt."
+        success: "Commande 1042, paiement refusé. Une application en conteneur écrit son log sur la sortie standard, et Kubernetes le conserve pour que vous puissiez le consulter."
+        tips:
+          - title: "Logs"
+            content: "kubectl logs POD affiche ce que le conteneur a écrit sur sa sortie. C'est le premier endroit où regarder quand quelque chose se passe mal."
+          - title: "Filtrer"
+            content: "La sortie est du texte brut : vous pouvez la passer dans grep et chercher le mot ERRO."
+        errors:
+          - "En attente du numéro de la commande client en erreur, seul, dans ~/pedido.txt"
+      - name: "Trouvez pourquoi relatorio ne démarre pas"
+        description: "Le pod relatorio est bloqué depuis sa création. Cherchez pourquoi et faites tourner le pod, sans changer son nom."
+        success: "C'était une faute de frappe dans la version de l'image. ImagePullBackOff, c'est presque toujours cela : le nom, la version ou le droit de télécharger."
+        tips:
+          - title: "Pas de logs"
+            content: "Le conteneur n'a même pas démarré, il n'y a donc pas de log. Ce sont les événements qui racontent l'histoire, à la fin de kubectl describe pod relatorio."
+          - title: "L'erreur"
+            content: "Lisez attentivement le nom de l'image que le cluster a essayé de télécharger. L'équipe utilise la version 1.37 de busybox."
+          - title: "Corriger"
+            content: "L'image est l'un des rares champs modifiables sur un pod qui existe déjà, avec kubectl set image ou kubectl edit."
+        errors:
+          - "Le pod relatorio ne tourne pas encore"
+      - name: "Démarrez le cache de la boutique"
+        description: "La boutique a besoin d'un cache. Créez le pod cache, avec l'image redis:7-alpine et le label camada=dados, exécutez redis-cli ping dedans et enregistrez la réponse dans ~/cache.txt. Le pod site n'est plus nécessaire : supprimez-le."
+        success: "Redis a répondu PONG et site a disparu pour de bon : personne ne recrée un pod isolé. C'est le rôle du Deployment, le sujet du prochain lab."
+        tips:
+          - title: "Labels"
+            content: "Les labels sont des étiquettes que vous choisissez pour organiser les objets. kubectl run accepte l'option --labels, et kubectl label fonctionne sur les pods qui existent déjà."
+        errors:
+          - "En attente du pod cache avec l'image redis:7-alpine et le label camada=dados"
+          - "La réponse de redis-cli ping n'est pas encore dans ~/cache.txt"
+          - "Le pod site existe encore"
+    outputs:
+      "pronto": "prêt"
+      "terminou": "terminé"
+      "falhou": "en échec"
+      "encerrando": "en cours d'arrêt"
+      "# reinícios": "redémarrages : #"
+  i18n.zh: |
+    title: "集群上的第一天"
+    description: "你加入了 Giropops 的平台团队，拿到了集群的访问权限。创建你的第一个 pod，进到里面，读日志，再查明团队的一个 pod 为什么起不来。"
+    groups:
+      pods: pods
+    tasks:
+      - name: "看看集群里已经在跑什么"
+        description: "你的终端已经连上集群，并且就在团队的 namespace 里。列出其中已有的 pod。"
+        success: "一共两个 pod：pedidos 运行正常，relatorio 起不来。地图上显示的也是这样，relatorio 稍后由你来处理。"
+        tips:
+          - title: "kubectl"
+            content: "Kubernetes 里几乎所有操作都遵循 kubectl VERB RESOURCE 的格式。要列出资源，动词是 get。"
+        errors:
+          - "还没有列出 pod"
+      - name: "创建你的第一个 pod"
+        description: "启动一个名为 site 的 pod，使用镜像 nginx:1.28-alpine，并等它就绪。"
+        success: "你提出要一个 pod，集群就选好节点、拉取镜像、启动容器。READY 这一列告诉你它什么时候可以干活。"
+        tips:
+          - title: "Pod"
+            content: "pod 是 Kubernetes 的最小单元：一个或多个同生共死的容器。"
+          - title: "创建"
+            content: "kubectl run NAME --image=IMAGE 会创建一个只含一个容器的 pod。"
+        errors:
+          - "等待名为 site 的 pod：镜像为 nginx:1.28-alpine"
+          - "pod site 还没有就绪"
+      - name: "进入 pod，修改页面"
+        description: "不要重建 pod site，把 /usr/share/nginx/html/index.html 的内容换成一个包含 Giropops 这个词的页面。"
+        success: "页面变了，但只在这个 pod 里。pod 一旦重建，改动就没了：需要长期保留的东西，要放进镜像或者卷里。"
+        tips:
+          - title: "在容器内执行"
+            content: "kubectl exec POD -- COMMAND 会在容器里执行一条命令。加上 -it 可以打开一个终端：kubectl exec -it site -- sh。"
+          - title: "验证"
+            content: "pod 里有 curl：kubectl exec site -- curl -s localhost 会显示 nginx 当前提供的页面。"
+        errors:
+          - "pod site 的页面里还没有 Giropops 这个词"
+      - name: "找出失败的订单"
+        description: "pod pedidos 记录商店的每一笔订单，支持团队说其中一笔出错了。找出这笔订单的编号，只把编号写入 ~/pedido.txt。"
+        success: "订单 1042，支付被拒。容器里的应用把日志写到标准输出，Kubernetes 会替你保存，随时可查。"
+        tips:
+          - title: "日志"
+            content: "kubectl logs POD 显示容器写到输出的内容。出了问题，先看这里。"
+          - title: "过滤"
+            content: "输出就是普通文本：可以交给 grep，查找 ERRO 这个词。"
+        errors:
+          - "等待 ~/pedido.txt：里面只写出错订单的编号"
+      - name: "查明 relatorio 为什么起不来"
+        description: "pod relatorio 从创建起就一直卡着。查出原因，让这个 pod 跑起来，不要改它的名字。"
+        success: "原来是镜像版本号敲错了。ImagePullBackOff 几乎都是这几种原因：名称、版本，或者拉取权限。"
+        tips:
+          - title: "没有日志"
+            content: "容器根本没启动，所以没有日志。来龙去脉要看事件，就在 kubectl describe pod relatorio 输出的末尾。"
+          - title: "错在哪里"
+            content: "仔细看集群尝试拉取的镜像名。团队用的是 busybox 的 1.37 版本。"
+          - title: "修正"
+            content: "镜像是已有 pod 上少数几个可以修改的字段之一，用 kubectl set image 或 kubectl edit 来改。"
+        errors:
+          - "pod relatorio 还没有运行起来"
+      - name: "启动商店的缓存"
+        description: "商店需要一个缓存。创建 pod cache，使用镜像 redis:7-alpine，带上 label camada=dados，在里面运行 redis-cli ping，并把返回结果保存到 ~/cache.txt。pod site 已经用不上了：删掉它。"
+        success: "Redis 回了 PONG，site 也彻底消失了：单独的 pod 没人会帮你重建。负责这件事的是 Deployment，也就是下一个实验的主题。"
+        tips:
+          - title: "Label"
+            content: "label 是你自己选的标签，用来给对象分类。kubectl run 支持 --labels 选项，kubectl label 则可以用在已有的 pod 上。"
+        errors:
+          - "等待 pod cache：镜像为 redis:7-alpine，label 为 camada=dados"
+          - "redis-cli ping 的返回结果还没有写入 ~/cache.txt"
+          - "pod site 仍然存在"
+    outputs:
+      "pronto": "就绪"
+      "terminou": "已结束"
+      "falhou": "失败"
+      "encerrando": "正在终止"
+      "# reinícios": "重启 # 次"

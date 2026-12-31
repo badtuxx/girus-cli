@@ -227,3 +227,330 @@ data:
           - command: "curl -s -m 3 http://api.giropops.internal:8080 | grep -c 'api de fretes ok'"
             expectedOutput: "1"
             errorMessage: "O nome api.giropops.internal parou de funcionar. Ele ainda precisa da linha no /etc/hosts"
+  i18n.en: |
+    title: "Is it always DNS?"
+    description: "Nobody knows where one service listens, another only answers to itself, and the site opens in its old version. Follow the connection step by step, from the port to the name, until you find each fault."
+    groups:
+      serviços: services
+      nomes: names
+      anotações: notes
+    outputs:
+      "loja, versao antiga": "store, old version"
+      "loja, versao nova": "store, new version"
+      "api de fretes ok": "shipping API ok"
+      "ainda não existe": "does not exist yet"
+      "não resolve": "does not resolve"
+      "escuta em": "listening on"
+      "escrito": "written"
+      "no ar": "running"
+      "parado": "not running"
+    tasks:
+      - name: "Which port does it listen on?"
+        description: "The catalogo service is running on this server, but the documentation is gone. Find the port it listens on, access it over HTTP and save the response to ~/catalogo.txt."
+        success: "ss answers with no guessing: port, address and process. It is the first command to run when a service seems to have vanished."
+        tips:
+          - title: "Who is listening"
+            content: "ss shows the connections. With -tln, only the listening TCP ports, with numbers. With -p, the process name too."
+          - title: "Talking over HTTP"
+            content: "curl http://localhost:PORT shows the response on the screen. The > sign sends it to a file."
+        errors:
+          - "Waiting for the catalog response in ~/catalogo.txt"
+          - "The content of ~/catalogo.txt is not the response of the catalogo service"
+      - name: "A name before DNS"
+        description: "The shipping API (fretes) answers on 127.0.0.2, port 8080, but the DNS record will only be published tomorrow. Make the name api.giropops.internal work today, on this server only."
+        success: "It works only on this machine, and it is easy to forget. Keep this in mind: it comes back at the end of the lab."
+        tips:
+          - title: "Before DNS"
+            content: "Linux checks the /etc/hosts file before asking DNS. Each line has an IP and one or more names."
+          - title: "How to edit it here"
+            content: "Use nano, or append a line with >>. sed -i does not work on this file, because the container mounts it from outside."
+          - title: "Checking"
+            content: "getent hosts NAME shows what the system finds, the same way programs ask."
+        errors:
+          - "The name api.giropops.internal does not lead to 127.0.0.2 yet. Now: {output}"
+          - "The name resolves, but the API did not answer on port 8080"
+      - name: "It works on my machine"
+        description: "The payments service, pagamentos, answers on localhost:9090, but nobody from outside can reach it. Make it accept connections on the server's IP. The configuration is in ~/pagamentos/pagamentos.conf, and ~/pagamentos/reiniciar applies the change."
+        success: "Listening on 127.0.0.1 protects internal services and confuses whoever is publishing one. In containers, this is a classic cause of a port that does not answer."
+        tips:
+          - title: "Compare the two paths"
+            content: "hostname -I shows the server's IP. Test curl with it and with localhost."
+          - title: "The listening address"
+            content: "In ss -tln, the Local Address column says who the service answers to. 127.0.0.1 only accepts those on the machine itself."
+          - title: "All addresses"
+            content: "0.0.0.0 means every network interface of the server."
+        errors:
+          - "The pagamentos service is not listening on port 9090. Run ~/pagamentos/reiniciar"
+          - "The pagamentos service does not answer on the server's IP yet"
+      - name: "Refused or no answer?"
+        description: "The store depends on fila, the queue (127.0.0.3:5672), on cache (127.0.0.3:6379) and on banco, the database (127.0.0.4:5432). Test the connection to each one and write three lines to ~/dependencias.txt in the format name=state. The possible states are aberta (open), recusada (refused) and sem-resposta (no answer)."
+        success: "Refused tells you to look at the service. No answer tells you to look at the firewall, the route or a stuck process. Knowing the difference cuts the search in half."
+        tips:
+          - title: "Testing only the connection"
+            content: "nc -zv IP PORT tries to connect and reports the result, without sending anything."
+          - title: "Do not wait forever"
+            content: "-w 3 gives up after 3 seconds. If it gave up, nobody answered, not even to refuse."
+          - title: "What each one means"
+            content: "Connection refused: the machine answered that there is nobody on the port. Timeout: the request got lost on the way or the service is stuck."
+        errors:
+          - "Lines in the format name=state in ~/dependencias.txt: {output} of 3"
+          - "Correct states: {output} of 3. Test each address again"
+      - name: "The site opens in its old version"
+        description: "The new store was published and DNS has already changed, but on this server http://loja.giropops.internal still opens the old version. Find out why the two disagree and fix it. The address must come from DNS, not from a fixed value."
+        success: "It was not DNS: it was a temporary line nobody removed. dig ignores /etc/hosts, and that is why the two disagreed."
+        tips:
+          - title: "Ask both"
+            content: "dig +short NAME asks DNS directly. getent hosts NAME follows the path programs take. Compare the answers."
+          - title: "Who answers first"
+            content: "If dig is right and getent is wrong, something answered before DNS. You used that file in the second task."
+          - title: "Removing the line"
+            content: "In nano, Ctrl+K deletes the whole line, Ctrl+O saves and Ctrl+X exits. Do not delete the api line."
+        errors:
+          - "The store address still comes from a fixed value on this server, not from DNS"
+          - "http://loja.giropops.internal does not open the new version yet"
+          - "The name api.giropops.internal stopped working. It still needs its line in /etc/hosts"
+  i18n.es: |
+    title: "¿Siempre es el DNS?"
+    description: "De un servicio nadie sabe dónde atiende, otro solo se responde a sí mismo, y el sitio se abre en la versión vieja. Siga la conexión paso a paso, del puerto al nombre, hasta encontrar cada falla."
+    groups:
+      serviços: servicios
+      nomes: nombres
+      anotações: notas
+    outputs:
+      "loja, versao antiga": "tienda, versión antigua"
+      "loja, versao nova": "tienda, versión nueva"
+      "api de fretes ok": "API de envíos ok"
+      "ainda não existe": "todavía no existe"
+      "não resolve": "no resuelve"
+      "escuta em": "escucha en"
+      "no ar": "en ejecución"
+      "parado": "detenido"
+    tasks:
+      - name: "¿En qué puerto atiende?"
+        description: "El servicio catalogo está en ejecución en este servidor, pero la documentación desapareció. Descubra el puerto en el que escucha, acceda por HTTP y guarde la respuesta en ~/catalogo.txt."
+        success: "ss responde sin adivinar: puerto, dirección y proceso. Es el primer comando cuando un servicio parece haber desaparecido."
+        tips:
+          - title: "Quién está escuchando"
+            content: "ss muestra las conexiones. Con -tln, solo los puertos TCP en escucha, con números. Con -p, también el nombre del proceso."
+          - title: "Conversar por HTTP"
+            content: "curl http://localhost:PUERTO muestra la respuesta en la pantalla. El signo > la envía a un archivo."
+        errors:
+          - "Esperando la respuesta del catálogo en ~/catalogo.txt"
+          - "El contenido de ~/catalogo.txt no es la respuesta del servicio catalogo"
+      - name: "Un nombre antes del DNS"
+        description: "La API de envíos (fretes) atiende en 127.0.0.2, puerto 8080, pero el registro en el DNS no sale hasta mañana. Haga que el nombre api.giropops.internal funcione hoy, solo en este servidor."
+        success: "Funciona solo en esta máquina, y es fácil de olvidar. Guarde este dato: vuelve al final del laboratorio."
+        tips:
+          - title: "Antes del DNS"
+            content: "Linux consulta el archivo /etc/hosts antes de preguntarle al DNS. Cada línea tiene una IP y uno o más nombres."
+          - title: "Cómo editar aquí"
+            content: "Use nano, o agregue una línea con >>. sed -i no funciona en este archivo, porque el contenedor lo monta desde afuera."
+          - title: "Verificar"
+            content: "getent hosts NOMBRE muestra lo que el sistema encuentra, de la misma forma en que preguntan los programas."
+        errors:
+          - "El nombre api.giropops.internal todavía no lleva a 127.0.0.2. Ahora: {output}"
+          - "El nombre se resuelve, pero la API no respondió en el puerto 8080"
+      - name: "Funciona en mi máquina"
+        description: "El servicio de pagos, pagamentos, responde en localhost:9090, pero nadie de afuera logra acceder. Haga que acepte conexiones por la IP del servidor. La configuración está en ~/pagamentos/pagamentos.conf, y ~/pagamentos/reiniciar aplica el cambio."
+        success: "Escuchar en 127.0.0.1 protege servicios internos y confunde a quien publica uno. En contenedores, esta es una causa clásica de puerto que no responde."
+        tips:
+          - title: "Compare los dos caminos"
+            content: "hostname -I muestra la IP del servidor. Pruebe curl con ella y con localhost."
+          - title: "La dirección de escucha"
+            content: "En ss -tln, la columna Local Address dice a quién atiende el servicio. 127.0.0.1 solo acepta a quien está en la propia máquina."
+          - title: "Todas las direcciones"
+            content: "0.0.0.0 significa todas las interfaces de red del servidor."
+        errors:
+          - "El servicio pagamentos no está escuchando en el puerto 9090. Ejecute ~/pagamentos/reiniciar"
+          - "El servicio pagamentos todavía no responde por la IP del servidor"
+      - name: "¿Rechazada o sin respuesta?"
+        description: "La tienda depende de fila, la cola (127.0.0.3:5672), de cache (127.0.0.3:6379) y de banco, la base de datos (127.0.0.4:5432). Pruebe la conexión con cada uno y escriba en ~/dependencias.txt tres líneas con el formato nombre=estado. Los estados posibles son aberta (abierta), recusada (rechazada) y sem-resposta (sin respuesta)."
+        success: "Rechazada significa que hay que mirar el servicio. Sin respuesta, que hay que mirar el firewall, la ruta o un proceso colgado. Saber la diferencia reduce la búsqueda a la mitad."
+        tips:
+          - title: "Probar solo la conexión"
+            content: "nc -zv IP PUERTO intenta conectar e informa el resultado, sin enviar nada."
+          - title: "No espere para siempre"
+            content: "-w 3 abandona después de 3 segundos. Si abandonó, nadie respondió, ni siquiera para rechazar."
+          - title: "Qué quiere decir cada uno"
+            content: "Connection refused: la máquina respondió que no hay nadie en el puerto. Timeout: la solicitud se perdió en el camino o el servicio está colgado."
+        errors:
+          - "Líneas con el formato nombre=estado en ~/dependencias.txt: {output} de 3"
+          - "Estados correctos: {output} de 3. Pruebe cada dirección de nuevo"
+      - name: "El sitio se abre en la versión vieja"
+        description: "La tienda nueva fue publicada y el DNS ya cambió, pero en este servidor http://loja.giropops.internal todavía abre la versión antigua. Descubra por qué los dos no coinciden y corríjalo. La dirección debe venir del DNS, no de un valor fijo."
+        success: "No era el DNS: era una línea temporal que nadie quitó. dig ignora /etc/hosts, y por eso los dos no coincidían."
+        tips:
+          - title: "Pregúnteles a los dos"
+            content: "dig +short NOMBRE le pregunta directo al DNS. getent hosts NOMBRE sigue el camino de los programas. Compare las respuestas."
+          - title: "Quién responde primero"
+            content: "Si dig está bien y getent está mal, algo respondió antes que el DNS. Usted usó ese archivo en la segunda tarea."
+          - title: "Quitar la línea"
+            content: "En nano, Ctrl+K borra la línea completa, Ctrl+O guarda y Ctrl+X sale. No borre la línea de la api."
+        errors:
+          - "La dirección de la tienda todavía está fija en este servidor, fuera del DNS"
+          - "http://loja.giropops.internal todavía no abre la versión nueva"
+          - "El nombre api.giropops.internal dejó de funcionar. Todavía necesita la línea en /etc/hosts"
+  i18n.fr: |
+    title: "C'est toujours le DNS ?"
+    description: "Un service dont personne ne sait où il écoute, un autre qui ne répond qu'à lui-même, et le site qui s'ouvre dans son ancienne version. Suivez la connexion pas à pas, du port au nom, jusqu'à trouver chaque panne."
+    groups:
+      serviços: services
+      nomes: noms
+      anotações: notes
+    outputs:
+      "loja, versao antiga": "boutique, ancienne version"
+      "loja, versao nova": "boutique, nouvelle version"
+      "api de fretes ok": "API de livraison ok"
+      "ainda não existe": "n'existe pas encore"
+      "não resolve": "ne se résout pas"
+      "escuta em": "écoute sur"
+      "escrito": "écrit"
+      "no ar": "en marche"
+      "parado": "à l'arrêt"
+    tasks:
+      - name: "Sur quel port écoute-t-il ?"
+        description: "Le service catalogo tourne sur ce serveur, mais la documentation a disparu. Trouvez le port sur lequel il écoute, accédez-y en HTTP et enregistrez la réponse dans ~/catalogo.txt."
+        success: "ss répond sans deviner : port, adresse et processus. C'est la première commande à lancer quand un service semble avoir disparu."
+        tips:
+          - title: "Qui écoute"
+            content: "ss affiche les connexions. Avec -tln, seulement les ports TCP en écoute, sous forme de numéros. Avec -p, le nom du processus aussi."
+          - title: "Parler en HTTP"
+            content: "curl http://localhost:PORT affiche la réponse à l'écran. Le signe > l'envoie dans un fichier."
+        errors:
+          - "En attente de la réponse du catalogue dans ~/catalogo.txt"
+          - "Le contenu de ~/catalogo.txt n'est pas la réponse du service catalogo"
+      - name: "Un nom avant le DNS"
+        description: "L'API de livraison (fretes) répond sur 127.0.0.2, port 8080, mais l'enregistrement DNS ne sera publié que demain. Faites fonctionner le nom api.giropops.internal dès aujourd'hui, sur ce serveur uniquement."
+        success: "Cela ne fonctionne que sur cette machine, et c'est facile à oublier. Retenez cette information : elle revient à la fin du lab."
+        tips:
+          - title: "Avant le DNS"
+            content: "Linux consulte le fichier /etc/hosts avant d'interroger le DNS. Chaque ligne contient une IP et un ou plusieurs noms."
+          - title: "Comment l'éditer ici"
+            content: "Utilisez nano, ou ajoutez une ligne avec >>. sed -i ne fonctionne pas sur ce fichier, parce que le conteneur le monte depuis l'extérieur."
+          - title: "Vérifier"
+            content: "getent hosts NOM affiche ce que le système trouve, de la même façon que les programmes le demandent."
+        errors:
+          - "Le nom api.giropops.internal ne mène pas encore à 127.0.0.2. Actuellement : {output}"
+          - "Le nom est résolu, mais l'API n'a pas répondu sur le port 8080"
+      - name: "Ça marche sur ma machine"
+        description: "Le service de paiement, pagamentos, répond sur localhost:9090, mais personne ne peut y accéder de l'extérieur. Faites en sorte qu'il accepte les connexions sur l'IP du serveur. La configuration se trouve dans ~/pagamentos/pagamentos.conf, et ~/pagamentos/reiniciar applique le changement."
+        success: "Écouter sur 127.0.0.1 protège les services internes et déroute ceux qui veulent en publier un. Dans les conteneurs, c'est une cause classique de port qui ne répond pas."
+        tips:
+          - title: "Comparez les deux chemins"
+            content: "hostname -I affiche l'IP du serveur. Testez curl avec elle et avec localhost."
+          - title: "L'adresse d'écoute"
+            content: "Dans ss -tln, la colonne Local Address indique à qui le service répond. 127.0.0.1 n'accepte que ceux qui sont sur la machine elle-même."
+          - title: "Toutes les adresses"
+            content: "0.0.0.0 désigne toutes les interfaces réseau du serveur."
+        errors:
+          - "Le service pagamentos n'écoute pas sur le port 9090. Lancez ~/pagamentos/reiniciar"
+          - "Le service pagamentos ne répond pas encore sur l'IP du serveur"
+      - name: "Refusée ou sans réponse ?"
+        description: "La boutique dépend de fila, la file d'attente (127.0.0.3:5672), de cache (127.0.0.3:6379) et de banco, la base de données (127.0.0.4:5432). Testez la connexion à chacun et écrivez dans ~/dependencias.txt trois lignes au format nom=état. Les états possibles sont aberta (ouverte), recusada (refusée) et sem-resposta (sans réponse)."
+        success: "Refusée, cela vous dit de regarder le service. Sans réponse, de regarder le pare-feu, la route ou un processus bloqué. Connaître la différence réduit la recherche de moitié."
+        tips:
+          - title: "Tester seulement la connexion"
+            content: "nc -zv IP PORT essaie de se connecter et donne le résultat, sans rien envoyer."
+          - title: "N'attendez pas indéfiniment"
+            content: "-w 3 abandonne après 3 secondes. S'il a abandonné, personne n'a répondu, même pas pour refuser."
+          - title: "Ce que chacun veut dire"
+            content: "Connection refused : la machine a répondu qu'il n'y a personne sur le port. Timeout : la requête s'est perdue en chemin ou le service est bloqué."
+        errors:
+          - "Lignes au format nom=état dans ~/dependencias.txt : {output} sur 3"
+          - "États corrects : {output} sur 3. Testez de nouveau chaque adresse"
+      - name: "Le site s'ouvre dans son ancienne version"
+        description: "La nouvelle boutique a été publiée et le DNS a déjà changé, mais sur ce serveur http://loja.giropops.internal ouvre encore l'ancienne version. Trouvez pourquoi les deux ne sont pas d'accord et corrigez. L'adresse doit venir du DNS, pas d'une valeur fixe."
+        success: "Ce n'était pas le DNS : c'était une ligne temporaire que personne n'avait retirée. dig ignore /etc/hosts, et c'est pour cela que les deux n'étaient pas d'accord."
+        tips:
+          - title: "Interrogez les deux"
+            content: "dig +short NOM interroge directement le DNS. getent hosts NOM suit le chemin des programmes. Comparez les réponses."
+          - title: "Qui répond en premier"
+            content: "Si dig a raison et que getent a tort, quelque chose a répondu avant le DNS. Vous avez utilisé ce fichier dans la deuxième tâche."
+          - title: "Retirer la ligne"
+            content: "Dans nano, Ctrl+K supprime la ligne entière, Ctrl+O enregistre et Ctrl+X quitte. Ne supprimez pas la ligne de l'api."
+        errors:
+          - "L'adresse de la boutique est encore fixée sur ce serveur, hors du DNS"
+          - "http://loja.giropops.internal n'ouvre pas encore la nouvelle version"
+          - "Le nom api.giropops.internal ne fonctionne plus. Il a encore besoin de sa ligne dans /etc/hosts"
+  i18n.zh: |
+    title: "每次都是 DNS 的错吗？"
+    description: "一个服务没人知道它监听在哪里，另一个只对自己有响应，网站打开的还是旧版本。顺着连接一步一步查，从端口查到域名，直到找出每一处故障。"
+    groups:
+      serviços: 服务
+      nomes: 域名
+      anotações: 笔记
+    outputs:
+      "loja, versao antiga": "商店（旧版本）"
+      "loja, versao nova": "商店（新版本）"
+      "api de fretes ok": "运费 API ok"
+      "ainda não existe": "还不存在"
+      "não resolve": "无法解析"
+      "escuta em": "监听"
+      "escrito": "已写入"
+      "no ar": "运行中"
+      "parado": "未运行"
+    tasks:
+      - name: "它监听在哪个端口？"
+        description: "catalogo 服务正在这台服务器上运行，但文档不见了。找出它监听的端口，用 HTTP 访问它，把响应保存到 ~/catalogo.txt。"
+        success: "ss 的回答不需要猜：端口、地址和进程都有。当一个服务像是消失了的时候，第一条命令就该用它。"
+        tips:
+          - title: "谁在监听"
+            content: "ss 显示连接。加上 -tln，只显示正在监听的 TCP 端口，并以数字显示。加上 -p，还会显示进程名。"
+          - title: "用 HTTP 对话"
+            content: "curl http://localhost:端口 把响应显示在屏幕上。符号 > 把它写入文件。"
+        errors:
+          - "等待你把 catalogo 服务的响应保存到 ~/catalogo.txt"
+          - "~/catalogo.txt 的内容不是 catalogo 服务的响应"
+      - name: "赶在 DNS 之前的域名"
+        description: "运费 API（fretes）在 127.0.0.2 的 8080 端口提供服务，但 DNS 记录明天才会生效。让域名 api.giropops.internal 今天就能用，只在这台服务器上生效。"
+        success: "它只在这台机器上有效，而且很容易被忘掉。记住这一点：实验最后还会用到它。"
+        tips:
+          - title: "在 DNS 之前"
+            content: "Linux 在查询 DNS 之前，会先查 /etc/hosts 文件。每行有一个 IP 和一个或多个名字。"
+          - title: "在这里怎么编辑"
+            content: "用 nano，或者用 >> 追加一行。sed -i 对这个文件不起作用，因为它是容器从外部挂载进来的。"
+          - title: "检查"
+            content: "getent hosts 名字 显示系统查到的结果，和程序查询的方式一样。"
+        errors:
+          - "域名 api.giropops.internal 还没有指向 127.0.0.2。现在：{output}"
+          - "域名可以解析，但 API 没有在 8080 端口上响应"
+      - name: "在我机器上能跑"
+        description: "支付服务 pagamentos 在 localhost:9090 上有响应，但外部谁也访问不了。让它接受通过服务器 IP 发来的连接。配置在 ~/pagamentos/pagamentos.conf 中，运行 ~/pagamentos/reiniciar 可以应用改动。"
+        success: "监听 127.0.0.1 可以保护内部服务，也会让想对外发布服务的人摸不着头脑。在容器里，这是端口没有响应的经典原因。"
+        tips:
+          - title: "对比两条路径"
+            content: "hostname -I 显示服务器的 IP。分别用它和 localhost 测试 curl。"
+          - title: "监听地址"
+            content: "在 ss -tln 中，Local Address 列说明服务对谁提供服务。127.0.0.1 只接受来自本机的连接。"
+          - title: "所有地址"
+            content: "0.0.0.0 表示服务器的所有网络接口。"
+        errors:
+          - "pagamentos 服务没有在 9090 端口上监听。运行 ~/pagamentos/reiniciar"
+          - "pagamentos 服务还不能通过服务器的 IP 访问"
+      - name: "被拒绝，还是没有响应？"
+        description: "商店依赖 fila（队列，127.0.0.3:5672）、cache（缓存，127.0.0.3:6379）和 banco（数据库，127.0.0.4:5432）。逐个测试连接，在 ~/dependencias.txt 中写三行，格式为 名称=状态。可用的状态有 aberta（已打开）、recusada（被拒绝）和 sem-resposta（没有响应）。"
+        success: "被拒绝，就去看服务本身。没有响应，就去看防火墙、路由，或者是不是有进程卡住了。分清这两种情况，排查范围就少了一半。"
+        tips:
+          - title: "只测试连接"
+            content: "nc -zv IP 端口 尝试建立连接并报告结果，不发送任何数据。"
+          - title: "不要一直等下去"
+            content: "-w 3 表示 3 秒后放弃。如果它放弃了，说明没有任何回应，连拒绝都没有。"
+          - title: "每种结果的含义"
+            content: "Connection refused：机器回应说这个端口上没有服务。Timeout：请求在半路丢了，或者服务卡住了。"
+        errors:
+          - "~/dependencias.txt 中符合 名称=状态 格式的行：{output} 行，应为 3 行"
+          - "正确的状态：{output} 个，应为 3 个。把每个地址再测一遍"
+      - name: "网站打开的还是旧版本"
+        description: "新商店已经发布，DNS 也已经改了，但在这台服务器上，http://loja.giropops.internal 打开的还是旧版本。找出两边为什么不一致，并修复。地址必须来自 DNS，而不是写死的值。"
+        success: "不是 DNS 的问题：是一行没人删掉的临时配置。dig 不看 /etc/hosts，所以两边的结果才不一致。"
+        tips:
+          - title: "两边都问一问"
+            content: "dig +short 名字 直接查询 DNS。getent hosts 名字 走的是程序的查询路径。比较两边的结果。"
+          - title: "谁先回答"
+            content: "如果 dig 是对的而 getent 是错的，说明有什么东西抢在 DNS 之前回答了。你在第二个任务里用过那个文件。"
+          - title: "删除那一行"
+            content: "在 nano 中，Ctrl+K 删除整行，Ctrl+O 保存，Ctrl+X 退出。不要删掉 api 的那一行。"
+        errors:
+          - "商店的地址仍然写死在这台服务器上，没有走 DNS"
+          - "http://loja.giropops.internal 打开的还不是新版本"
+          - "域名 api.giropops.internal 不能用了。它仍然需要 /etc/hosts 里的那一行"

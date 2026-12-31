@@ -207,3 +207,334 @@ data:
           - command: "echo $(curl -s -m 3 http://127.0.0.1/ | grep -c 'Loja Giropops') $(curl -s -m 3 http://127.0.0.1/api/pedidos | jq -r .pedidos) $(curl -s -m 3 http://127.0.0.1/api/quem | jq -r .cliente)"
             expectedOutput: "1 3 127.0.0.1"
             errorMessage: "A página principal, /api/pedidos ou /api/quem parou de funcionar"
+  i18n.en: |
+    title: "nginx will not start, and the store opens in ten minutes"
+    description: "Someone changed nginx and went out for lunch. Bring the server up, follow the errors to the cause and publish the store API behind a reverse proxy."
+    groups:
+      servidor: server
+      rotas: routes
+      apis: APIs
+    outputs:
+      "configuração": "configuration"
+      "nginx -t encontrou um erro": "nginx -t found an error"
+      "nginx -t aprova": "nginx -t passes"
+      "rota nao existe na API": "route does not exist in the API"
+      ", desligada hoje": ", off today"
+      "não responde": "is not responding"
+      "sem resposta": "no response"
+      "desconhecido": "unknown"
+      "código #": "code #"
+      "no ar": "running"
+      "parado": "not running"
+    tasks:
+      - name: "Bring nginx up"
+        description: "nginx refuses to start. Find the error in the configuration, fix it and start the server. The page does not have to open yet: one step at a time."
+        success: "One semicolon took the store down. Run nginx -t before applying any change, always."
+        tips:
+          - title: "Ask nginx"
+            content: "nginx -t checks the configuration without starting anything. It tells you the file and the line of the problem."
+          - title: "The line before the line"
+            content: "Every directive ends with a semicolon. If one is missing, nginx joins two lines and complains in a confusing way."
+          - title: "Starting"
+            content: "There is no systemd here. The nginx command, on its own, starts the server in the background."
+        errors:
+          - "nginx -t still finds an error in the configuration"
+          - "The configuration is right, but nginx is not running yet"
+      - name: "From 404 to 200"
+        description: "nginx answers, but the store does not show up. The site files are in the loja directory, /var/www/loja. Make http://localhost show the store page: there is more than one cause, and the error log tells you about each one."
+        success: "404 was a wrong path and 403 was a permission problem. The code tells you the kind of problem, and the log tells you the file."
+        tips:
+          - title: "The log shows the path"
+            content: "/var/log/nginx/error.log shows which file nginx tried to open and why it failed. Compare the path with what exists."
+          - title: "Applying the change"
+            content: "nginx -s reload rereads the configuration without dropping whoever is connected."
+          - title: "Now it is 403"
+            content: "nginx serves requests with the www-data account, not with root. Check with ls -l whether that account can read the file."
+        errors:
+          - "http://localhost does not open the store yet (code {output})"
+          - "The page opened, but it is not the store page in /var/www/loja"
+      - name: "Publish the API"
+        description: "The store API only answers inside the server, at http://127.0.0.1:9000/pedidos. Configure the loja site in nginx so that http://localhost/api/pedidos delivers that response."
+        success: "Whoever is outside only talks to nginx, and the API stays protected on 127.0.0.1. The slash at the end of proxy_pass is the most common trap."
+        tips:
+          - title: "Reverse proxy"
+            content: "A location /api/ { ... } block inside server catches those addresses, and proxy_pass says where to send them."
+          - title: "The API complains about the route"
+            content: "It shows the path it received. If /api/pedidos arrived, the /api at the start still has to be removed."
+          - title: "One slash makes a difference"
+            content: "With proxy_pass http://127.0.0.1:9000/; ending in a slash, nginx replaces the location part with that slash."
+        errors:
+          - "/api/pedidos does not deliver the orders yet. Response: {output}"
+          - "The API works, but the main page stopped opening"
+      - name: "Tell the API who the client is"
+        description: "The quem route, /api/quem, answers that the cliente is desconhecido (unknown client), because the API only sees nginx. Make nginx send the address of whoever made the request in the X-Real-IP header."
+        success: "Without this header, every request seems to come from the server itself, and neither the log nor IP blocking works."
+        tips:
+          - title: "Sending a header"
+            content: "proxy_set_header NAME VALUE; inside the location adds a header to the request that goes to the API."
+          - title: "The value"
+            content: "nginx keeps the address of the client (cliente) in the $remote_addr variable."
+        errors:
+          - "For the API, the client is still: {output}"
+      - name: "Fail gracefully"
+        description: "The stock service, estoque, will answer on 127.0.0.1:9001, but it is off today. Publish the /estoque/ route pointing to it and, while it does not answer, show the manutencao.html page from the loja directory instead of the 502 error. The rest of the site must stay the same."
+        success: "When the stock service is turned on, the route works without anyone touching nginx. Planning for failure is part of publishing a service."
+        tips:
+          - title: "See the error first"
+            content: "Create the location with the proxy_pass and open /estoque/. The 502 means nginx could not talk to whoever is behind it."
+          - title: "Changing the error page"
+            content: "error_page CODES /path; says which page to show for each code. The path starts from the site's root."
+          - title: "Which codes"
+            content: "502 is connection refused and 504 is taking too long. It is worth covering both."
+        errors:
+          - "nginx does not point to the stock service at 127.0.0.1:9001 yet"
+          - "/estoque/ does not show the maintenance page yet"
+          - "The main page, /api/pedidos or /api/quem stopped working"
+  i18n.es: |
+    title: "nginx no arranca, y la tienda abre en diez minutos"
+    description: "Alguien tocó nginx y se fue a almorzar. Ponga el servidor en línea, siga los errores hasta la causa y publique la API de la tienda detrás de un proxy inverso."
+    groups:
+      servidor: servidor
+      rotas: rutas
+      apis: APIs
+    outputs:
+      "configuração": "configuración"
+      "nginx -t encontrou um erro": "nginx -t encontró un error"
+      "nginx -t aprova": "nginx -t la aprueba"
+      "rota nao existe na API": "la ruta no existe en la API"
+      ", desligada hoje": ", apagada hoy"
+      "não responde": "no responde"
+      "sem resposta": "sin respuesta"
+      "desconhecido": "desconocido"
+      "no ar": "en ejecución"
+      "parado": "detenido"
+    tasks:
+      - name: "Ponga nginx en marcha"
+        description: "nginx se niega a arrancar. Descubra el error en la configuración, corríjalo e inicie el servidor. La página todavía no tiene que abrirse: un paso a la vez."
+        success: "Un punto y coma tumbó la tienda. Ejecute nginx -t antes de aplicar cualquier cambio, siempre."
+        tips:
+          - title: "Pregúntele a nginx"
+            content: "nginx -t revisa la configuración sin iniciar nada. Dice el archivo y la línea del problema."
+          - title: "La línea antes de la línea"
+            content: "Toda directiva termina con punto y coma. Si falta uno, nginx junta dos líneas y se queja de forma confusa."
+          - title: "Iniciar"
+            content: "Aquí no hay systemd. El comando nginx, solo, inicia el servidor en segundo plano."
+        errors:
+          - "nginx -t todavía encuentra un error en la configuración"
+          - "La configuración está bien, pero nginx todavía no está en ejecución"
+      - name: "Del 404 al 200"
+        description: "nginx responde, pero la tienda no aparece. Los archivos del sitio están en el directorio loja, /var/www/loja. Haga que http://localhost muestre la página de la tienda: hay más de una causa, y el log de errores explica cada una."
+        success: "404 era una ruta equivocada y 403 era un permiso. El código dice el tipo de problema, y el log dice el archivo."
+        tips:
+          - title: "El log dice la ruta"
+            content: "/var/log/nginx/error.log muestra qué archivo intentó abrir nginx y el motivo de la falla. Compare la ruta con lo que existe."
+          - title: "Aplicar el cambio"
+            content: "nginx -s reload relee la configuración sin desconectar a quien está conectado."
+          - title: "Ahora es 403"
+            content: "nginx atiende con la cuenta www-data, no con root. Vea con ls -l si esa cuenta puede leer el archivo."
+        errors:
+          - "http://localhost todavía no abre la tienda (código {output})"
+          - "La página se abrió, pero no es la de la tienda en /var/www/loja"
+      - name: "Publique la API"
+        description: "La API de la tienda solo atiende dentro del servidor, en http://127.0.0.1:9000/pedidos. Configure el sitio loja en nginx para que http://localhost/api/pedidos entregue esa respuesta."
+        success: "Quien está afuera solo habla con nginx, y la API sigue protegida en 127.0.0.1. La barra al final de proxy_pass es la trampa más común."
+        tips:
+          - title: "Proxy inverso"
+            content: "Un bloque location /api/ { ... } dentro de server captura esas direcciones, y proxy_pass dice a dónde enviarlas."
+          - title: "La API se queja de la ruta"
+            content: "La API muestra la ruta que recibió. Si llegó /api/pedidos, falta quitar el /api del comienzo."
+          - title: "Una barra hace la diferencia"
+            content: "Con proxy_pass http://127.0.0.1:9000/; terminado en barra, nginx reemplaza el tramo del location por esa barra."
+        errors:
+          - "/api/pedidos todavía no entrega los pedidos. Respuesta: {output}"
+          - "La API funciona, pero la página principal dejó de abrirse"
+      - name: "Dígale a la API quién es el cliente"
+        description: "La ruta quem, /api/quem, responde que el cliente es desconhecido (desconocido), porque la API solo ve a nginx. Haga que nginx envíe la dirección de quien accedió en el encabezado X-Real-IP."
+        success: "Sin ese encabezado, todos los accesos parecen venir del propio servidor, y ni el log ni el bloqueo por IP funcionan."
+        tips:
+          - title: "Enviar un encabezado"
+            content: "proxy_set_header NOMBRE VALOR; dentro del location agrega un encabezado a la solicitud que va a la API."
+          - title: "El valor"
+            content: "nginx guarda la dirección del cliente en la variable $remote_addr."
+        errors:
+          - "Para la API, el cliente todavía es: {output}"
+      - name: "Falle con elegancia"
+        description: "El servicio de inventario, estoque, va a atender en 127.0.0.1:9001, pero hoy está apagado. Publique la ruta /estoque/ apuntando a él y, mientras no responda, muestre la página manutencao.html del directorio loja en vez del error 502. El resto del sitio debe seguir igual."
+        success: "Cuando el inventario se encienda, la ruta funcionará sin que nadie toque nginx. Prever la falla es parte de publicar un servicio."
+        tips:
+          - title: "Primero vea el error"
+            content: "Cree el location con el proxy_pass y acceda a /estoque/. El 502 significa que nginx no logró hablar con el servicio que está detrás de él."
+          - title: "Cambiar la página de error"
+            content: "error_page CÓDIGOS /ruta; dice qué página mostrar para cada código. La ruta parte del root del sitio."
+          - title: "Qué códigos"
+            content: "502 es conexión rechazada y 504 es demasiada demora. Conviene cubrir los dos."
+        errors:
+          - "nginx todavía no apunta al inventario en 127.0.0.1:9001"
+          - "/estoque/ todavía no muestra la página de mantenimiento"
+          - "La página principal, /api/pedidos o /api/quem dejó de funcionar"
+  i18n.fr: |
+    title: "nginx ne démarre pas, et la boutique ouvre dans dix minutes"
+    description: "Quelqu'un a touché à nginx puis est parti déjeuner. Remettez le serveur en ligne, suivez les erreurs jusqu'à la cause et publiez l'API de la boutique derrière un proxy inverse."
+    groups:
+      servidor: serveur
+      rotas: routes
+      apis: API
+    outputs:
+      "configuração": "configuration"
+      "nginx -t encontrou um erro": "nginx -t a trouvé une erreur"
+      "nginx -t aprova": "nginx -t la valide"
+      "rota nao existe na API": "la route n'existe pas dans l'API"
+      ", desligada hoje": ", éteinte aujourd'hui"
+      "não responde": "ne répond pas"
+      "sem resposta": "pas de réponse"
+      "desconhecido": "inconnu"
+      "código #": "code #"
+      "no ar": "en marche"
+      "parado": "à l'arrêt"
+    tasks:
+      - name: "Démarrez nginx"
+        description: "nginx refuse de démarrer. Trouvez l'erreur dans la configuration, corrigez-la et démarrez le serveur. La page n'a pas encore besoin de s'ouvrir : une étape à la fois."
+        success: "Un point-virgule a fait tomber la boutique. Lancez nginx -t avant d'appliquer le moindre changement, toujours."
+        tips:
+          - title: "Demandez à nginx"
+            content: "nginx -t vérifie la configuration sans rien démarrer. Il indique le fichier et la ligne du problème."
+          - title: "La ligne avant la ligne"
+            content: "Toute directive se termine par un point-virgule. S'il en manque un, nginx colle deux lignes et se plaint de façon confuse."
+          - title: "Démarrer"
+            content: "Ici, il n'y a pas de systemd. La commande nginx, seule, démarre le serveur en arrière-plan."
+        errors:
+          - "nginx -t trouve encore une erreur dans la configuration"
+          - "La configuration est correcte, mais nginx ne tourne pas encore"
+      - name: "Du 404 au 200"
+        description: "nginx répond, mais la boutique ne s'affiche pas. Les fichiers du site sont dans le répertoire loja, /var/www/loja. Faites en sorte que http://localhost affiche la page de la boutique : il y a plus d'une cause, et le log d'erreurs les explique toutes."
+        success: "404, c'était un mauvais chemin, et 403, une permission. Le code indique le type de problème, et le log indique le fichier."
+        tips:
+          - title: "Le log donne le chemin"
+            content: "/var/log/nginx/error.log montre quel fichier nginx a essayé d'ouvrir et pourquoi il a échoué. Comparez le chemin avec ce qui existe."
+          - title: "Appliquer le changement"
+            content: "nginx -s reload relit la configuration sans couper ceux qui sont connectés."
+          - title: "Maintenant c'est 403"
+            content: "nginx sert les pages avec le compte www-data, pas avec root. Vérifiez avec ls -l si ce compte peut lire le fichier."
+        errors:
+          - "http://localhost n'ouvre pas encore la boutique (code {output})"
+          - "La page s'est ouverte, mais ce n'est pas celle de la boutique dans /var/www/loja"
+      - name: "Publiez l'API"
+        description: "L'API de la boutique ne répond qu'à l'intérieur du serveur, sur http://127.0.0.1:9000/pedidos. Configurez le site loja dans nginx pour que http://localhost/api/pedidos renvoie cette réponse."
+        success: "Ceux qui sont à l'extérieur ne parlent qu'à nginx, et l'API reste protégée sur 127.0.0.1. La barre oblique à la fin de proxy_pass est le piège le plus courant."
+        tips:
+          - title: "Proxy inverse"
+            content: "Un bloc location /api/ { ... } à l'intérieur de server capture ces adresses, et proxy_pass indique où les envoyer."
+          - title: "L'API se plaint de la route"
+            content: "Elle affiche le chemin qu'elle a reçu. Si c'est /api/pedidos qui est arrivé, il reste à retirer le /api du début."
+          - title: "Une barre oblique fait la différence"
+            content: "Avec proxy_pass http://127.0.0.1:9000/; terminé par une barre oblique, nginx remplace la partie du location par cette barre."
+        errors:
+          - "/api/pedidos ne renvoie pas encore les commandes clients. Réponse : {output}"
+          - "L'API fonctionne, mais la page principale ne s'ouvre plus"
+      - name: "Dites à l'API qui est le client"
+        description: "La route quem, /api/quem, répond que le cliente est desconhecido (client inconnu), parce que l'API ne voit que nginx. Faites envoyer par nginx, dans l'en-tête X-Real-IP, l'adresse de celui qui a fait la requête."
+        success: "Sans cet en-tête, tous les accès semblent venir du serveur lui-même, et ni le log ni le blocage par IP ne fonctionnent."
+        tips:
+          - title: "Envoyer un en-tête"
+            content: "proxy_set_header NOM VALEUR; à l'intérieur du location ajoute un en-tête à la requête envoyée à l'API."
+          - title: "La valeur"
+            content: "nginx garde l'adresse du client (cliente) dans la variable $remote_addr."
+        errors:
+          - "Pour l'API, le client est encore : {output}"
+      - name: "Échouez avec élégance"
+        description: "Le service de stock, estoque, répondra sur 127.0.0.1:9001, mais il est éteint aujourd'hui. Publiez la route /estoque/ en la faisant pointer vers lui et, tant qu'il ne répond pas, affichez la page manutencao.html du répertoire loja à la place de l'erreur 502. Le reste du site doit rester identique."
+        success: "Quand le service de stock sera allumé, la route fonctionnera sans que personne touche à nginx. Prévoir la panne fait partie de la publication d'un service."
+        tips:
+          - title: "Voyez d'abord l'erreur"
+            content: "Créez le location avec le proxy_pass et ouvrez /estoque/. Le 502 signifie que nginx n'a pas réussi à parler au service qui se trouve derrière lui."
+          - title: "Changer la page d'erreur"
+            content: "error_page CODES /chemin; indique quelle page afficher pour chaque code. Le chemin part du root du site."
+          - title: "Quels codes"
+            content: "502, c'est une connexion refusée, et 504, une réponse trop lente. Mieux vaut couvrir les deux."
+        errors:
+          - "nginx ne pointe pas encore vers le service de stock sur 127.0.0.1:9001"
+          - "/estoque/ n'affiche pas encore la page de maintenance"
+          - "La page principale, /api/pedidos ou /api/quem ne fonctionne plus"
+  i18n.zh: |
+    title: "nginx 起不来，而商店十分钟后就要开门"
+    description: "有人改了 nginx 就去吃午饭了。把服务器恢复上线，顺着报错找到原因，再把商店的 API 发布到反向代理后面。"
+    groups:
+      servidor: 服务器
+      rotas: 路由
+      apis: API
+    outputs:
+      "configuração": "配置"
+      "nginx -t encontrou um erro": "nginx -t 发现了错误"
+      "nginx -t aprova": "nginx -t 通过"
+      "rota nao existe na API": "API 中没有这个路由"
+      ", desligada hoje": "，今天没有启动"
+      "não responde": "没有响应"
+      "sem resposta": "无响应"
+      "desconhecido": "未知"
+      "código #": "状态码 #"
+      "no ar": "运行中"
+      "parado": "未运行"
+    tasks:
+      - name: "把 nginx 启动起来"
+        description: "nginx 拒绝启动。找出配置中的错误，修复它，然后启动服务器。页面暂时还不需要能打开：一步一步来。"
+        success: "一个分号就让商店下线了。应用任何改动之前，都要先运行 nginx -t，每次都要。"
+        tips:
+          - title: "问问 nginx"
+            content: "nginx -t 检查配置，但不启动任何东西。它会指出出问题的文件和行号。"
+          - title: "出错行的上一行"
+            content: "每条指令都以分号结尾。少了一个，nginx 就会把两行连在一起，报出让人摸不着头脑的错误。"
+          - title: "启动"
+            content: "这里没有 systemd。单独执行 nginx 命令，就会在后台启动服务器。"
+        errors:
+          - "nginx -t 仍然在配置中发现错误"
+          - "配置没问题，但 nginx 还没有运行"
+      - name: "从 404 到 200"
+        description: "nginx 有响应了，但商店没有出现。网站的文件在 /var/www/loja。让 http://localhost 显示商店的页面：原因不止一个，错误日志 error.log 会把每一个都告诉你。"
+        success: "404 是路径错了，403 是权限问题。状态码告诉你问题的类型，日志告诉你是哪个文件。"
+        tips:
+          - title: "日志会告诉你路径"
+            content: "/var/log/nginx/error.log 显示 nginx 试图打开哪个文件，以及失败的原因。把这个路径和实际存在的路径对比一下。"
+          - title: "应用改动"
+            content: "nginx -s reload 重新读取配置，不会断开已有的连接。"
+          - title: "现在是 403"
+            content: "nginx 用 www-data 账号处理请求，而不是 root。用 ls -l 看看这个账号能不能读取文件。"
+        errors:
+          - "http://localhost 还打不开商店（状态码 {output}）"
+          - "页面打开了，但不是 /var/www/loja 里的商店页面"
+      - name: "发布 API"
+        description: "商店的 API 只在服务器内部提供服务，地址是 http://127.0.0.1:9000/pedidos。修改 nginx 中 loja 站点的配置，让 http://localhost/api/pedidos 返回同样的响应。"
+        success: "外面的人只和 nginx 打交道，API 仍然受保护，只监听 127.0.0.1。proxy_pass 末尾的斜杠是最常见的坑。"
+        tips:
+          - title: "反向代理"
+            content: "server 里面的 location /api/ { ... } 块会匹配这些地址，proxy_pass 指定把请求转发到哪里。"
+          - title: "API 抱怨路由不对"
+            content: "它会显示自己收到的路径。如果收到的是 /api/pedidos，说明还得去掉开头的 /api。"
+          - title: "一个斜杠的差别"
+            content: "proxy_pass http://127.0.0.1:9000/; 以斜杠结尾时，nginx 会把 location 匹配的那一段替换成这个斜杠。"
+        errors:
+          - "/api/pedidos 还没有返回订单。响应：{output}"
+          - "API 能用了，但首页打不开了"
+      - name: "告诉 API 客户端是谁"
+        description: "访问 /api/quem 时，API 回答 cliente 是 desconhecido（未知客户端），因为它只能看到 nginx。让 nginx 通过 X-Real-IP 请求头把访问者的地址发过去。"
+        success: "没有这个请求头，所有访问看起来都来自服务器自己，日志和按 IP 封禁都会失效。"
+        tips:
+          - title: "发送请求头"
+            content: "在 location 里写 proxy_set_header 名称 值; 会给发往 API 的请求加上一个请求头。"
+          - title: "取值"
+            content: "nginx 把客户端（cliente）的地址保存在变量 $remote_addr 中。"
+        errors:
+          - "在 API 看来，客户端仍然是：{output}"
+      - name: "优雅地失败"
+        description: "库存服务 estoque 将在 127.0.0.1:9001 上提供服务，但它今天没有启动。发布 /estoque/ 路由并指向它；在它没有响应期间，显示 loja 目录中的 manutencao.html 页面，而不是 502 错误。网站的其余部分必须保持不变。"
+        success: "等库存服务启动后，这个路由不用任何人去动 nginx 就能工作。预先考虑失败，是发布服务的一部分。"
+        tips:
+          - title: "先看看错误"
+            content: "创建带 proxy_pass 的 location，然后访问 /estoque/。502 表示 nginx 没能连上它后面的服务。"
+          - title: "更换错误页面"
+            content: "error_page 状态码 /路径; 指定每个状态码显示哪个页面。路径从网站的 root 算起。"
+          - title: "哪些状态码"
+            content: "502 是连接被拒绝，504 是等待太久。最好两个都覆盖。"
+        errors:
+          - "nginx 还没有指向 127.0.0.1:9001 上的库存服务"
+          - "/estoque/ 还没有显示维护页面"
+          - "首页、/api/pedidos 或 /api/quem 不能用了"

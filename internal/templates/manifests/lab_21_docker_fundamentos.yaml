@@ -103,3 +103,223 @@ data:
           - command: "curl -s localhost:8080 | grep -c 'Welcome to nginx' | awk '{print ($1>0)?\"ok\":\"falta\"}'"
             expectedOutput: "ok"
             errorMessage: "Esperando um container site novo, com a página original do nginx"
+  i18n.en: |
+    title: "Your first container in production"
+    description: "Put a site online with Docker, get inside the container, read the logs and find out what happens to the data when the container is removed."
+    groups:
+      containers: containers
+      imagens: images
+    tasks:
+      - name: "Run your first container"
+        description: "Run a container named ola from the alpine:3.22 image. It should print a message to the screen and exit."
+        success: "The container started, did its job and stopped. It lives only as long as its main process, which is why it shows as stopped on the map."
+        tips:
+          - title: "The command"
+            content: "docker run IMAGE COMMAND creates a container and runs the command inside it. Use --name to give it a name."
+        errors:
+          - "Waiting for a container named ola that runs and exits without error"
+      - name: "Put the site online"
+        description: "Run the nginx:1.28-alpine image in the background, with the name site, and publish port 80 of the container on port 8080."
+        success: "The site is online. nginx keeps running in the foreground inside the container, so the container stays alive."
+        tips:
+          - title: "Background"
+            content: "The -d option gives you the terminal back and leaves the container running."
+          - title: "Ports"
+            content: "-p OUTSIDE_PORT:CONTAINER_PORT publishes a port. Without it, nobody outside can reach the container."
+        errors:
+          - "The site container is not running yet"
+          - "The site is not answering on port 8080 yet (code {output})"
+      - name: "Get inside the container and change the page"
+        description: "Without recreating the container, replace the contents of /usr/share/nginx/html/index.html with a page that has the word Giropops."
+        success: "The page changed right away. Remember this: the change lives only inside this container."
+        tips:
+          - title: "Running inside"
+            content: "docker exec CONTAINER COMMAND runs a command in a container that is already running. With -it you open a terminal: docker exec -it site sh."
+          - title: "Redirection"
+            content: "For the > sign to apply inside the container, pass the whole line to its shell: sh -c '...'."
+        errors:
+          - "The page at localhost:8080 does not have the word Giropops yet"
+      - name: "Read the logs"
+        description: "Request the /promocao page, which does not exist, and save the logs of the site container to ~/site.log. The 404 error must be in there."
+        success: "There is the 404. An application in a container writes its log to standard output, and Docker keeps it."
+        tips:
+          - title: "Logs"
+            content: "docker logs CONTAINER shows what the process wrote to the screen. It is the first place to look during an incident."
+        errors:
+          - "There is no 404 for /promocao in ~/site.log yet"
+      - name: "Find out what gets lost"
+        description: "Remove the site container and create an identical one, with the same name and the same port. What happened to your page? Remove the ola container too."
+        success: "The page is back to the original: a container is disposable. What needs to last goes in the image or in a volume, which the next labs cover."
+        tips:
+          - title: "Removing"
+            content: "docker rm removes a stopped container. If it is running, stop it first or use -f."
+          - title: "Recreating"
+            content: "It is the same docker run from the second task."
+        errors:
+          - "The ola container still exists"
+          - "Waiting for a new site container, with the original nginx page"
+  i18n.es: |
+    title: "Su primer contenedor en producción"
+    description: "Ponga un sitio en línea con Docker, entre al contenedor, lea los logs y descubra qué pasa con los datos cuando el contenedor se elimina."
+    groups:
+      containers: contenedores
+      imagens: imágenes
+    tasks:
+      - name: "Ejecute el primer contenedor"
+        description: "Ejecute un contenedor llamado ola, de la imagen alpine:3.22, que escriba un mensaje en pantalla y termine."
+        success: "El contenedor arrancó, hizo su trabajo y se detuvo. Vive mientras viva su proceso principal, y por eso aparece detenido en el mapa."
+        tips:
+          - title: "El comando"
+            content: "docker run IMAGEN COMANDO crea un contenedor y ejecuta el comando dentro de él. Use --name para darle un nombre."
+        errors:
+          - "Esperando un contenedor llamado ola que se ejecute y termine sin error"
+      - name: "Ponga el sitio en línea"
+        description: "Ejecute la imagen nginx:1.28-alpine en segundo plano, con el nombre site, y publique el puerto 80 del contenedor en el puerto 8080."
+        success: "Sitio en línea. nginx sigue en primer plano dentro del contenedor, así que el contenedor sigue vivo."
+        tips:
+          - title: "Segundo plano"
+            content: "La opción -d le devuelve la terminal y deja el contenedor en ejecución."
+          - title: "Puertos"
+            content: "-p PUERTO_DE_AFUERA:PUERTO_DEL_CONTENEDOR publica un puerto. Sin eso, nadie puede acceder desde afuera."
+        errors:
+          - "El contenedor site todavía no está en ejecución"
+          - "El sitio todavía no responde en el puerto 8080 (código {output})"
+      - name: "Entre al contenedor y cambie la página"
+        description: "Sin recrear el contenedor, reemplace el contenido de /usr/share/nginx/html/index.html por una página que tenga la palabra Giropops."
+        success: "La página cambió al instante. Recuerde esto: el cambio está solo dentro de este contenedor."
+        tips:
+          - title: "Ejecutar dentro"
+            content: "docker exec CONTENEDOR COMANDO ejecuta un comando en un contenedor que ya está en ejecución. Con -it se abre una terminal: docker exec -it site sh."
+          - title: "Redirección"
+            content: "Para que el signo > se aplique dentro del contenedor, pase la línea completa al shell del contenedor: sh -c '...'."
+        errors:
+          - "La página en localhost:8080 todavía no tiene la palabra Giropops"
+      - name: "Lea los logs"
+        description: "Acceda a la página /promocao, que no existe, y guarde los logs del contenedor site en ~/site.log. El error 404 tiene que estar ahí."
+        success: "Ahí está el 404. Una aplicación en un contenedor escribe sus logs en la salida estándar, y Docker los guarda."
+        tips:
+          - title: "Logs"
+            content: "docker logs CONTENEDOR muestra lo que el proceso escribió en pantalla. Es el primer lugar donde hay que mirar en un incidente."
+        errors:
+          - "Todavía no hay un 404 de /promocao en ~/site.log"
+      - name: "Descubra qué se pierde"
+        description: "Elimine el contenedor site y cree otro igual, con el mismo nombre y el mismo puerto. ¿Qué pasó con su página? Elimine también el contenedor ola."
+        success: "La página volvió a la original: un contenedor es desechable. Lo que debe durar va en la imagen o en un volumen, que es tema de los próximos laboratorios."
+        tips:
+          - title: "Eliminar"
+            content: "docker rm elimina un contenedor detenido. Si está en ejecución, deténgalo antes o use -f."
+          - title: "Recrear"
+            content: "Es el mismo docker run de la segunda tarea."
+        errors:
+          - "El contenedor ola todavía existe"
+          - "Esperando un contenedor site nuevo, con la página original de nginx"
+  i18n.fr: |
+    title: "Votre premier conteneur en production"
+    description: "Mettez un site en ligne avec Docker, entrez dans le conteneur, lisez les logs et découvrez ce que deviennent les données quand le conteneur est supprimé."
+    groups:
+      containers: conteneurs
+      imagens: images
+    tasks:
+      - name: "Lancez votre premier conteneur"
+        description: "Lancez un conteneur nommé ola à partir de l'image alpine:3.22. Il doit afficher un message à l'écran, puis se terminer."
+        success: "Le conteneur a démarré, fait son travail et s'est arrêté. Il ne vit que tant que son processus principal tourne, c'est pourquoi il apparaît arrêté sur la carte."
+        tips:
+          - title: "La commande"
+            content: "docker run IMAGE COMMANDE crée un conteneur et y exécute la commande. Utilisez --name pour lui donner un nom."
+        errors:
+          - "En attente d'un conteneur nommé ola qui s'exécute et se termine sans erreur"
+      - name: "Mettez le site en ligne"
+        description: "Lancez l'image nginx:1.28-alpine en arrière-plan, sous le nom site, et publiez le port 80 du conteneur sur le port 8080."
+        success: "Le site est en ligne. nginx reste au premier plan dans le conteneur, donc le conteneur reste en vie."
+        tips:
+          - title: "Arrière-plan"
+            content: "L'option -d vous rend le terminal et laisse le conteneur tourner."
+          - title: "Ports"
+            content: "-p PORT_EXTERNE:PORT_DU_CONTENEUR publie un port. Sans cela, personne n'y accède de l'extérieur."
+        errors:
+          - "Le conteneur site ne tourne pas encore"
+          - "Le site ne répond pas encore sur le port 8080 (code {output})"
+      - name: "Entrez dans le conteneur et modifiez la page"
+        description: "Sans recréer le conteneur, remplacez le contenu de /usr/share/nginx/html/index.html par une page qui contient le mot Giropops."
+        success: "La page a changé tout de suite. Retenez ceci : la modification n'existe que dans ce conteneur."
+        tips:
+          - title: "Exécuter à l'intérieur"
+            content: "docker exec CONTENEUR COMMANDE exécute une commande dans un conteneur déjà en marche. Avec -it, vous ouvrez un terminal : docker exec -it site sh."
+          - title: "Redirection"
+            content: "Pour que le signe > s'applique dans le conteneur, passez la ligne entière à son shell : sh -c '...'."
+        errors:
+          - "La page sur localhost:8080 ne contient pas encore le mot Giropops"
+      - name: "Lisez les logs"
+        description: "Demandez la page /promocao, qui n'existe pas, et enregistrez les logs du conteneur site dans ~/site.log. L'erreur 404 doit y figurer."
+        success: "Voilà le 404. Une application en conteneur écrit ses logs sur la sortie standard, et Docker les conserve."
+        tips:
+          - title: "Logs"
+            content: "docker logs CONTENEUR affiche ce que le processus a écrit à l'écran. C'est le premier endroit où regarder pendant un incident."
+        errors:
+          - "Il n'y a pas encore de 404 pour /promocao dans ~/site.log"
+      - name: "Découvrez ce qui se perd"
+        description: "Supprimez le conteneur site et créez-en un identique, avec le même nom et le même port. Qu'est devenue votre page ? Supprimez aussi le conteneur ola."
+        success: "La page est revenue à l'original : un conteneur est jetable. Ce qui doit durer va dans l'image ou dans un volume, le sujet des prochains labs."
+        tips:
+          - title: "Supprimer"
+            content: "docker rm supprime un conteneur arrêté. S'il tourne encore, arrêtez-le d'abord ou utilisez -f."
+          - title: "Recréer"
+            content: "C'est le même docker run que dans la deuxième tâche."
+        errors:
+          - "Le conteneur ola existe encore"
+          - "En attente d'un nouveau conteneur site, avec la page d'origine de nginx"
+  i18n.zh: |
+    title: "你的第一个生产环境容器"
+    description: "用 Docker 让一个网站上线，进入容器，查看日志，再看看容器被删除后数据会怎样。"
+    groups:
+      containers: 容器
+      imagens: 镜像
+    tasks:
+      - name: "运行第一个容器"
+        description: "用 alpine:3.22 镜像运行一个名为 ola 的容器，让它在屏幕上输出一条消息后退出。"
+        success: "容器启动，干完活，然后停了。主进程活着容器才活着，所以它在地图上显示为已停止。"
+        tips:
+          - title: "命令"
+            content: "docker run 镜像 命令 会创建一个容器，并在里面执行这条命令。用 --name 给容器起名字。"
+        errors:
+          - "等待一个名为 ola 的容器运行并正常退出"
+      - name: "让网站上线"
+        description: "在后台运行 nginx:1.28-alpine 镜像，容器命名为 site，并把容器的 80 端口发布到 8080 端口。"
+        success: "网站上线了。nginx 一直在容器里的前台运行，所以容器也一直活着。"
+        tips:
+          - title: "后台运行"
+            content: "-d 选项会把终端还给你，容器继续运行。"
+          - title: "端口"
+            content: "-p 外部端口:容器端口 用来发布端口。不发布的话，外面谁也访问不了。"
+        errors:
+          - "容器 site 还没有运行"
+          - "网站在 8080 端口还没有响应（状态码 {output}）"
+      - name: "进入容器，修改页面"
+        description: "不要重建容器，把 /usr/share/nginx/html/index.html 的内容换成一个包含 Giropops 字样的页面。"
+        success: "页面立刻就变了。记住：这个改动只存在于这个容器里。"
+        tips:
+          - title: "在容器内执行"
+            content: "docker exec 容器 命令 会在一个正在运行的容器里执行命令。加上 -it 可以打开终端：docker exec -it site sh。"
+          - title: "重定向"
+            content: "要让 > 在容器内生效，就把整行命令交给容器里的 shell：sh -c '...'。"
+        errors:
+          - "localhost:8080 上的页面还没有 Giropops 字样"
+      - name: "查看日志"
+        description: "访问不存在的页面 /promocao，然后把容器 site 的日志（logs）保存到 ~/site.log。里面必须有这次 404 错误。"
+        success: "404 就在这里。容器里的应用把日志写到标准输出，由 Docker 保存。"
+        tips:
+          - title: "日志"
+            content: "docker logs 容器 会显示进程输出到屏幕的内容。出了故障，先看这里。"
+        errors:
+          - "~/site.log 里还没有 /promocao 的 404 记录"
+      - name: "看看会丢失什么"
+        description: "删除容器 site，再创建一个一模一样的，名字和端口都不变。你的页面怎么样了？把容器 ola 也删掉。"
+        success: "页面变回了原样：容器是用完即弃的。需要长期保留的东西要放进镜像或卷里，后面的实验会讲到。"
+        tips:
+          - title: "删除"
+            content: "docker rm 删除已停止的容器。如果容器还在运行，先停掉它，或者加 -f。"
+          - title: "重建"
+            content: "和第二个任务里的 docker run 一样。"
+        errors:
+          - "容器 ola 还在"
+          - "等待一个新的 site 容器，显示 nginx 的原始页面"

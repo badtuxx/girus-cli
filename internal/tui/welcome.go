@@ -129,17 +129,19 @@ func (m welcome) View() tea.View {
 			if track.Done == track.Total {
 				color = good
 			}
-			fmt.Fprintf(&b, "%-*s  %s  %s\n", name, track.Name, bar(done, track.Total, max(8, wide-name-10), color),
+			// O nome é completado pela largura de exibição: em chinês, cada ideograma
+			// ocupa duas colunas
+			fmt.Fprintf(&b, "%s  %s  %s\n", pad(track.Name, name), bar(done, track.Total, max(8, wide-name-10), color),
 				muted.Render(fmt.Sprintf("%d/%d", done, track.Total)))
 		}
 	}
 
 	b.WriteString("\n")
 	if a.NextLab != "" {
-		b.WriteString(muted.Render(t("Próximo lab para você", "Próximo lab para usted")) + "\n" + button.Render(a.NextLabTitle) + "\n\n")
-		b.WriteString(keys("enter", t("abrir o lab", "abrir el lab"), "q", t("ficar no terminal", "quedarse en la terminal")))
+		b.WriteString(muted.Render(t("Próximo lab para você", "Próximo laboratorio para usted")) + "\n" + button.Render(a.NextLabTitle) + "\n\n")
+		b.WriteString(keys("enter", t("abrir o lab", "abrir el laboratorio"), "q", t("ficar no terminal", "quedarse en la terminal")))
 	} else {
-		b.WriteString(good.Render(t("Você concluiu todos os labs instalados.", "Concluyó todos los labs instalados.")) + "\n\n" + keys("q", t("sair", "salir")))
+		b.WriteString(good.Render(t("Você concluiu todos os labs instalados.", "Concluyó todos los laboratorios instalados.")) + "\n\n" + keys("q", t("sair", "salir")))
 	}
 
 	body := lipgloss.NewStyle().Width(wide).Render(b.String())

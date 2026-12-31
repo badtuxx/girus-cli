@@ -181,3 +181,283 @@ data:
           - command: "tr -d '[:space:]' < ~/resposta.txt 2>/dev/null | tr 'A-Z' 'a-z'"
             expectedOutput: "boleto"
             errorMessage: "A resposta em ~/resposta.txt ainda não é a forma de pagamento com a maior proporção de erros"
+  i18n.en: |
+    title: "The store in numbers"
+    description: "The Giropops store already exposes metrics, and nobody collects them. Start Prometheus, point it at the store and at the server, and use PromQL to answer a question finance asked this morning."
+    groups:
+      processos: processes
+      alvos: targets
+    outputs:
+      "métricas em": "metrics at"
+      "parada": "stopped"
+      "parado": "stopped"
+      "escutando em": "listening on"
+      "ainda não iniciado": "not started yet"
+      "coletando": "scraping"
+      "falhou:": "failed:"
+      "primeira coleta pendente": "first scrape pending"
+    tasks:
+      - name: "Look at the raw metrics"
+        description: "The store runs on this server and exposes its metrics at http://localhost:8000/metrics. Before collecting anything, query that address and see what it counts."
+        success: "The store counts orders by payment method and by status. These are only the numbers for this instant: to have history, someone has to come by from time to time and store them."
+        tips:
+          - title: "It is just HTTP"
+            content: "An application that talks to Prometheus exposes a text page. curl is enough to read it."
+          - title: "The format"
+            content: "Each line has the metric name, the labels in braces and the value. The lines with # explain the type: a counter only grows, a gauge goes up and down."
+        errors:
+          - "Waiting for you to query http://localhost:8000/metrics"
+      - name: "Start Prometheus"
+        description: "There is already a minimal configuration in ~/prometheus/prometheus.yml. Validate the file with promtool and start Prometheus in the background with it, storing the data in ~/prometheus/data. It must answer on port 9090."
+        success: "Prometheus is up, for now scraping only its own metrics. Watch the first target show up on the map."
+        tips:
+          - title: "Validating"
+            content: "promtool check config FILE points out configuration errors before Prometheus tries to load it."
+          - title: "Options"
+            content: "The binary is called prometheus. The options that matter here are --config.file and --storage.tsdb.path."
+          - title: "Background"
+            content: "With nohup in front and & at the end, the process keeps running and gives the terminal back. Send the output to a log file so you can check it later."
+        errors:
+          - "Prometheus is not answering on port 9090 yet. If it crashed, the reason is in the log"
+      - name: "Point it at the store and at the server"
+        description: "Add two targets to the configuration: a job named loja, at localhost:8000, and a job named node, at localhost:9100, where the Node Exporter exposes the server metrics. Make Prometheus reload the file without being restarted."
+        success: "Three targets with up equal to 1. Besides the metrics of each one, Prometheus records whether the scrape worked, and that is how you find out something went down."
+        tips:
+          - title: "Scrape"
+            content: "Prometheus pulls the metrics: at every interval, it visits the /metrics of each target. Each block under scrape_configs is a job, and the one already in the file works as a template."
+          - title: "Reloading"
+            content: "Prometheus rereads its configuration when it receives the HUP signal. With pkill -HUP prometheus you send the signal by process name."
+          - title: "Checking"
+            content: "The up metric is 1 when the last scrape of the target worked. Query it with promtool query instant http://localhost:9090 up."
+        errors:
+          - "Prometheus is not scraping the loja and node jobs successfully yet"
+      - name: "How many orders per second"
+        description: "The loja_pedidos_total counter only grows, and the raw number says little. Query Prometheus for the rate of orders per second over the last minute, adding up all payment methods."
+        success: "With a minute of scrapes, the result is close to 17 orders per second. A counter is read with rate: the absolute value depends on when the process started, and the rate shows what is happening now."
+        tips:
+          - title: "Querying from the terminal"
+            content: "promtool query instant http://localhost:9090 'EXPRESSION' runs a PromQL query. Use single quotes around the expression."
+          - title: "From counter to rate"
+            content: "rate(METRIC[1m]) computes how much a counter grew per second over the last minute, for each series."
+          - title: "Adding up"
+            content: "sum(...) merges all series into one. With sum by (label), the sum is done per group."
+        errors:
+          - "Waiting for a query with rate over loja_pedidos_total"
+      - name: "The question from finance"
+        description: "Finance wants to know which payment method makes the store lose the most orders: the one with the highest share of orders with status erro out of its own total. Find out with PromQL and write the name of that payment method (the value of the pagamento label) to ~/resposta.txt."
+        success: "The card (cartao) has more errors in absolute numbers, but boleto loses almost a third of its orders. An error rate is always errors divided by total: that division becomes an alert in the next lab."
+        tips:
+          - title: "Proportion"
+            content: "A proportion is a division between two queries. If both are grouped by the same label, the division is done group by group."
+        errors:
+          - "The answer in ~/resposta.txt is not yet the payment method with the highest share of errors"
+  i18n.es: |
+    title: "La tienda en números"
+    description: "La tienda de Giropops ya publica métricas, y nadie las recolecta. Levante Prometheus, apúntelo a la tienda y al servidor, y use PromQL para responder una pregunta que finanzas hizo esta mañana."
+    groups:
+      processos: procesos
+      alvos: targets
+    outputs:
+      "métricas em": "métricas en"
+      "parada": "detenida"
+      "parado": "detenido"
+      "escutando em": "escuchando en"
+      "ainda não iniciado": "todavía no iniciado"
+      "coletando": "recolectando"
+      "falhou:": "falló:"
+      "primeira coleta pendente": "primer scrape pendiente"
+    tasks:
+      - name: "Vea las métricas crudas"
+        description: "La tienda se ejecuta en este servidor y publica sus métricas en http://localhost:8000/metrics. Antes de recolectar nada, consulte esa dirección y vea qué cuenta."
+        success: "La tienda cuenta los pedidos por forma de pago y por status. Son solo los números del instante actual: para tener historial, alguien tiene que pasar por aquí cada cierto tiempo y guardarlos."
+        tips:
+          - title: "Es solo HTTP"
+            content: "Una aplicación que habla con Prometheus expone una página de texto. Con curl basta para leerla."
+          - title: "El formato"
+            content: "Cada línea tiene el nombre de la métrica, los labels entre llaves y el valor. Las líneas con # explican el tipo: un counter solo crece, un gauge sube y baja."
+        errors:
+          - "Esperando que consulte http://localhost:8000/metrics"
+      - name: "Levante Prometheus"
+        description: "Ya existe una configuración mínima en ~/prometheus/prometheus.yml. Valide el archivo con promtool e inicie Prometheus en segundo plano con él, guardando los datos en ~/prometheus/data. Debe responder en el puerto 9090."
+        success: "Prometheus en línea, por ahora recolectando solo sus propias métricas. Vea aparecer el primer target en el mapa."
+        tips:
+          - title: "Validar"
+            content: "promtool check config ARCHIVO señala errores de configuración antes de que Prometheus intente cargarla."
+          - title: "Opciones"
+            content: "El binario se llama prometheus. Las opciones que importan aquí son --config.file y --storage.tsdb.path."
+          - title: "Segundo plano"
+            content: "Con nohup adelante y & al final, el proceso sigue en ejecución y le devuelve la terminal. Envíe la salida a un archivo de log para poder consultarla después."
+        errors:
+          - "Prometheus todavía no responde en el puerto 9090. Si se cayó, el motivo está en el log"
+      - name: "Apunte a la tienda y al servidor"
+        description: "Agregue dos targets a la configuración: un job llamado loja, en localhost:8000, y un job llamado node, en localhost:9100, donde el Node Exporter publica las métricas del servidor. Haga que Prometheus recargue el archivo sin reiniciarlo."
+        success: "Tres targets con up igual a 1. Además de las métricas de cada uno, Prometheus registra si el scrape funcionó, y así es como se descubre que algo se cayó."
+        tips:
+          - title: "Scrape"
+            content: "Prometheus va a buscar las métricas: en cada intervalo, visita el /metrics de cada target. Cada bloque en scrape_configs es un job, y el que ya existe en el archivo sirve de modelo."
+          - title: "Recargar"
+            content: "Prometheus relee la configuración cuando recibe la señal HUP. Con pkill -HUP prometheus se envía la señal por el nombre del proceso."
+          - title: "Verificar"
+            content: "La métrica up vale 1 cuando el último scrape del target salió bien. Consúltela con promtool query instant http://localhost:9090 up."
+        errors:
+          - "Prometheus todavía no recolecta con éxito los jobs loja y node"
+      - name: "Cuántos pedidos por segundo"
+        description: "El contador loja_pedidos_total solo crece, y el número en bruto dice poco. Consulte en Prometheus la tasa de pedidos por segundo en el último minuto, sumando todas las formas de pago."
+        success: "Con un minuto de scrapes, el resultado queda cerca de 17 pedidos por segundo. Un contador se lee con rate: el valor absoluto depende de cuándo arrancó el proceso, y la tasa muestra lo que pasa ahora."
+        tips:
+          - title: "Consultar desde la terminal"
+            content: "promtool query instant http://localhost:9090 'EXPRESIÓN' ejecuta una consulta PromQL. Use comillas simples alrededor de la expresión."
+          - title: "De contador a tasa"
+            content: "rate(METRICA[1m]) calcula cuánto creció un contador por segundo en el último minuto, para cada serie."
+          - title: "Sumar"
+            content: "sum(...) junta todas las series en una sola. Con sum by (label), la suma se hace por grupo."
+        errors:
+          - "Esperando una consulta con rate sobre loja_pedidos_total"
+      - name: "La pregunta de finanzas"
+        description: "Finanzas quiere saber en qué forma de pago la tienda pierde más pedidos: la que tiene la mayor proporción de pedidos con status erro respecto de su propio total. Descúbralo con PromQL y guarde el nombre de esa forma de pago (el valor del label pagamento) en ~/resposta.txt."
+        success: "La tarjeta (cartao) tiene más errores en número absoluto, pero el boleto pierde casi un tercio de sus pedidos. La tasa de error siempre es error dividido por total: esa división es la que se convierte en alerta en el próximo laboratorio."
+        tips:
+          - title: "Proporción"
+            content: "Una proporción es una división entre dos consultas. Si las dos se agrupan por el mismo label, la división se hace grupo a grupo."
+        errors:
+          - "La respuesta en ~/resposta.txt todavía no es la forma de pago con la mayor proporción de errores"
+  i18n.fr: |
+    title: "La boutique en chiffres"
+    description: "La boutique de Giropops publie déjà des métriques, et personne ne les collecte. Démarrez Prometheus, pointez-le vers la boutique et vers le serveur, et utilisez PromQL pour répondre à une question que le service financier a posée ce matin."
+    groups:
+      processos: processus
+      alvos: targets
+    outputs:
+      "métricas em": "métriques sur"
+      "parada": "arrêtée"
+      "parado": "arrêté"
+      "escutando em": "en écoute sur"
+      "ainda não iniciado": "pas encore démarré"
+      "coletando": "collecte en cours"
+      "falhou:": "échec :"
+      "primeira coleta pendente": "premier scrape en attente"
+    tasks:
+      - name: "Regardez les métriques brutes"
+        description: "La boutique tourne sur ce serveur et publie ses métriques sur http://localhost:8000/metrics. Avant de collecter quoi que ce soit, interrogez cette adresse et regardez ce qu'elle compte."
+        success: "La boutique compte les commandes clients par moyen de paiement et par status. Ce ne sont que les chiffres de l'instant présent : pour avoir un historique, quelqu'un doit passer ici régulièrement et les enregistrer."
+        tips:
+          - title: "Ce n'est que du HTTP"
+            content: "Une application qui parle à Prometheus expose une page de texte. curl suffit pour la lire."
+          - title: "Le format"
+            content: "Chaque ligne contient le nom de la métrique, les labels entre accolades et la valeur. Les lignes avec # expliquent le type : un counter ne fait que croître, un gauge monte et descend."
+        errors:
+          - "En attente de votre requête sur http://localhost:8000/metrics"
+      - name: "Démarrez Prometheus"
+        description: "Une configuration minimale existe déjà dans ~/prometheus/prometheus.yml. Validez le fichier avec promtool et démarrez Prometheus en arrière-plan avec lui, en stockant les données dans ~/prometheus/data. Il doit répondre sur le port 9090."
+        success: "Prometheus est en ligne et ne collecte pour l'instant que ses propres métriques. Regardez la première target apparaître sur la carte."
+        tips:
+          - title: "Valider"
+            content: "promtool check config FICHIER signale les erreurs de configuration avant que Prometheus n'essaie de la charger."
+          - title: "Options"
+            content: "Le binaire s'appelle prometheus. Les options qui comptent ici sont --config.file et --storage.tsdb.path."
+          - title: "Arrière-plan"
+            content: "Avec nohup devant et & à la fin, le processus continue de tourner et vous rend le terminal. Envoyez la sortie dans un fichier de log pour pouvoir la consulter plus tard."
+        errors:
+          - "Prometheus ne répond pas encore sur le port 9090. S'il est tombé, la raison se trouve dans le log"
+      - name: "Pointez vers la boutique et vers le serveur"
+        description: "Ajoutez deux targets à la configuration : un job nommé loja, sur localhost:8000, et un job nommé node, sur localhost:9100, où le Node Exporter publie les métriques du serveur. Faites recharger le fichier par Prometheus sans le redémarrer."
+        success: "Trois targets avec up égal à 1. En plus des métriques de chacune, Prometheus enregistre si le scrape a réussi, et c'est ainsi que l'on découvre que quelque chose est tombé."
+        tips:
+          - title: "Scrape"
+            content: "C'est Prometheus qui va chercher les métriques : à chaque intervalle, il visite le /metrics de chaque target. Chaque bloc de scrape_configs est un job, et celui qui existe déjà dans le fichier sert de modèle."
+          - title: "Recharger"
+            content: "Prometheus relit sa configuration quand il reçoit le signal HUP. Avec pkill -HUP prometheus, vous envoyez le signal par le nom du processus."
+          - title: "Vérifier"
+            content: "La métrique up vaut 1 quand le dernier scrape de la target a réussi. Interrogez-la avec promtool query instant http://localhost:9090 up."
+        errors:
+          - "Prometheus ne collecte pas encore avec succès les jobs loja et node"
+      - name: "Combien de commandes clients par seconde"
+        description: "Le compteur loja_pedidos_total ne fait que croître, et le chiffre brut ne dit pas grand-chose. Interrogez Prometheus pour obtenir le taux de commandes clients par seconde sur la dernière minute, tous moyens de paiement confondus."
+        success: "Avec une minute de scrapes, le résultat tourne autour de 17 commandes clients par seconde. Un compteur se lit avec rate : la valeur absolue dépend du moment où le processus a démarré, et le taux montre ce qui se passe maintenant."
+        tips:
+          - title: "Interroger depuis le terminal"
+            content: "promtool query instant http://localhost:9090 'EXPRESSION' exécute une requête PromQL. Entourez l'expression de guillemets simples."
+          - title: "Du compteur au taux"
+            content: "rate(MÉTRIQUE[1m]) calcule de combien un compteur a augmenté par seconde sur la dernière minute, pour chaque série."
+          - title: "Additionner"
+            content: "sum(...) regroupe toutes les séries en une seule. Avec sum by (label), la somme se fait par groupe."
+        errors:
+          - "En attente d'une requête avec rate sur loja_pedidos_total"
+      - name: "La question du service financier"
+        description: "Le service financier veut savoir avec quel moyen de paiement la boutique perd le plus de commandes clients : celui qui présente la plus forte proportion de commandes avec le status erro par rapport à son propre total. Trouvez-le avec PromQL et enregistrez le nom de ce moyen de paiement (la valeur du label pagamento) dans ~/resposta.txt."
+        success: "La carte (cartao) a plus d'erreurs en valeur absolue, mais le boleto perd presque un tiers de ses commandes. Un taux d'erreur, c'est toujours les erreurs divisées par le total : c'est cette division qui devient une alerte dans le prochain lab."
+        tips:
+          - title: "Proportion"
+            content: "Une proportion est une division entre deux requêtes. Si les deux sont regroupées par le même label, la division se fait groupe par groupe."
+        errors:
+          - "La réponse dans ~/resposta.txt n'est pas encore le moyen de paiement avec la plus forte proportion d'erreurs"
+  i18n.zh: |
+    title: "用数字看商店"
+    description: "Giropops 的商店早就在暴露指标了，却没有人来抓取。启动 Prometheus，让它指向商店和服务器，再用 PromQL 回答财务今天一早提出的一个问题。"
+    groups:
+      processos: 进程
+      alvos: targets
+    outputs:
+      "métricas em ": "指标地址："
+      "parada": "已停止"
+      "parado": "已停止"
+      "escutando em": "正在监听"
+      "ainda não iniciado": "尚未启动"
+      "coletando": "抓取中"
+      "falhou: ": "抓取失败："
+      "primeira coleta pendente": "等待首次抓取"
+    tasks:
+      - name: "看看原始指标"
+        description: "商店就运行在这台服务器上，并在 http://localhost:8000/metrics 暴露自己的指标。在抓取任何东西之前，先访问这个地址，看看它都统计了什么。"
+        success: "商店按支付方式和 status 统计订单。这些只是当前这一刻的数字：想要历史数据，就得有人每隔一段时间来这里取一次并保存下来。"
+        tips:
+          - title: "就是 HTTP 而已"
+            content: "对接 Prometheus 的应用，暴露的只是一个文本页面。用 curl 就能读。"
+          - title: "格式"
+            content: "每一行包含指标名、花括号里的 label 和数值。以 # 开头的行说明类型：counter 只增不减，gauge 可升可降。"
+        errors:
+          - "等待你访问 http://localhost:8000/metrics"
+      - name: "启动 Prometheus"
+        description: "~/prometheus/prometheus.yml 里已经有一份最小配置。用 promtool 校验这个文件，然后用它在后台启动 Prometheus，把数据存放在 ~/prometheus/data。它必须在 9090 端口响应。"
+        success: "Prometheus 运行起来了，目前只抓取它自己的指标。看看地图上出现的第一个 target。"
+        tips:
+          - title: "校验"
+            content: "promtool check config 文件 可以在 Prometheus 加载配置之前就指出其中的错误。"
+          - title: "选项"
+            content: "可执行文件叫 prometheus。这里用得上的选项是 --config.file 和 --storage.tsdb.path。"
+          - title: "后台运行"
+            content: "前面加 nohup，末尾加 &，进程就会持续运行，并把终端还给你。把输出重定向到一个日志文件，方便之后查看。"
+        errors:
+          - "Prometheus 在 9090 端口还没有响应。如果它挂了，原因就在日志里"
+      - name: "指向商店和服务器"
+        description: "在配置里添加两个 target：一个名为 loja 的 job，地址是 localhost:8000；一个名为 node 的 job，地址是 localhost:9100，Node Exporter 在那里暴露服务器的指标。让 Prometheus 在不重启的情况下重新加载这个文件。"
+        success: "三个 target 的 up 都等于 1。除了每个 target 自己的指标，Prometheus 还会记录抓取是否成功，靠这个就能发现哪里挂了。"
+        tips:
+          - title: "Scrape"
+            content: "指标是 Prometheus 主动去拉取的：每隔一个周期，它就访问一次每个 target 的 /metrics。scrape_configs 下的每一块就是一个 job，文件里已有的那一块可以拿来当模板。"
+          - title: "重新加载"
+            content: "Prometheus 收到 HUP 信号时会重新读取配置。用 pkill -HUP prometheus 可以按进程名发送这个信号。"
+          - title: "确认"
+            content: "最近一次对 target 的抓取成功时，指标 up 的值为 1。用 promtool query instant http://localhost:9090 up 查询。"
+        errors:
+          - "Prometheus 还没有成功抓取 loja 和 node 这两个 job"
+      - name: "每秒多少订单"
+        description: "计数器 loja_pedidos_total 只增不减，光看原始数字说明不了什么。在 Prometheus 里查询最近一分钟每秒的订单速率，把所有支付方式加在一起。"
+        success: "抓取满一分钟后，结果在每秒 17 个订单左右。计数器要用 rate 来读：绝对值取决于进程是什么时候启动的，而速率反映的是现在正在发生什么。"
+        tips:
+          - title: "在终端里查询"
+            content: "promtool query instant http://localhost:9090 '表达式' 会执行一条 PromQL 查询。表达式要用单引号括起来。"
+          - title: "从计数器到速率"
+            content: "rate(指标[1m]) 会对每条时间序列计算计数器在最近一分钟内平均每秒增长了多少。"
+          - title: "求和"
+            content: "sum(...) 把所有时间序列合并成一条。用 sum by (label) 时，则按分组求和。"
+        errors:
+          - "等待一条对 loja_pedidos_total 使用 rate 的查询"
+      - name: "财务的问题"
+        description: "财务想知道商店在哪种支付方式上丢的订单最多，也就是 status 为 erro 的订单占该支付方式订单总数比例最高的那一种。用 PromQL 找出答案，把这种支付方式的名称（label pagamento 的值）写入 ~/resposta.txt。"
+        success: "银行卡（cartao）的错误绝对数量更多，但 boleto 丢掉了将近三分之一的订单。错误率永远是错误数除以总数：在下一个实验里，这个除法会变成一条告警。"
+        tips:
+          - title: "比例"
+            content: "比例就是两条查询相除。如果两条查询按同一个 label 分组，除法就会逐组进行。"
+        errors:
+          - "~/resposta.txt 里的答案还不是错误比例最高的那种支付方式"

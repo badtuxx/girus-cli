@@ -240,3 +240,267 @@ data:
           kubectl -n loja patch deploy giropops -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
           kubectl -n loja patch configmap loja-config -p '{"data":{"REDIS_HOST":"redis-master"}}'
           kubectl -n loja rollout restart deploy giropops
+  i18n.en: |
+    title: "Keep the store online"
+    description: "Run a real store on Kubernetes and watch the cluster react to every command. Then go on call: something will break, the pager will go off, and the rest is up to you."
+    tasks:
+      - name: "Get to know the store"
+        description: "The giropops store runs in a Deployment. Find out how many pods are up and what state they are in."
+        success: "Three store pods and one Redis pod. Click one of them on the map to see where it runs."
+        tips:
+          - title: "Hint"
+            content: "The kubectl get command lists resources. You still need to say which resource you want to see."
+        errors:
+          - "Waiting for you to list the pods"
+      - name: "Scale to 5 replicas"
+        description: "A sale is coming. Scale the giropops Deployment to five replicas and watch the pods arrive on the map."
+        success: "The Deployment created the missing pods, and each pod only received traffic after it became ready."
+        tips:
+          - title: "Hint"
+            content: "The verb is scale, and the target is the Deployment, not the pods."
+        errors:
+          - "The Deployment asks for {output} replicas, and the goal is 5"
+          - "Almost there: {output} of 5 pods ready"
+      - name: "Roll out the new version"
+        description: "Change the image of the web container to nginx:1.28-alpine. The store in the loja namespace cannot go down during the change."
+        success: "The rollout replaced one pod at a time. Look at the availability: no one was left without service."
+        tips:
+          - title: "Hint"
+            content: "Use kubectl set image and name the container in the form web=image:version."
+        errors:
+          - "The Deployment still uses {output}"
+          - "Replacing the pods. If one gets stuck, check its events: the old version keeps serving"
+      - name: "You are on call"
+        description: "Something will really break, with no warning. When the pager goes off, take ownership, investigate, fix it and write the post mortem."
+        success: "You handled an incident from the alert to the post mortem. That is what on-call is like."
+        tips: []
+        errors: []
+    incidents:
+      - cause: "The selector of the giropops Service started pointing to app=giropops-v2, a label that no pod has. The Service was left with no endpoints."
+        lesson: "A healthy pod does not guarantee traffic. Between the Service and the pod there is the selector, and an empty endpoints list exposes the mistake right away."
+        tips:
+          - "Are the pods healthy? Then follow the path of the traffic and see what should reach them."
+          - "A Service only delivers traffic if it has endpoints. Check with kubectl get endpoints giropops."
+          - "Compare the Selector of the Service with the labels of the pods, using kubectl get pods --show-labels."
+      - cause: "The targetPort of the giropops Service was changed to 8080, but the store listens on port 80. The endpoints existed, only on the wrong port."
+        lesson: "Having endpoints is not enough: their port must be right too. Compare targetPort with the port the process listens on."
+        tips:
+          - "There are ready pods and there are endpoints. What else has to match for the connection to be accepted?"
+          - "Look at the port shown by kubectl get endpoints giropops."
+          - "Compare the TargetPort from kubectl describe svc giropops with the port the store announces in its log."
+      - cause: "A change lowered the memory limit of the web container to 24Mi. The store loads a 40 MiB catalog at startup and was killed for running out of memory."
+        lesson: "OOMKilled is the kernel enforcing the limit that someone wrote. A memory limit must cover the startup peak, not just the average usage."
+        tips:
+          - "Look at the STATUS and RESTARTS columns of the pods."
+          - "Check Last State, in kubectl describe pod, to see why the container ended."
+          - "Compare the memory limit of the Deployment with what the store says it loads in the log. The rollout history also tells a story."
+      - cause: "CoreDNS was scaled to zero replicas. With no DNS in the cluster, the store could not find Redis and stopped passing its readiness check."
+        lesson: "Running is not Ready, and the cause may live outside your namespace. When a name does not resolve, check who resolves names."
+        tips:
+          - "Running is not the same as ready. Look at the READY column and at the store log."
+          - "The store cannot reach Redis. Is Redis up? And does its name resolve?"
+          - "Whatever resolves names in the cluster lives in the kube-system namespace."
+      - cause: "The loja-config ConfigMap started pointing REDIS_HOST to redis-master, a Service that does not exist, and the store was restarted with the wrong value."
+        lesson: "Configuration is a change too. A variable that comes from a ConfigMap only changes in the pod after a restart, so fixing the ConfigMap is half of the fix."
+        tips:
+          - "Running is not the same as ready. What does the store log say?"
+          - "Compare the address shown in the log with the Services that exist in the namespace."
+          - "That address comes from a ConfigMap. Remember that the pod only reads the variable when it starts."
+  i18n.es: |
+    title: "Mantenga la tienda en línea"
+    description: "Opere una tienda real en Kubernetes y vea cómo el clúster reacciona a cada comando. Después, entre de guardia: algo va a fallar, el pager va a sonar y el resto depende de usted."
+    tasks:
+      - name: "Conozca la tienda"
+        description: "La tienda giropops se ejecuta en un Deployment. Descubra cuántos pods están en pie y en qué estado."
+        success: "Tres pods de la tienda y uno de Redis. Haga clic en uno de ellos en el mapa para ver dónde se ejecuta."
+        tips:
+          - title: "Pista"
+            content: "El comando kubectl get lista recursos. Falta decir qué recurso quiere ver."
+        errors:
+          - "Aún falta listar los pods"
+      - name: "Escale a 5 réplicas"
+        description: "Se acerca una promoción. Aumente el Deployment giropops a cinco réplicas y siga la llegada de los pods en el mapa."
+        success: "El Deployment creó lo que faltaba, y cada pod recibió tráfico solo después de quedar listo."
+        tips:
+          - title: "Pista"
+            content: "El verbo es scale, y el objetivo es el Deployment, no los pods."
+        errors:
+          - "El Deployment pide {output} réplicas, y el objetivo es 5"
+          - "Casi: {output} de 5 pods listos"
+      - name: "Publique la nueva versión"
+        description: "Cambie la imagen del contenedor web a nginx:1.28-alpine. La tienda del namespace loja no puede caerse durante el cambio."
+        success: "El rollout reemplazó un pod a la vez. Mire la disponibilidad: nadie se quedó sin atención."
+        tips:
+          - title: "Pista"
+            content: "Use kubectl set image e indique el contenedor en el formato web=imagen:versión."
+        errors:
+          - "El Deployment todavía usa {output}"
+          - "Reemplazando los pods. Si alguno se traba, revise sus eventos: la versión anterior sigue atendiendo"
+      - name: "Usted está de guardia"
+        description: "Algo va a fallar de verdad, sin aviso. Cuando suene el pager, asuma el incidente, investigue, repare y escriba el post mortem."
+        success: "Usted atendió un incidente desde la alerta hasta el post mortem. Así es una guardia."
+        tips: []
+        errors: []
+    incidents:
+      - cause: "El selector del Service giropops pasó a apuntar a app=giropops-v2, un label que ningún pod tiene. El Service se quedó sin endpoints."
+        lesson: "Un pod sano no garantiza tráfico. Entre el Service y el pod está el selector, y una lista de endpoints vacía delata el error al instante."
+        tips:
+          - "¿Los pods están sanos? Entonces siga el camino del tráfico y vea quién debería llegar hasta ellos."
+          - "Un Service solo entrega tráfico si tiene endpoints. Verifique con kubectl get endpoints giropops."
+          - "Compare el Selector del Service con los labels de los pods, usando kubectl get pods --show-labels."
+      - cause: "El targetPort del Service giropops se cambió a 8080, pero la tienda escucha en el puerto 80. Los endpoints existían, solo que en el puerto equivocado."
+        lesson: "Tener endpoints no basta: el puerto también tiene que ser el correcto. Compare targetPort con el puerto en el que escucha el proceso."
+        tips:
+          - "Hay pods listos y hay endpoints. ¿Qué más tiene que coincidir para que la conexión sea aceptada?"
+          - "Mire el puerto que aparece en kubectl get endpoints giropops."
+          - "Compare el TargetPort de kubectl describe svc giropops con el puerto que la tienda anuncia en el log."
+      - cause: "Un cambio bajó el límite de memoria del contenedor web a 24Mi. La tienda carga un catálogo de 40 MiB al iniciar y moría por falta de memoria."
+        lesson: "OOMKilled es el kernel aplicando el límite que alguien escribió. El límite de memoria tiene que cubrir el pico del arranque, no solo el uso promedio."
+        tips:
+          - "Mire las columnas STATUS y RESTARTS de los pods."
+          - "Vea en Last State, en kubectl describe pod, por qué terminó el contenedor."
+          - "Compare el límite de memoria del Deployment con lo que la tienda dice cargar en el log. El historial del rollout también cuenta una historia."
+      - cause: "CoreDNS fue escalado a cero réplicas. Sin DNS en el clúster, la tienda no encontraba a Redis y dejó de pasar la verificación de disponibilidad."
+        lesson: "Running no es Ready, y la causa puede estar fuera de su namespace. Cuando un nombre no se resuelve, revise quién resuelve los nombres."
+        tips:
+          - "Running no es lo mismo que listo. Mire la columna READY y el log de la tienda."
+          - "La tienda no alcanza a Redis. ¿Redis está en pie? ¿Y su nombre se resuelve?"
+          - "Quien resuelve nombres en el clúster vive en el namespace kube-system."
+      - cause: "El ConfigMap loja-config pasó a apuntar REDIS_HOST a redis-master, un Service que no existe, y la tienda se reinició con el valor equivocado."
+        lesson: "La configuración también es un cambio. Una variable que viene de un ConfigMap solo cambia en el pod después de un restart, así que corregir el ConfigMap es la mitad del arreglo."
+        tips:
+          - "Running no es lo mismo que listo. ¿Qué dice el log de la tienda?"
+          - "Compare la dirección que aparece en el log con los Services que existen en el namespace."
+          - "Esa dirección viene de un ConfigMap. Recuerde que el pod solo lee la variable cuando arranca."
+  i18n.fr: |
+    title: "Gardez la boutique en ligne"
+    description: "Exploitez une vraie boutique sur Kubernetes et regardez le cluster réagir à chaque commande. Ensuite, prenez l'astreinte : quelque chose va casser, le pager va sonner et la suite dépend de vous."
+    tasks:
+      - name: "Découvrez la boutique"
+        description: "La boutique giropops tourne dans un Deployment. Trouvez combien de pods tournent et dans quel état ils sont."
+        success: "Trois pods pour la boutique et un pour Redis. Cliquez sur l'un d'eux sur la carte pour voir où il tourne."
+        tips:
+          - title: "Indice"
+            content: "La commande kubectl get liste des ressources. Il reste à dire quelle ressource vous voulez voir."
+        errors:
+          - "Il vous reste à lister les pods"
+      - name: "Passez à 5 réplicas"
+        description: "Une promotion arrive. Passez le Deployment giropops à cinq réplicas et suivez l'arrivée des pods sur la carte."
+        success: "Le Deployment a créé ce qui manquait, et chaque pod n'a reçu du trafic qu'une fois prêt."
+        tips:
+          - title: "Indice"
+            content: "Le verbe est scale, et la cible est le Deployment, pas les pods."
+        errors:
+          - "Le Deployment demande {output} réplicas, et l'objectif est 5"
+          - "Presque : {output} pods prêts sur 5"
+      - name: "Déployez la nouvelle version"
+        description: "Passez l'image du conteneur web à nginx:1.28-alpine. La boutique du namespace loja ne doit pas tomber pendant le changement."
+        success: "Le rollout a remplacé un pod à la fois. Regardez la disponibilité : personne n'est resté sans réponse."
+        tips:
+          - title: "Indice"
+            content: "Utilisez kubectl set image et indiquez le conteneur au format web=image:version."
+        errors:
+          - "Le Deployment utilise encore {output}"
+          - "Remplacement des pods. Si l'un d'eux se bloque, regardez ses événements : l'ancienne version continue de répondre"
+      - name: "Vous êtes d'astreinte"
+        description: "Quelque chose va vraiment casser, sans prévenir. Quand le pager sonnera, prenez l'incident en charge, enquêtez, réparez et rédigez le post-mortem."
+        success: "Vous avez traité un incident de l'alerte au post-mortem. C'est ça, l'astreinte."
+        tips: []
+        errors: []
+    incidents:
+      - cause: "Le selector du Service giropops s'est mis à pointer vers app=giropops-v2, un label qu'aucun pod ne porte. Le Service s'est retrouvé sans endpoints."
+        lesson: "Un pod en bonne santé ne garantit pas le trafic. Entre le Service et le pod, il y a le selector, et une liste d'endpoints vide révèle l'erreur tout de suite."
+        tips:
+          - "Les pods sont en bonne santé ? Alors suivez le chemin du trafic et regardez qui devrait arriver jusqu'à eux."
+          - "Un Service n'achemine le trafic que s'il a des endpoints. Vérifiez avec kubectl get endpoints giropops."
+          - "Comparez le Selector du Service avec les labels des pods, avec kubectl get pods --show-labels."
+      - cause: "Le targetPort du Service giropops est passé à 8080, alors que la boutique écoute sur le port 80. Les endpoints existaient, mais sur le mauvais port."
+        lesson: "Avoir des endpoints ne suffit pas : leur port doit aussi être le bon. Comparez targetPort avec le port sur lequel le processus écoute."
+        tips:
+          - "Il y a des pods prêts et il y a des endpoints. Que faut-il encore faire correspondre pour que la connexion soit acceptée ?"
+          - "Regardez le port affiché par kubectl get endpoints giropops."
+          - "Comparez le TargetPort de kubectl describe svc giropops avec le port que la boutique annonce dans son log."
+      - cause: "Un changement a baissé la limite de mémoire du conteneur web à 24Mi. La boutique charge un catalogue de 40 MiB au démarrage et se faisait tuer faute de mémoire."
+        lesson: "OOMKilled, c'est le noyau qui applique la limite que quelqu'un a écrite. La limite de mémoire doit couvrir le pic du démarrage, pas seulement l'usage moyen."
+        tips:
+          - "Regardez les colonnes STATUS et RESTARTS des pods."
+          - "Regardez Last State, dans kubectl describe pod, pour savoir pourquoi le conteneur s'est arrêté."
+          - "Comparez la limite de mémoire du Deployment avec ce que la boutique dit charger dans son log. L'historique du rollout raconte aussi une histoire."
+      - cause: "CoreDNS a été réduit à zéro réplica. Sans DNS dans le cluster, la boutique ne trouvait plus Redis et a cessé de passer le contrôle de disponibilité."
+        lesson: "Running n'est pas Ready, et la cause peut se trouver hors de votre namespace. Quand un nom ne se résout pas, vérifiez qui résout les noms."
+        tips:
+          - "Running ne veut pas dire prêt. Regardez la colonne READY et le log de la boutique."
+          - "La boutique n'atteint pas Redis. Redis est-il en marche ? Et son nom, est-il résolu ?"
+          - "Ce qui résout les noms dans le cluster vit dans le namespace kube-system."
+      - cause: "Le ConfigMap loja-config s'est mis à pointer REDIS_HOST vers redis-master, un Service qui n'existe pas, et la boutique a redémarré avec la mauvaise valeur."
+        lesson: "La configuration est aussi un changement. Une variable venue d'un ConfigMap ne change dans le pod qu'après un restart : corriger le ConfigMap, c'est la moitié de la réparation."
+        tips:
+          - "Running ne veut pas dire prêt. Que dit le log de la boutique ?"
+          - "Comparez l'adresse affichée dans le log avec les Services qui existent dans le namespace."
+          - "Cette adresse vient d'un ConfigMap. Rappelez-vous que le pod ne lit la variable qu'au démarrage."
+  i18n.zh: |
+    title: "让商店保持在线"
+    description: "在 Kubernetes 上运维一家真实的商店，看集群如何响应每一条命令。然后轮到你值班：有东西会坏，告警会响，剩下的就看你了。"
+    tasks:
+      - name: "认识这家商店"
+        description: "商店 giropops 运行在一个 Deployment 里。查一查有多少个 pod 在运行，各自处于什么状态。"
+        success: "商店有三个 pod，Redis 有一个。在地图上点击其中一个，看看它运行在哪里。"
+        tips:
+          - title: "提示"
+            content: "kubectl get 命令用来列出资源。你还需要告诉它想看哪种资源。"
+        errors:
+          - "还没有列出 pod"
+      - name: "扩容到 5 个副本"
+        description: "促销就要来了。把 Deployment giropops 扩容到五个副本，在地图上看着 pod 一个个上线。"
+        success: "Deployment 补齐了缺少的 pod，而且每个 pod 都是就绪之后才接收流量。"
+        tips:
+          - title: "提示"
+            content: "动词是 scale，操作对象是 Deployment，不是 pod。"
+        errors:
+          - "Deployment 要求 {output} 个副本，目标是 5 个"
+          - "快了：5 个 pod 中有 {output} 个就绪"
+      - name: "发布新版本"
+        description: "把 web 容器的镜像换成 nginx:1.28-alpine。更新期间，namespace loja 里的商店不能宕机。"
+        success: "滚动更新一次只替换一个 pod。看看可用性：服务一直没有中断。"
+        tips:
+          - title: "提示"
+            content: "使用 kubectl set image，并按 web=镜像:版本 的格式指定容器。"
+        errors:
+          - "Deployment 仍在使用 {output}"
+          - "正在替换 pod。如果有 pod 卡住，查看它的事件：旧版本仍在提供服务"
+      - name: "轮到你值班"
+        description: "这次真的会出故障，而且没有预告。告警一响，就接手故障、排查、修复，然后写复盘。"
+        success: "你处理了一次故障，从告警一直到复盘。值班就是这样。"
+        tips: []
+        errors: []
+    incidents:
+      - cause: "Service giropops 的 selector 被改成指向 app=giropops-v2，没有任何 pod 带这个 label。Service 没有了 endpoints。"
+        lesson: "pod 健康不代表流量能到。Service 和 pod 之间还隔着 selector，endpoints 一空，问题立刻暴露。"
+        tips:
+          - "pod 都健康吗？那就顺着流量的路径往前查，看看谁应该把流量送到它们那里。"
+          - "Service 有 endpoints 才会转发流量。用 kubectl get endpoints giropops 确认。"
+          - "用 kubectl get pods --show-labels，把 Service 的 Selector 和 pod 的 label 对比一下。"
+      - cause: "Service giropops 的 targetPort 被改成了 8080，而商店监听的是 80 端口。endpoints 还在，只是端口不对。"
+        lesson: "有 endpoints 还不够：端口也得对。把 targetPort 和进程实际监听的端口对比一下。"
+        tips:
+          - "有就绪的 pod，也有 endpoints。还有什么必须对上，连接才会被接受？"
+          - "看看 kubectl get endpoints giropops 显示的端口。"
+          - "把 kubectl describe svc giropops 里的 TargetPort 和商店在日志里报出的端口对比一下。"
+      - cause: "一次变更把 web 容器的内存限制降到了 24Mi。商店启动时要加载 40 MiB 的商品目录，结果因内存不足被终止。"
+        lesson: "OOMKilled 是内核在执行某个人写下的限制。内存限制要能覆盖启动时的峰值，而不只是平均用量。"
+        tips:
+          - "看看 pod 的 STATUS 和 RESTARTS 两列。"
+          - "在 kubectl describe pod 的 Last State 里，查看容器为什么终止。"
+          - "把 Deployment 的内存限制和商店在日志里说要加载的量对比一下。rollout 的历史记录也能说明问题。"
+      - cause: "CoreDNS 被缩容到零个副本。集群里没有了 DNS，商店找不到 Redis，就绪检查也不再通过。"
+        lesson: "Running 不等于 Ready，原因也可能在你的 namespace 之外。名称解析不了的时候，去查负责解析名称的那一方。"
+        tips:
+          - "Running 不等于就绪。看看 READY 列和商店的日志。"
+          - "商店连不上 Redis。Redis 在运行吗？它的名称能解析吗？"
+          - "集群里负责解析名称的组件在 kube-system 这个 namespace 里。"
+      - cause: "ConfigMap loja-config 里的 REDIS_HOST 被改成了 redis-master，这个 Service 并不存在，商店带着错误的值重启了。"
+        lesson: "配置也是变更。来自 ConfigMap 的变量要等 pod 重启后才会生效，所以改好 ConfigMap 只是修了一半。"
+        tips:
+          - "Running 不等于就绪。商店的日志说了什么？"
+          - "把日志里出现的地址和 namespace 里现有的 Service 对比一下。"
+          - "这个地址来自一个 ConfigMap。记住，pod 只在启动时读取变量。"

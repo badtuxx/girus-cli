@@ -175,3 +175,313 @@ data:
           - command: "timeout 5 ~/monitor.sh 1 >/dev/null 2>&1 </dev/null; a=$?; timeout 5 ~/monitor.sh 99 >/dev/null 2>&1 </dev/null; echo $a $?"
             expectedOutput: "1 0"
             errorMessage: "Códigos de saída com limite 1 e limite 99: {output}. O certo é 1 0"
+  i18n.en: |
+    title: "The server with no space left"
+    description: "The disk filled up, and a directory with free space also refuses new files. Measure memory, disk and inodes, find the culprits and write your own monitor."
+    groups:
+      discos: disks
+      processos: processes
+      anotações: notes
+    outputs:
+      "aceita arquivos novos": "accepts new files"
+      "recusa arquivos novos": "refuses new files"
+      ", espaço #% usado": ", #% of space used"
+      "#% usado": "#% used"
+      "livres": "free"
+      "ainda não existe": "does not exist yet"
+      "escrito": "written"
+    tasks:
+      - name: "Write the server's spec sheet"
+        description: "Before judging the numbers, find out how big the machine is. Write two lines to ~/ficha.txt: cpus=N, with the number of CPUs, and memoria=N, with the total memory in MB."
+        success: "A load of 4 is fine on 8 CPUs and a problem on 2. Without the machine's spec sheet, no number means anything."
+        tips:
+          - title: "CPUs"
+            content: "The nproc command answers with a number. A load (uptime) higher than that number means there is a queue."
+          - title: "Memory"
+            content: "free -m shows everything in MB. The total column of the Mem line is what you are looking for. The available column is what can still be used."
+        errors:
+          - "The cpus= line with the right number of CPUs is missing from ~/ficha.txt"
+          - "The memoria= line with the total in MB is missing from ~/ficha.txt"
+      - name: "Find what filled the disk"
+        description: "The /srv/giropops disk is almost full, and new orders will fail. Find out what takes up the most space and delete only the temporary files, until usage is below 50%. The pedidos and fotos directories and the janeiro.csv file must stay there."
+        success: "The culprit was in a hidden directory. df says there is a problem, and du says where it is."
+        tips:
+          - title: "From the big picture to the detail"
+            content: "df -h shows the usage of each disk. du -sh DIRECTORY/* adds up what is in each folder."
+          - title: "What the asterisk does not see"
+            content: "Names that start with a dot are hidden from ls and from the asterisk. Use ls -la, or du -ah DIRECTORY | sort -rh | head."
+        errors:
+          - "Something that had to stay is gone: pedidos, fotos or janeiro.csv. Leave the lab and start again to get it back"
+          - "The /srv/giropops disk is at {output}% usage. It must be below 50%"
+      - name: "Out of space, with space to spare"
+        description: "Nobody can log in to the store: /srv/sessoes answers No space left on device, and df -h says it is empty. Find out what ran out and delete only the sessions that have not changed for more than 7 days."
+        success: "It was hundreds of empty files using up every inode. If there is space and the system says there is none, run df -i."
+        tips:
+          - title: "It is not only bytes"
+            content: "Each file uses one inode, the record that keeps owner, date and permissions. When they run out, not even an empty file can be created. df -i shows it."
+          - title: "Choosing by date"
+            content: "find DIRECTORY -type f -mtime +7 lists the files unchanged for more than 7 days. Check the list before deleting."
+          - title: "Deleting what was found"
+            content: "With -delete at the end, find deletes what it listed."
+        errors:
+          - "Only the old sessions had to go. Recent sessions: {output} of 30. If you lost any, leave the lab and start again"
+          - "Sessions older than 7 days still using inodes: {output}"
+      - name: "Find out who is holding the memory"
+        description: "One of the store's processes uses far more memory than the others. Write its name to ~/memoria.txt and then stop that process, which the team has already agreed to. catalogo must keep running."
+        success: "More than 100 MB back. Write down who it was before stopping it: a restart brings relief, but it is the name that leads to the cause."
+        tips:
+          - title: "The right column"
+            content: "RSS is the memory the process really occupies, in KB. VSZ is only what it has reserved."
+          - title: "Sorting"
+            content: "ps -eo pid,comm,rss --sort=-rss puts the largest first. In top, the M key does the same."
+        errors:
+          - "The name of the process using the most memory is missing from ~/memoria.txt"
+          - "The process is still running"
+          - "catalogo stopped. Start it again with setsid /opt/giropops/catalogo &"
+      - name: "Write your own monitor"
+        description: "Create the executable script ~/monitor.sh, which takes a LIMIT. It prints disco=N, with the usage of /srv/giropops as a percentage, and memoria=N, with the percentage of memory in use, whole numbers only. If disco is over the limit, it ends with code 1, otherwise with 0."
+        success: "Measure, compare with a limit and warn: every monitoring system does this. The next steps are Prometheus and alerts."
+        tips:
+          - title: "Just the disk number"
+            content: "df --output=pcent /srv/giropops shows only the usage column. tail -1 takes the last line, and tr -dc 0-9 leaves only the digits."
+          - title: "The memory math"
+            content: "On the Mem line of free, $2 is the total and $3 is the used amount. awk does the math, and printf \"%d\" keeps only the integer part."
+          - title: "Deciding"
+            content: "[ \"$disco\" -gt \"$1\" ] compares numbers. exit 1 ends the script signaling that there is a problem."
+        errors:
+          - "The ~/monitor.sh script is missing or does not have the execute permission"
+          - "The script does not print disco= with the current usage of /srv/giropops, without the percent sign"
+          - "The script does not print memoria= with a whole number from 0 to 100"
+          - "Exit codes with limit 1 and limit 99: {output}. The right answer is 1 0"
+  i18n.es: |
+    title: "El servidor sin espacio"
+    description: "El disco se llenó, y un directorio con espacio libre también rechaza archivos nuevos. Mida memoria, disco e inodos, encuentre a los culpables y escriba su propio monitor."
+    groups:
+      discos: discos
+      processos: procesos
+      anotações: notas
+    outputs:
+      "aceita arquivos novos": "acepta archivos nuevos"
+      "recusa arquivos novos": "rechaza archivos nuevos"
+      ", espaço #% usado": ", #% del espacio usado"
+      "livres": "libres"
+      "ainda não existe": "todavía no existe"
+    tasks:
+      - name: "Haga la ficha del servidor"
+        description: "Antes de juzgar los números, conozca el tamaño de la máquina. Escriba en ~/ficha.txt dos líneas: cpus=N, con la cantidad de CPU, y memoria=N, con el total de memoria en MB."
+        success: "Una carga de 4 es tranquila con 8 CPU y un problema con 2. Sin la ficha de la máquina, ningún número dice nada."
+        tips:
+          - title: "CPU"
+            content: "El comando nproc responde con un número. Una carga (uptime) mayor que ese número indica que hay cola."
+          - title: "Memoria"
+            content: "free -m muestra todo en MB. La columna total de la línea Mem es lo que busca. La columna available es lo que todavía se puede usar."
+        errors:
+          - "Falta en ~/ficha.txt la línea cpus= con el número correcto de CPU"
+          - "Falta en ~/ficha.txt la línea memoria= con el total en MB"
+      - name: "Encuentre qué llenó el disco"
+        description: "El disco de /srv/giropops está casi lleno, y los pedidos nuevos van a fallar. Descubra qué ocupa más espacio y borre solo los archivos temporales, hasta que el uso quede por debajo del 50%. Los directorios pedidos y fotos y el archivo janeiro.csv deben seguir ahí."
+        success: "El culpable estaba en un directorio oculto. df dice que hay un problema, y du dice dónde está."
+        tips:
+          - title: "De lo general al detalle"
+            content: "df -h muestra el uso de cada disco. du -sh DIRECTORIO/* suma lo que hay en cada carpeta."
+          - title: "Lo que el asterisco no ve"
+            content: "Los nombres que empiezan con punto quedan ocultos para ls y para el asterisco. Use ls -la, o du -ah DIRECTORIO | sort -rh | head."
+        errors:
+          - "Desapareció algo que debía quedarse: pedidos, fotos o janeiro.csv. Salga del laboratorio y empiece de nuevo para recuperarlo"
+          - "El disco /srv/giropops está al {output}% de uso. Debe quedar por debajo del 50%"
+      - name: "Sin espacio, pero con espacio"
+        description: "Nadie puede entrar a la tienda: /srv/sessoes responde No space left on device, y df -h dice que está vacío. Descubra qué se acabó y borre solamente las sesiones que no cambian desde hace más de 7 días."
+        success: "Eran cientos de archivos vacíos que gastaban todos los inodos. Si hay espacio y el sistema dice que no hay, ejecute df -i."
+        tips:
+          - title: "No son solo bytes"
+            content: "Cada archivo gasta un inodo, la ficha que guarda dueño, fecha y permisos. Cuando se acaban, no se puede crear ni un archivo vacío. df -i lo muestra."
+          - title: "Elegir por fecha"
+            content: "find DIRECTORIO -type f -mtime +7 lista los archivos sin cambios desde hace más de 7 días. Revise la lista antes de borrar."
+          - title: "Borrar lo encontrado"
+            content: "Con -delete al final, find borra lo que listó."
+        errors:
+          - "Solo debían salir las sesiones antiguas. Sesiones recientes: {output} de 30. Si perdió alguna, salga del laboratorio y empiece de nuevo"
+          - "Sesiones con más de 7 días que todavía ocupan inodos: {output}"
+      - name: "Descubra quién retiene la memoria"
+        description: "Un proceso de la tienda usa mucha más memoria que los demás. Escriba su nombre en ~/memoria.txt y después termine ese proceso, que el equipo ya autorizó. catalogo debe seguir en ejecución."
+        success: "Más de 100 MB recuperados. Anote quién era antes de terminarlo: reiniciar alivia, pero es el nombre lo que lleva a la causa."
+        tips:
+          - title: "La columna correcta"
+            content: "RSS es la memoria que el proceso ocupa de verdad, en KB. VSZ es solo lo que reservó."
+          - title: "Ordenar"
+            content: "ps -eo pid,comm,rss --sort=-rss pone el mayor primero. En top, la tecla M hace lo mismo."
+        errors:
+          - "Falta en ~/memoria.txt el nombre del proceso que más memoria usa"
+          - "El proceso todavía está en ejecución"
+          - "catalogo se detuvo. Inícielo de nuevo con setsid /opt/giropops/catalogo &"
+      - name: "Escriba su propio monitor"
+        description: "Cree el script ejecutable ~/monitor.sh, que recibe un LÍMITE. Muestra disco=N, con el uso de /srv/giropops en porcentaje, y memoria=N, con el porcentaje de memoria usada, solo números enteros. Si el disco supera el límite, termina con código 1; si no, con 0."
+        success: "Medir, comparar con un límite y avisar: todo sistema de monitoreo hace eso. Los próximos pasos son Prometheus y las alertas."
+        tips:
+          - title: "Solo el número del disco"
+            content: "df --output=pcent /srv/giropops muestra solo la columna de uso. tail -1 toma la última línea, y tr -dc 0-9 deja solo los dígitos."
+          - title: "La cuenta de la memoria"
+            content: "En la línea Mem de free, $2 es el total y $3 es lo usado. awk hace la cuenta, y printf \"%d\" deja solo la parte entera."
+          - title: "Decidir"
+            content: "[ \"$disco\" -gt \"$1\" ] compara números. exit 1 termina avisando que hay un problema."
+        errors:
+          - "Falta el script ~/monitor.sh con permiso de ejecución"
+          - "El script no muestra disco= con el uso actual de /srv/giropops, sin el signo de porcentaje"
+          - "El script no muestra memoria= con un número entero de 0 a 100"
+          - "Códigos de salida con límite 1 y límite 99: {output}. Lo correcto es 1 0"
+  i18n.fr: |
+    title: "Le serveur sans espace"
+    description: "Le disque est plein, et un répertoire qui a de l'espace libre refuse lui aussi les nouveaux fichiers. Mesurez la mémoire, le disque et les inodes, trouvez les coupables et écrivez votre propre moniteur."
+    groups:
+      discos: disques
+      processos: processus
+      anotações: notes
+    outputs:
+      "aceita arquivos novos": "accepte les nouveaux fichiers"
+      "recusa arquivos novos": "refuse les nouveaux fichiers"
+      ", espaço #% usado": ", # % de l'espace utilisé"
+      "#% usado": "# % utilisé"
+      "livres": "libres"
+      "ainda não existe": "n'existe pas encore"
+      "escrito": "écrit"
+    tasks:
+      - name: "Établissez la fiche du serveur"
+        description: "Avant de juger les chiffres, il faut connaître la taille de la machine. Écrivez deux lignes dans ~/ficha.txt : cpus=N, avec le nombre de CPU, et memoria=N, avec le total de mémoire en Mo."
+        success: "Une charge de 4 est tranquille avec 8 CPU et pose problème avec 2. Sans la fiche de la machine, aucun chiffre n'a de sens."
+        tips:
+          - title: "CPU"
+            content: "La commande nproc répond par un nombre. Une charge (uptime) supérieure à ce nombre indique une file d'attente."
+          - title: "Mémoire"
+            content: "free -m affiche tout en Mo. La colonne total de la ligne Mem est ce que vous cherchez. La colonne available est ce qui reste utilisable."
+        errors:
+          - "Il manque dans ~/ficha.txt la ligne cpus= avec le bon nombre de CPU"
+          - "Il manque dans ~/ficha.txt la ligne memoria= avec le total en Mo"
+      - name: "Trouvez ce qui a rempli le disque"
+        description: "Le disque de /srv/giropops est presque plein, et les nouvelles commandes clients vont échouer. Trouvez ce qui occupe le plus d'espace et supprimez uniquement les fichiers temporaires, jusqu'à ce que l'utilisation passe sous 50 %. Les répertoires pedidos et fotos et le fichier janeiro.csv doivent rester en place."
+        success: "Le coupable se trouvait dans un répertoire caché. df dit qu'il y a un problème, et du dit où il se trouve."
+        tips:
+          - title: "Du général au détail"
+            content: "df -h affiche l'utilisation de chaque disque. du -sh RÉPERTOIRE/* additionne le contenu de chaque dossier."
+          - title: "Ce que l'astérisque ne voit pas"
+            content: "Les noms qui commencent par un point sont cachés pour ls et pour l'astérisque. Utilisez ls -la, ou du -ah RÉPERTOIRE | sort -rh | head."
+        errors:
+          - "Quelque chose qui devait rester a disparu : pedidos, fotos ou janeiro.csv. Quittez le lab et recommencez pour le récupérer"
+          - "Le disque /srv/giropops est à {output} % d'utilisation. Il doit passer sous 50 %"
+      - name: "Pas d'espace, alors qu'il en reste"
+        description: "Personne n'arrive à se connecter à la boutique : /srv/sessoes répond No space left on device, alors que df -h indique qu'il est vide. Trouvez ce qui est épuisé et supprimez seulement les sessions qui n'ont pas changé depuis plus de 7 jours."
+        success: "C'étaient des centaines de fichiers vides qui consommaient tous les inodes. S'il y a de l'espace et que le système dit le contraire, lancez df -i."
+        tips:
+          - title: "Il n'y a pas que les octets"
+            content: "Chaque fichier consomme un inode, la fiche qui garde le propriétaire, la date et les permissions. Quand il n'y en a plus, même un fichier vide ne peut pas être créé. df -i le montre."
+          - title: "Choisir par date"
+            content: "find RÉPERTOIRE -type f -mtime +7 liste les fichiers inchangés depuis plus de 7 jours. Vérifiez la liste avant de supprimer."
+          - title: "Supprimer ce qui a été trouvé"
+            content: "Avec -delete à la fin, find supprime ce qu'il a listé."
+        errors:
+          - "Seules les anciennes sessions devaient partir. Sessions récentes : {output} sur 30. Si vous en avez perdu, quittez le lab et recommencez"
+          - "Sessions de plus de 7 jours qui occupent encore des inodes : {output}"
+      - name: "Trouvez qui retient la mémoire"
+        description: "Un processus de la boutique utilise beaucoup plus de mémoire que les autres. Écrivez son nom dans ~/memoria.txt, puis arrêtez ce processus : l'équipe a déjà donné son accord. catalogo doit continuer à tourner."
+        success: "Plus de 100 Mo récupérés. Notez qui c'était avant de l'arrêter : redémarrer soulage, mais c'est le nom qui mène à la cause."
+        tips:
+          - title: "La bonne colonne"
+            content: "RSS est la mémoire que le processus occupe réellement, en Ko. VSZ est seulement ce qu'il a réservé."
+          - title: "Trier"
+            content: "ps -eo pid,comm,rss --sort=-rss place le plus gros en premier. Dans top, la touche M fait la même chose."
+        errors:
+          - "Il manque dans ~/memoria.txt le nom du processus qui utilise le plus de mémoire"
+          - "Le processus tourne encore"
+          - "catalogo s'est arrêté. Relancez-le avec setsid /opt/giropops/catalogo &"
+      - name: "Écrivez votre propre moniteur"
+        description: "Créez le script exécutable ~/monitor.sh, qui reçoit une LIMITE. Il affiche disco=N, avec l'utilisation de /srv/giropops en pourcentage, et memoria=N, avec le pourcentage de mémoire utilisée, en nombres entiers uniquement. Si disco dépasse la limite, il se termine avec le code 1, sinon avec 0."
+        success: "Mesurer, comparer à une limite et prévenir : tout système de supervision fait cela. Les prochaines étapes sont Prometheus et les alertes."
+        tips:
+          - title: "Seulement le chiffre du disque"
+            content: "df --output=pcent /srv/giropops n'affiche que la colonne d'utilisation. tail -1 prend la dernière ligne, et tr -dc 0-9 ne garde que les chiffres."
+          - title: "Le calcul de la mémoire"
+            content: "Sur la ligne Mem de free, $2 est le total et $3 est la partie utilisée. awk fait le calcul, et printf \"%d\" ne garde que la partie entière."
+          - title: "Décider"
+            content: "[ \"$disco\" -gt \"$1\" ] compare des nombres. exit 1 termine le script en signalant qu'il y a un problème."
+        errors:
+          - "Il manque le script ~/monitor.sh avec la permission d'exécution"
+          - "Le script n'affiche pas disco= avec l'utilisation actuelle de /srv/giropops, sans le signe pourcentage"
+          - "Le script n'affiche pas memoria= avec un nombre entier de 0 à 100"
+          - "Codes de sortie avec la limite 1 et la limite 99 : {output}. La bonne réponse est 1 0"
+  i18n.zh: |
+    title: "没有空间的服务器"
+    description: "磁盘满了，而一个还有剩余空间的目录也拒绝写入新文件。测量内存、磁盘和 inode，找出罪魁祸首，再写一个你自己的监控脚本。"
+    groups:
+      discos: 磁盘
+      processos: 进程
+      anotações: 笔记
+    outputs:
+      "aceita arquivos novos": "可以写入新文件"
+      "recusa arquivos novos": "拒绝写入新文件"
+      ", espaço #% usado": "，空间已用 #%"
+      "#% usado, ": "已用 #%，"
+      "livres": "可用"
+      "ainda não existe": "还不存在"
+      "escrito": "已写入"
+    tasks:
+      - name: "给服务器建一份档案"
+        description: "评判数字之前，先了解这台机器有多大。在 ~/ficha.txt 中写两行：cpus=N，N 是 CPU 的数量；memoria=N，N 是以 MB 为单位的内存总量。"
+        success: "负载为 4，在 8 个 CPU 上很轻松，在 2 个 CPU 上就是问题。没有机器的档案，任何数字都说明不了什么。"
+        tips:
+          - title: "CPU"
+            content: "nproc 命令会返回一个数字。负载（uptime）高于这个数字，就说明有进程在排队。"
+          - title: "内存"
+            content: "free -m 以 MB 为单位显示所有数值。Mem 行的 total 列就是你要找的。available 列是还能使用的内存。"
+        errors:
+          - "~/ficha.txt 中缺少 CPU 数量正确的 cpus= 行"
+          - "~/ficha.txt 中缺少 memoria= 行，其值是以 MB 为单位的内存总量"
+      - name: "找出是什么占满了磁盘"
+        description: "/srv/giropops 的磁盘快满了，新订单会失败。找出什么占用的空间最多，只删除临时文件，直到使用率低于 50%。pedidos 和 fotos 目录以及 janeiro.csv 文件必须保留。"
+        success: "罪魁祸首藏在一个隐藏目录里。df 告诉你有问题，du 告诉你问题在哪里。"
+        tips:
+          - title: "从整体到细节"
+            content: "df -h 显示每个磁盘的使用情况。du -sh 目录/* 统计每个文件夹占用的空间。"
+          - title: "星号看不到的东西"
+            content: "以点开头的名字对 ls 和星号都是隐藏的。用 ls -la，或者 du -ah 目录 | sort -rh | head。"
+        errors:
+          - "有本该保留的东西不见了：pedidos、fotos 或 janeiro.csv。退出实验并重新开始，就能恢复"
+          - "磁盘 /srv/giropops 的使用率是 {output}%。需要低于 50%"
+      - name: "没有空间，却又有空间"
+        description: "没有人能登录商店：/srv/sessoes 返回 No space left on device，而 df -h 却显示它是空的。找出到底是什么用完了，只删除超过 7 天没有变化的会话。"
+        success: "原来是几百个空文件耗尽了所有 inode。如果明明有空间，系统却说没有，就运行 df -i。"
+        tips:
+          - title: "不只是字节"
+            content: "每个文件占用一个 inode，它记录所有者、日期和权限。inode 用完后，连空文件都创建不了。df -i 可以查看。"
+          - title: "按日期挑选"
+            content: "find 目录 -type f -mtime +7 列出超过 7 天没有变化的文件。删除之前先检查这份列表。"
+          - title: "删除找到的文件"
+            content: "在末尾加上 -delete，find 就会删除它列出的文件。"
+        errors:
+          - "只应该删除旧会话。最近的会话：{output} 个，应为 30 个。如果误删了，退出实验并重新开始"
+          - "超过 7 天、仍在占用 inode 的会话：{output}"
+      - name: "找出谁占着内存"
+        description: "商店的一个进程用的内存比其他进程多得多。把它的名字写入 ~/memoria.txt，然后结束这个进程，团队已经同意了。catalogo 必须继续运行。"
+        success: "收回了 100 多 MB。结束之前先记下它是谁：重启能缓解，但只有名字才能带你找到原因。"
+        tips:
+          - title: "正确的列"
+            content: "RSS 是进程实际占用的内存，单位是 KB。VSZ 只是它预留的内存。"
+          - title: "排序"
+            content: "ps -eo pid,comm,rss --sort=-rss 把最大的排在最前面。在 top 中，按 M 键效果相同。"
+        errors:
+          - "~/memoria.txt 中缺少占用内存最多的进程的名字"
+          - "这个进程还在运行"
+          - "catalogo 停了。用 setsid /opt/giropops/catalogo & 重新启动"
+      - name: "写一个你自己的监控脚本"
+        description: "创建可执行脚本 ~/monitor.sh，它接收一个上限。它输出 disco=N，即 /srv/giropops 的使用率（百分比），以及 memoria=N，即已用内存的百分比，都只用整数。如果 disco 超过上限，以退出码 1 结束，否则以 0 结束。"
+        success: "测量、与上限比较、发出警告：每个监控系统都在做这件事。下一步是 Prometheus 和告警。"
+        tips:
+          - title: "只取磁盘的数字"
+            content: "df --output=pcent /srv/giropops 只显示使用率这一列。tail -1 取最后一行，tr -dc 0-9 只留下数字。"
+          - title: "内存的算法"
+            content: "在 free 的 Mem 行中，$2 是总量，$3 是已用量。awk 负责计算，printf \"%d\" 只保留整数部分。"
+          - title: "判断"
+            content: "[ \"$disco\" -gt \"$1\" ] 比较数字。exit 1 结束脚本，表示有问题。"
+        errors:
+          - "缺少带执行权限的脚本 ~/monitor.sh"
+          - "脚本没有输出 disco= 加上 /srv/giropops 当前的使用率，不带百分号"
+          - "脚本没有输出 memoria= 加上一个 0 到 100 的整数"
+          - "上限为 1 和上限为 99 时的退出码：{output}。正确的是 1 0"

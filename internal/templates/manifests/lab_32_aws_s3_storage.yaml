@@ -158,3 +158,298 @@ data:
           - command: "aws s3api get-bucket-acl --bucket giropops-notas --query \"length(Grants[?contains(Grantee.URI || '', 'AllUsers')])\" --output text 2>/dev/null"
             expectedOutput: "0"
             errorMessage: "O bucket ficou público. Volte a ACL para private"
+  i18n.en: |
+    title: "The invoice bucket"
+    description: "Giropops keeps its invoices on a server that has run out of disk space. Move everything to S3, protect it against accidental deletion and hand one invoice to the accountant without opening the bucket to the world."
+    groups:
+      buckets: buckets
+      objetos: objects
+    tasks:
+      - name: "Create the bucket"
+        description: "The invoices are in ~/notas, on the disk of a single server. Create the giropops-notas bucket in S3 to receive them."
+        success: "The bucket exists and is empty. It already appears on the map."
+        tips:
+          - title: "What a bucket is"
+            content: "A bucket is the container for files in S3. Its name is unique worldwide, which is why it usually carries the company name."
+          - title: "The command"
+            content: "aws s3 has commands that look like the Linux ones: ls, cp, rm. The one that creates a bucket is mb, for make bucket, and the address starts with s3://."
+        errors:
+          - "There is no bucket named giropops-notas yet"
+      - name: "Move the invoices to S3"
+        description: "Upload the three files in ~/notas to the bucket, all under the 2026/ prefix."
+        success: "The three invoices are in S3. sync compares source and destination and uploads only the difference."
+        tips:
+          - title: "Prefix"
+            content: "S3 has no real directories. The slash is part of the object name: 2026/nota-001.txt is a single key."
+          - title: "Several files"
+            content: "aws s3 cp copies one file, and with --recursive it copies a directory. aws s3 sync uploads only what is missing at the destination."
+        errors:
+          - "Waiting for the three invoices under 2026/ (found: {output})"
+      - name: "Fix an invoice without losing the old one"
+        description: "Invoice 001 went out with the wrong amount: the right one is R$ 1.520,00. Enable versioning on the bucket, fix ~/notas/nota-001.txt and upload it again to the same key. The old version must be kept."
+        success: "Same key, now with two versions. A download returns the newest one, and the old one is still there for auditing."
+        tips:
+          - title: "Versioning"
+            content: "Without versioning, uploading to the same key overwrites the previous content. With it enabled, each upload becomes a new version, and the old ones stay."
+          - title: "Where to enable it"
+            content: "It is a bucket setting, changed with aws s3api put-bucket-versioning. The state you want is Status=Enabled."
+          - title: "Checking"
+            content: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 shows every version of a key."
+        errors:
+          - "Versioning is not enabled on the bucket yet"
+          - "Invoice 001 in the bucket does not have the amount R$ 1.520,00 yet"
+          - "Invoice 001 has only one version: upload it again, now with versioning enabled"
+      - name: "Recover the invoice that disappeared"
+        description: "Run sync-noturno, the job that mirrors ~/notas to the bucket every night. It has a bug, and invoice 002 disappears from the disk and from the bucket. Bring 2026/nota-002.txt back in S3."
+        success: "The invoice is back, and nobody had to look for a backup. Versioning does not prevent the mistake, but it turns it into something you undo with one command."
+        tips:
+          - title: "What the job did"
+            content: "Read the script with cat /usr/local/bin/sync-noturno. The cleanup deletes more than it should, and sync with --delete repeats the deletion in the bucket."
+          - title: "Deleting with versioning"
+            content: "In a versioned bucket, deleting removes nothing: S3 puts a delete marker on top. It appears under DeleteMarkers in list-object-versions."
+          - title: "Undoing"
+            content: "Delete the marker itself: aws s3api delete-object with --version-id and the ID of the marker. The previous version becomes the current one again."
+        errors:
+          - "Run sync-noturno to see the bug happen"
+          - "Invoice 002 is still deleted in the bucket"
+      - name: "Hand an invoice to the accountant"
+        description: "The accountant needs to download invoice 003 and has no AWS account. Without making the bucket public, generate a temporary link to 2026/nota-003.txt and save it in ~/link.txt."
+        success: "The bucket stays private and the accountant gets only what is needed, for one hour. Remove the signature from the link and S3 responds with 403."
+        tips:
+          - title: "Presigned link"
+            content: "S3 generates an address with a signature and an expiration time. Whoever has the link can download that object, and only that one, until it expires."
+          - title: "The command"
+            content: "aws s3 presign takes the s3:// address of the object. --expires-in sets how long the link is valid, in seconds."
+        errors:
+          - "There is no presigned link in ~/link.txt yet"
+          - "The link in ~/link.txt does not deliver invoice 003"
+          - "The bucket became public. Set the ACL back to private"
+    outputs:
+      "versionamento": "versioning"
+      "ligado": "enabled"
+      "desligado": "disabled"
+      "objetos: #": "objects: #"
+      "apagado, # versões guardadas": "deleted, versions kept: #"
+      "# bytes, # versão": "# bytes, # version"
+      "# bytes, # versões": "# bytes, # versions"
+  i18n.es: |
+    title: "El bucket de las facturas"
+    description: "Las facturas de Giropops viven en un servidor que se quedó sin espacio. Lleve todo a S3, protéjalo contra el borrado accidental y entregue una factura al contador sin abrir el bucket al mundo."
+    groups:
+      buckets: buckets
+      objetos: objetos
+    tasks:
+      - name: "Cree el bucket"
+        description: "Las facturas están en ~/notas, en el disco de un solo servidor. Cree en S3 el bucket giropops-notas para recibirlas."
+        success: "El bucket existe y está vacío. Ya aparece en el mapa."
+        tips:
+          - title: "Qué es un bucket"
+            content: "Un bucket es el contenedor de los archivos en S3. Su nombre es único en todo el mundo, por eso suele llevar el nombre de la empresa."
+          - title: "El comando"
+            content: "aws s3 tiene comandos parecidos a los de Linux: ls, cp, rm. El que crea un bucket es mb, de make bucket, y la dirección empieza con s3://."
+        errors:
+          - "Todavía no existe un bucket llamado giropops-notas"
+      - name: "Lleve las facturas a S3"
+        description: "Envíe los tres archivos de ~/notas al bucket, todos dentro del prefijo 2026/."
+        success: "Las tres facturas están en S3. El sync compara origen y destino y solo envía la diferencia."
+        tips:
+          - title: "Prefijo"
+            content: "S3 no tiene directorios de verdad. La barra forma parte del nombre del objeto: 2026/nota-001.txt es una sola clave."
+          - title: "Varios archivos"
+            content: "aws s3 cp copia un archivo, y con --recursive copia un directorio. aws s3 sync envía solo lo que falta en el destino."
+        errors:
+          - "Esperando las tres facturas dentro de 2026/ (encontradas: {output})"
+      - name: "Corrija una factura sin perder la anterior"
+        description: "La factura 001 salió con el valor equivocado: el correcto es R$ 1.520,00. Active el versionado del bucket, corrija ~/notas/nota-001.txt y envíelo de nuevo a la misma clave. La versión anterior debe seguir guardada."
+        success: "La clave es la misma, y ahora tiene dos versiones. Quien la descarga recibe la más reciente, y la anterior sigue ahí para auditoría."
+        tips:
+          - title: "Versionado"
+            content: "Sin versionado, enviar a la misma clave borra el contenido anterior. Con el versionado activado, cada envío se convierte en una versión nueva, y las anteriores se quedan."
+          - title: "Dónde activarlo"
+            content: "Es una configuración del bucket, hecha con aws s3api put-bucket-versioning. El estado que se busca es Status=Enabled."
+          - title: "Verificar"
+            content: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 muestra todas las versiones de una clave."
+        errors:
+          - "El versionado del bucket todavía no está activado"
+          - "La factura 001 que está en el bucket todavía no tiene el valor R$ 1.520,00"
+          - "La factura 001 solo tiene una versión: envíela de nuevo, ahora con el versionado activado"
+      - name: "Recupere la factura que desapareció"
+        description: "Ejecute sync-noturno, el job que replica ~/notas en el bucket todas las noches. Tiene un defecto, y la factura 002 desaparece del disco y del bucket. Traiga 2026/nota-002.txt de vuelta a S3."
+        success: "La factura volvió sin que nadie buscara un backup. El versionado no impide el error, pero lo convierte en algo que se deshace con un comando."
+        tips:
+          - title: "Qué hizo el job"
+            content: "Lea el script con cat /usr/local/bin/sync-noturno. La limpieza borra más de lo que debía, y el sync con --delete repite el borrado en el bucket."
+          - title: "Borrar con versionado"
+            content: "En un bucket versionado, borrar no elimina nada: S3 pone un marcador de eliminación encima. Aparece en DeleteMarkers al ejecutar list-object-versions."
+          - title: "Deshacer"
+            content: "Borre el propio marcador: aws s3api delete-object con --version-id y el identificador del marcador. La versión anterior vuelve a ser la actual."
+        errors:
+          - "Ejecute sync-noturno para ver el defecto en acción"
+          - "La factura 002 sigue borrada en el bucket"
+      - name: "Entregue una factura al contador"
+        description: "El contador necesita descargar la factura 003 y no tiene cuenta en AWS. Sin hacer público el bucket, genere un enlace temporal para 2026/nota-003.txt y guárdelo en ~/link.txt."
+        success: "El bucket sigue privado y el contador recibe solo lo que necesita, por una hora. Quite la firma del enlace y S3 responde 403."
+        tips:
+          - title: "Enlace prefirmado"
+            content: "S3 genera una dirección con una firma y un plazo de validez. Quien tiene el enlace descarga ese objeto, y solo ese, hasta que el plazo se acabe."
+          - title: "El comando"
+            content: "aws s3 presign recibe la dirección s3:// del objeto. --expires-in define la validez en segundos."
+        errors:
+          - "Todavía no hay un enlace prefirmado en ~/link.txt"
+          - "El enlace de ~/link.txt no entrega la factura 003"
+          - "El bucket quedó público. Vuelva a dejar la ACL en private"
+    outputs:
+      "versionamento": "versionado"
+      "ligado": "activado"
+      "desligado": "desactivado"
+      "apagado, # versões guardadas": "borrado, versiones guardadas: #"
+      "# bytes, # versão": "# bytes, # versión"
+      "# bytes, # versões": "# bytes, # versiones"
+  i18n.fr: |
+    title: "Le bucket des factures"
+    description: "Les factures de Giropops sont stockées sur un serveur qui n'a plus d'espace disque. Transférez-les toutes vers S3, protégez-les contre la suppression accidentelle et transmettez une facture au comptable sans ouvrir le bucket au monde entier."
+    groups:
+      buckets: buckets
+      objetos: objets
+    tasks:
+      - name: "Créez le bucket"
+        description: "Les factures sont dans ~/notas, sur le disque d'un seul serveur. Créez dans S3 le bucket giropops-notas pour les accueillir."
+        success: "Le bucket existe et il est vide. Il apparaît déjà sur la carte."
+        tips:
+          - title: "Qu'est-ce qu'un bucket ?"
+            content: "Un bucket est le conteneur des fichiers dans S3. Son nom est unique au monde, c'est pourquoi il porte souvent le nom de l'entreprise."
+          - title: "La commande"
+            content: "aws s3 propose des commandes proches de celles de Linux : ls, cp, rm. Celle qui crée un bucket est mb, pour make bucket, et l'adresse commence par s3://."
+        errors:
+          - "Il n'existe pas encore de bucket nommé giropops-notas"
+      - name: "Envoyez les factures vers S3"
+        description: "Envoyez les trois fichiers de ~/notas dans le bucket, tous sous le préfixe 2026/."
+        success: "Les trois factures sont dans S3. sync compare la source et la destination et n'envoie que la différence."
+        tips:
+          - title: "Préfixe"
+            content: "S3 n'a pas de vrais répertoires. La barre oblique fait partie du nom de l'objet : 2026/nota-001.txt est une seule clé."
+          - title: "Plusieurs fichiers"
+            content: "aws s3 cp copie un fichier et, avec --recursive, un répertoire. aws s3 sync n'envoie que ce qui manque à la destination."
+        errors:
+          - "En attente des trois factures sous 2026/ (trouvées : {output})"
+      - name: "Corrigez une facture sans perdre l'ancienne"
+        description: "La facture 001 est partie avec un montant erroné : le bon est R$ 1.520,00. Activez le versioning du bucket, corrigez ~/notas/nota-001.txt et renvoyez-le vers la même clé. L'ancienne version doit rester conservée."
+        success: "La clé est la même, et elle a maintenant deux versions. Un téléchargement renvoie la plus récente, et l'ancienne reste là pour l'audit."
+        tips:
+          - title: "Versioning"
+            content: "Sans versioning, envoyer vers la même clé écrase le contenu précédent. Une fois le versioning activé, chaque envoi devient une nouvelle version, et les anciennes restent."
+          - title: "Où l'activer"
+            content: "C'est un réglage du bucket, fait avec aws s3api put-bucket-versioning. L'état voulu est Status=Enabled."
+          - title: "Vérifier"
+            content: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 affiche toutes les versions d'une clé."
+        errors:
+          - "Le versioning du bucket n'est pas encore activé"
+          - "La facture 001 présente dans le bucket n'a pas encore le montant R$ 1.520,00"
+          - "La facture 001 n'a qu'une seule version : renvoyez-la, cette fois avec le versioning activé"
+      - name: "Récupérez la facture disparue"
+        description: "Exécutez sync-noturno, le job qui réplique ~/notas dans le bucket chaque nuit. Il a un défaut, et la facture 002 disparaît du disque et du bucket. Faites revenir 2026/nota-002.txt dans S3."
+        success: "La facture est revenue sans que personne n'aille chercher une sauvegarde. Le versioning n'empêche pas l'erreur, mais il en fait quelque chose qu'on annule en une commande."
+        tips:
+          - title: "Ce que le job a fait"
+            content: "Lisez le script avec cat /usr/local/bin/sync-noturno. Le nettoyage supprime plus qu'il ne devrait, et sync avec --delete répercute la suppression dans le bucket."
+          - title: "Supprimer avec le versioning"
+            content: "Dans un bucket versionné, supprimer n'enlève rien : S3 pose un marqueur de suppression par-dessus. Il apparaît dans DeleteMarkers avec list-object-versions."
+          - title: "Annuler"
+            content: "Supprimez le marqueur lui-même : aws s3api delete-object avec --version-id et l'identifiant du marqueur. La version précédente redevient la version courante."
+        errors:
+          - "Exécutez sync-noturno pour voir le défaut se produire"
+          - "La facture 002 est toujours supprimée dans le bucket"
+      - name: "Transmettez une facture au comptable"
+        description: "Le comptable doit télécharger la facture 003 et n'a pas de compte AWS. Sans rendre le bucket public, générez un lien temporaire vers 2026/nota-003.txt et enregistrez-le dans ~/link.txt."
+        success: "Le bucket reste privé et le comptable ne reçoit que ce dont il a besoin, pendant une heure. Retirez la signature du lien et S3 répond 403."
+        tips:
+          - title: "Lien présigné"
+            content: "S3 génère une adresse avec une signature et une durée de validité. Toute personne qui a le lien peut télécharger cet objet, et lui seul, jusqu'à l'expiration."
+          - title: "La commande"
+            content: "aws s3 presign reçoit l'adresse s3:// de l'objet. --expires-in définit la durée de validité en secondes."
+        errors:
+          - "Il n'y a pas encore de lien présigné dans ~/link.txt"
+          - "Le lien de ~/link.txt ne donne pas accès à la facture 003"
+          - "Le bucket est devenu public. Remettez l'ACL sur private"
+    outputs:
+      "versionamento": "versioning"
+      "ligado": "activé"
+      "desligado": "désactivé"
+      "objetos: #": "objets : #"
+      "apagado, # versões guardadas": "supprimé, versions conservées : #"
+      "# bytes, # versão": "# octets, # version"
+      "# bytes, # versões": "# octets, # versions"
+  i18n.zh: |
+    title: "存放发票的存储桶"
+    description: "Giropops 的发票都放在一台磁盘已满的服务器上。把它们全部迁到 S3，防止误删，再把一张发票交给会计，而且不能把存储桶对外公开。"
+    groups:
+      buckets: 存储桶
+      objetos: 对象
+    tasks:
+      - name: "创建存储桶"
+        description: "发票在 ~/notas 里，只存在一台服务器的磁盘上。在 S3 中创建存储桶 giropops-notas 来存放它们。"
+        success: "存储桶已经建好，现在是空的。它已经出现在地图上了。"
+        tips:
+          - title: "什么是存储桶"
+            content: "存储桶（bucket）是 S3 中存放文件的容器。它的名称全球唯一，所以通常会带上公司名。"
+          - title: "命令"
+            content: "aws s3 的命令和 Linux 的很像：ls、cp、rm。创建存储桶用 mb，即 make bucket，地址以 s3:// 开头。"
+        errors:
+          - "还没有名为 giropops-notas 的存储桶"
+      - name: "把发票迁到 S3"
+        description: "把 ~/notas 中的三个文件上传到存储桶，全部放在前缀 2026/ 下。"
+        success: "三张发票都在 S3 上了。sync 会比较源和目标，只上传有差异的部分。"
+        tips:
+          - title: "前缀"
+            content: "S3 没有真正的目录。斜杠是对象名称的一部分：2026/nota-001.txt 是一个完整的键。"
+          - title: "多个文件"
+            content: "aws s3 cp 复制单个文件，加上 --recursive 可以复制整个目录。aws s3 sync 只上传目标端缺少的内容。"
+        errors:
+          - "等待三张发票出现在 2026/ 下（已找到：{output}）"
+      - name: "修正发票，同时保留旧版本"
+        description: "发票 001 的金额写错了，正确的是 R$ 1.520,00。开启存储桶的版本控制，修改 ~/notas/nota-001.txt，再上传到同一个键。旧版本必须保留。"
+        success: "键还是同一个，现在有两个版本。下载时拿到的是最新版本，旧版本仍然留着，供审计使用。"
+        tips:
+          - title: "版本控制"
+            content: "没有版本控制时，上传到同一个键会覆盖原来的内容。开启之后，每次上传都会生成一个新版本，旧版本仍然保留。"
+          - title: "在哪里开启"
+            content: "这是存储桶的一项配置，用 aws s3api put-bucket-versioning 设置。目标状态是 Status=Enabled。"
+          - title: "检查"
+            content: "aws s3api list-object-versions --bucket giropops-notas --prefix 2026/nota-001 会列出一个键的所有版本。"
+        errors:
+          - "存储桶的版本控制还没有开启"
+          - "存储桶中的发票 001 金额还不是 R$ 1.520,00"
+          - "发票 001 只有一个版本：开启版本控制后再上传一次"
+      - name: "找回消失的发票"
+        description: "运行 sync-noturno，它是每晚把 ~/notas 镜像到存储桶的定时任务。它有一个缺陷，会让发票 002 从磁盘和存储桶中同时消失。请在 S3 中把 2026/nota-002.txt 找回来。"
+        success: "发票回来了，而且不用去翻备份。版本控制不能阻止误操作，但能让它变成一条命令就能撤销的事。"
+        tips:
+          - title: "这个定时任务做了什么"
+            content: "用 cat /usr/local/bin/sync-noturno 查看脚本。清理步骤删多了，而带 --delete 的 sync 又把这次删除同步到了存储桶。"
+          - title: "版本控制下的删除"
+            content: "在开启了版本控制的存储桶里，删除并不会真的移除内容：S3 只是在上面加一个删除标记。用 list-object-versions 可以在 DeleteMarkers 中看到它。"
+          - title: "撤销"
+            content: "把这个标记本身删掉：使用 aws s3api delete-object，加上 --version-id 和标记的 ID。上一个版本就会重新成为当前版本。"
+        errors:
+          - "运行 sync-noturno，看看这个缺陷是怎么发生的"
+          - "发票 002 在存储桶中仍处于已删除状态"
+      - name: "把一张发票交给会计"
+        description: "会计需要下载发票 003，但没有 AWS 账号。在不公开存储桶的前提下，为 2026/nota-003.txt 生成一个临时链接，并保存到 ~/link.txt。"
+        success: "存储桶仍然是私有的，会计只拿到需要的内容，有效期一小时。把链接里的签名去掉，S3 就会返回 403。"
+        tips:
+          - title: "预签名链接"
+            content: "S3 可以生成一个带签名和有效期的地址。拿到链接的人在有效期内可以下载这个对象，而且只能下载它。"
+          - title: "命令"
+            content: "aws s3 presign 接收对象的 s3:// 地址，--expires-in 以秒为单位设置有效期。"
+        errors:
+          - "~/link.txt 中还没有预签名链接"
+          - "~/link.txt 中的链接无法下载发票 003"
+          - "存储桶被设成了公开。把 ACL 改回 private"
+    outputs:
+      "versionamento ": "版本控制"
+      "ligado": "已开启"
+      "desligado": "未开启"
+      ", objetos: #": "，对象数：#"
+      "apagado, # versões guardadas": "已删除，保留了 # 个版本"
+      "# bytes, # versão": "# 字节，# 个版本"
+      "# bytes, # versões": "# 字节，# 个版本"

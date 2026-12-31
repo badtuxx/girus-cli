@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/doctor"
 	"github.com/badtuxx/girus-cli/internal/live"
 )
@@ -127,5 +128,154 @@ func TestSaveReportNeverOverwrites(t *testing.T) {
 	}
 	if data, _ := os.ReadFile("post-mortem-1.md"); string(data) != "meu arquivo" {
 		t.Fatal("o arquivo que já existia foi alterado")
+	}
+}
+
+// Os testes acima conferem textos em português: o idioma da máquina de quem roda os
+// testes não entra
+func TestMain(m *testing.M) {
+	common.SetLanguage("pt")
+	os.Exit(m.Run())
+}
+
+// inEveryLanguage roda o teste com o terminal em cada idioma do Girus
+func inEveryLanguage(t *testing.T, run func(t *testing.T, lang string)) {
+	t.Helper()
+	defer common.SetLanguage(common.Lang())
+	for _, lang := range common.Languages {
+		common.SetLanguage(lang)
+		t.Run(lang, func(t *testing.T) { run(t, lang) })
+	}
+}
+
+func account() Account {
+	return Account{Nick: "aluna", Tier: "Júnior", XP: 1200, NextTier: "Pleno", NextTierXP: 2000, NextLab: "linux-comandos-basicos", NextLabTitle: "Linux: comandos básicos",
+		Tracks: []Track{{Name: "Linux", Done: 3, Total: 9}, {Name: "Kubernetes", Done: 9, Total: 9}, {Name: common.Tr("Observabilidade"), Done: 0, Total: 2}}}
+}
+
+// As telas cabem no terminal em qualquer idioma. Em chinês cada ideograma ocupa duas
+// colunas, e em francês as frases são mais compridas.
+func TestScreensFitInEveryLanguage(t *testing.T) {
+	inEveryLanguage(t, func(t *testing.T, lang string) {
+		for _, size := range sizes {
+			for _, stage := range []string{"", live.StageOpen, live.StageAck, live.StageMitigated, live.StageResolved, live.StageClosed} {
+				m := onCall{session: live.NewSession(scene(stage)), replayFrom: -1, width: size[0], height: size[1]}
+				checkFits(t, "plantão "+stage, m.View().Content, size[0], size[1])
+				leaving := m
+				leaving.leaving = true
+				checkFits(t, "plantão saindo "+stage, leaving.View().Content, size[0], size[1])
+				for _, f := range []form{formUpdate, formPostmortem} {
+					filling := m
+					filling.open(f)
+					checkFits(t, "plantão formulário "+stage, filling.View().Content, size[0], size[1])
+				}
+			}
+			waiting := onCall{session: live.NewSession(live.View{}), replayFrom: -1, width: size[0], height: size[1]}
+			checkFits(t, "plantão conectando", waiting.View().Content, size[0], size[1])
+			for _, checks := range [][]doctor.Check{nil, {{Name: "Docker", Fix: common.T("Instale ou abra o Docker", "Instale o abra Docker")}}, {{Name: "Docker", OK: true}, {Name: "kind", OK: true}, {Name: "kubectl", OK: true}, {Name: common.T("Cluster girus", "Clúster girus"), OK: true}, {Name: "Backend", OK: true}, {Name: common.T("Sem token", "Sin token"), OK: true, Note: "x"}, {Name: "Web", OK: true}, {Name: common.T("Lab de plantão", "Laboratorio de guardia")}}} {
+				for _, who := range []*Account{nil, ptr(account())} {
+					m := home{version: "1.0.0", account: who, width: size[0], height: size[1], checks: checks, checked: checks != nil}
+					checkFits(t, "início", m.View().Content, size[0], size[1])
+				}
+			}
+			done := account()
+			done.NextLab = ""
+			for _, a := range []Account{account(), done} {
+				m := welcome{account: a, width: size[0], height: size[1], ticks: 30}
+				checkFits(t, "boas-vindas", m.View().Content, size[0], size[1])
+			}
+		}
+	})
+}
+
+func ptr[T any](value T) *T { return &value }
+
+// Em um terminal de 80 colunas, a ação principal e os atalhos do rodapé aparecem
+// inteiros em qualquer idioma: uma linha cortada esconderia como sair.
+func TestActionsAndShortcutsAreNeverCut(t *testing.T) {
+	inEveryLanguage(t, func(t *testing.T, lang string) {
+		actions := map[string]string{
+			live.StageOpen:     common.T("ENTER para assumir o incidente", "ENTER para asumir el incidente"),
+			live.StageResolved: common.T("ENTER para escrever o post mortem", "ENTER para escribir el post mortem"),
+		}
+		for _, stage := range []string{"", live.StageOpen, live.StageAck, live.StageMitigated, live.StageResolved, live.StageClosed} {
+			m := onCall{session: live.NewSession(scene(stage)), replayFrom: -1, width: 80, height: 24}
+			view := m.session.View()
+			content := m.View().Content
+			if want := actions[stage]; want != "" && !strings.Contains(content, want) {
+				t.Errorf("%s: a ação %q devia estar visível em 80x24", stage, want)
+			}
+			leaving := m
+			leaving.leaving = true
+			filling := m
+			filling.open(formPostmortem)
+			for name, footer := range map[string]string{"rodapé": m.footer(view), "rodapé ao sair": leaving.footer(view), "rodapé do formulário": filling.footer(view)} {
+				for _, row := range strings.Split(footer, "\n") {
+					if w := lipgloss.Width(row); w > 80 {
+						t.Errorf("%s %s: uma linha tem %d colunas e seria cortada: %q", name, stage, w, row)
+					}
+				}
+				if !strings.Contains(content, strings.Split(m.footer(view), "\n")[0]) {
+					t.Errorf("%s: a primeira linha do rodapé não está na tela", stage)
+				}
+			}
+			if quit := common.T("sair", "salir"); !strings.Contains(m.footer(view), quit) || !strings.Contains(leaving.footer(view), quit) {
+				t.Errorf("%s: o rodapé precisa dizer como sair (%q)", stage, quit)
+			}
+		}
+	})
+}
+
+// As barras das trilhas começam na mesma coluna da tela, tenha o nome letras latinas
+// ou ideogramas
+func TestTrackBarsAlignInEveryLanguage(t *testing.T) {
+	inEveryLanguage(t, func(t *testing.T, lang string) {
+		m := welcome{account: account(), width: 100, height: 40, ticks: 30}
+		columns := map[int]bool{}
+		rows := 0
+		for _, row := range strings.Split(m.View().Content, "\n") {
+			if !strings.Contains(row, "/9") && !strings.Contains(row, "/2") {
+				continue
+			}
+			at := strings.IndexAny(row, "█░")
+			if at < 0 {
+				continue
+			}
+			rows++
+			columns[lipgloss.Width(row[:at])] = true
+		}
+		if rows != 3 || len(columns) != 1 {
+			t.Errorf("as %d barras começam em colunas diferentes: %v", rows, columns)
+		}
+	})
+}
+
+// A linha das etapas do incidente nunca passa da largura do painel
+func TestStagesFitThePanel(t *testing.T) {
+	inEveryLanguage(t, func(t *testing.T, lang string) {
+		for width := 20; width <= 80; width++ {
+			for _, stage := range []string{live.StageOpen, live.StageAck, live.StageMitigated, live.StageResolved, live.StageClosed} {
+				for _, row := range strings.Split(stages(stage, width), "\n") {
+					if w := lipgloss.Width(row); w > width {
+						t.Fatalf("etapa %s em %d colunas: a linha tem %d", stage, width, w)
+					}
+				}
+			}
+		}
+	})
+}
+
+func TestFlowBreaksLinesWithoutCuttingPieces(t *testing.T) {
+	if got := flow(20, "um", "dois", "três"); got != "um   dois   três" {
+		t.Errorf("tudo cabia em uma linha: %q", got)
+	}
+	if got := flow(10, "um", "dois", "três"); got != "um   dois\ntrês" {
+		t.Errorf("quebra errada: %q", got)
+	}
+	if got := flow(8, "值班", "商店", "复盘"); got != "值班\n商店\n复盘" && got != "值班   商店\n复盘" {
+		t.Errorf("a largura conta colunas da tela, não letras: %q", got)
+	}
+	if got := pad("值班", 6) + "|"; got != "值班  |" {
+		t.Errorf("pad completa pela largura de exibição: %q", got)
 	}
 }

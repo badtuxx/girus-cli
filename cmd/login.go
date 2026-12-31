@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/live"
@@ -53,13 +53,11 @@ func publish(ctx context.Context, p *mesa.Profile) {
 func askYes(question string, fallback bool) bool {
 	fmt.Print(question)
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "":
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	if answer == "" {
 		return fallback
-	case "s", "sim", "si", "sí", "y", "yes":
-		return true
 	}
-	return false
+	return common.Yes(answer)
 }
 
 // syncPractice envia para a MESA os labs concluídos que ainda não foram
@@ -81,10 +79,8 @@ func syncPractice(ctx context.Context, session *mesa.Session) (int, error) {
 
 var trackNames = []struct{ id, name string }{
 	{"linux", "Linux"}, {"git", "Git"}, {"docker", "Docker"}, {"kubernetes", "Kubernetes"}, {"terraform", "Terraform"},
-	{"aws", "AWS"}, {"ansible", "Ansible"}, {"observabilidade", "Observabilidade"},
+	{"aws", "AWS"}, {"ansible", "Ansible"}, {"observabilidade", common.Tr("Observabilidade")},
 }
-
-var labName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 
 var levels = map[string]int{"iniciante": 0, "intermediario": 1, "avancado": 2}
 
@@ -142,8 +138,10 @@ func buildAccount(ctx context.Context, p mesa.Profile) *tui.Account {
 		}
 	}
 	// O nome vai para o endereço que o navegador abre: só o formato de nome de lab
-	if best != nil && labName.MatchString(best.Name) {
-		account.NextLab, account.NextLabTitle = best.Name, best.Title
+	if best != nil {
+		if _, err := browser.LabPath(best.Name); err == nil {
+			account.NextLab, account.NextLabTitle = best.Name, best.Title
+		}
 	}
 	return account
 }
@@ -210,13 +208,13 @@ Depois do login, os laboratórios que você concluir aqui entram no seu perfil c
 vão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
 Como foi cada tarefa e os comandos digitados só vão se você marcar isso na página de
 confirmação. Veja o que vale com girus privacy.`,
-		`Conecta Girus de esta máquina a su cuenta en MESA, la plataforma de los entrenamientos de LINUXtips.
+		`Conecta el Girus de esta máquina a su cuenta en MESA, la plataforma de formación de LINUXtips.
 
 Usted confirma el acceso en el navegador, ya en su cuenta: la contraseña nunca pasa por la terminal.
 Después del login, los laboratorios que concluya aquí entran en su perfil como práctica:
 se envían el nombre del laboratorio, la tecnología, cuándo terminó, la duración y cuántas tareas y pistas.
 Cómo fue cada tarea y los comandos escritos solo se envían si usted lo marca en la página de
-confirmación. Vea lo que vale con girus privacy.`),
+confirmación. Vea lo que se aplica con girus privacy.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -245,9 +243,9 @@ confirmación. Vea lo que vale con girus privacy.`),
 		fmt.Printf("\n    %s\n\n", device.UserCode)
 		fmt.Println("  " + target)
 		fmt.Println(common.T("\nSó autorize se o código na página for este e se foi você quem pediu.\nNão mostre o código em tela compartilhada: quem o vê pode ligar este Girus à conta dele.",
-			"\nAutorice solo si el código en la página es este y si fue usted quien lo pidió.\nNo muestre el código en pantalla compartida: quien lo ve puede conectar este Girus a su cuenta."))
+			"\nAutorice solo si el código en la página es este y si fue usted quien lo pidió.\nNo muestre el código en pantalla compartida: quien lo vea puede conectar este Girus a su propia cuenta."))
 		if interactive() && helpers.OpenBrowser(target) == nil {
-			fmt.Println(common.T("Abri esse endereço no navegador.", "Abrí esa dirección en el navegador."))
+			fmt.Println(common.T("Abri esse endereço no navegador.", "Se abrió esa dirección en el navegador."))
 		}
 		fmt.Println(common.T("Esperando a confirmação...", "Esperando la confirmación..."))
 
@@ -299,7 +297,7 @@ confirmación. Vea lo que vale con girus privacy.`),
 		if err != nil || !open {
 			return err
 		}
-		return helpers.OpenBrowser("http://localhost:8000/lab/" + summary.NextLab)
+		return openGirus(ctx, "/lab/"+summary.NextLab)
 	},
 }
 
@@ -396,7 +394,7 @@ var syncCmd = &cobra.Command{
 		}
 		session.Profile = profile
 		if !live.Healthy(ctx) {
-			return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en línea. Ejecute: girus create cluster"))
+			return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en ejecución. Ejecute: girus create cluster"))
 		}
 		fmt.Printf(common.T("Enviando para a conta %s.\n", "Enviando a la cuenta %s.\n"), account(profile))
 		// Pedir o envio, vendo a conta, é a confirmação de que ela é a do aluno
@@ -440,17 +438,17 @@ depois da autorização. O mascaramento é uma rede de proteção, não uma gara
 autorização da conta. Para parar tudo, use girus logout.`,
 		`Muestra lo que este Girus guarda en esta máquina y lo que envía a MESA.
 
-En esta máquina, con o sin login: los comandos escritos en los últimos pasos por los
-laboratorios quedan en el clúster de Girus, con contraseñas y tokens ocultos. Bórrelos con
+En esta máquina, con o sin login: los comandos escritos en los últimos intentos en los
+laboratorios quedan en el clúster de Girus, con contraseñas y tokens enmascarados. Bórrelos con
 --apagar. Un comando escrito con un espacio delante no se registra.
 
 A MESA, siempre después del login: nombre y título del laboratorio concluido, tecnología,
 cuándo terminó, duración, número de tareas y de pistas.
 A MESA, solo si lo autorizó en su cuenta: cómo fue cada tarea (nombre de la tarea,
 tiempo, pistas, dónde se detuvo) y, aparte, los comandos escritos. Solo se envía lo que
-ocurrió después de la autorización. El ocultamiento es una red de protección, no una garantía.
+ocurrió después de la autorización. El enmascaramiento es una red de protección, no una garantía.
 
---comandos off hace que este computador nunca envíe comandos, sea cual sea la
+--comandos off hace que este equipo nunca envíe comandos, sea cual sea la
 autorización de la cuenta. Para detener todo, use girus logout.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
@@ -461,12 +459,12 @@ autorización de la cuenta. Para detener todo, use girus logout.`),
 		}
 		if privacyErase {
 			if !live.Healthy(ctx) {
-				return errors.New(common.T("o Girus não está no ar: não há o que apagar agora. Rode girus start e tente de novo", "Girus no está en línea: no hay nada que borrar ahora. Ejecute girus start e intente de nuevo"))
+				return errors.New(common.T("o Girus não está no ar: não há o que apagar agora. Rode girus start e tente de novo", "Girus no está en ejecución: no hay nada que borrar ahora. Ejecute girus start e inténtelo de nuevo"))
 			}
 			if err := live.ClearAttempts(ctx); err != nil {
 				return fmt.Errorf(common.T("não foi possível apagar: %v", "no fue posible borrar: %v"), err)
 			}
-			fmt.Println(common.T("Passagens e comandos guardados neste Girus foram apagados.", "Los pasos y comandos guardados en este Girus fueron borrados."))
+			fmt.Println(common.T("Passagens e comandos guardados neste Girus foram apagados.", "Los intentos y comandos guardados en este Girus fueron borrados."))
 		}
 		session, err := mesa.Load()
 		if errors.Is(err, mesa.ErrLoggedOut) {
@@ -493,13 +491,13 @@ autorización de la cuenta. Para detener todo, use girus logout.`),
 			return common.T("desligado", "desactivado")
 		}
 		sharing := session.Profile.Sharing
-		fmt.Println(common.T("Conclusão dos laboratórios:        ligado (faz parte do login)", "Conclusión de los laboratorios:    activado (es parte del login)"))
-		fmt.Println(common.T("Como foi cada tarefa:              ", "Cómo fue cada tarea:               ") + state(sharing.Learning))
+		fmt.Println(common.T("Conclusão dos laboratórios:        ligado (faz parte do login)", "Conclusión de los laboratorios:     activado (es parte del login)"))
+		fmt.Println(common.T("Como foi cada tarefa:              ", "Cómo fue cada tarea:                ") + state(sharing.Learning))
 		commands := state(sharing.Learning && sharing.Commands && !session.NoCommands)
 		if session.NoCommands {
-			commands += common.T(" (recusado neste computador)", " (rechazado en este computador)")
+			commands += common.T(" (recusado neste computador)", " (rechazado en este equipo)")
 		}
-		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, ocultos:        ") + commands)
+		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, enmascarados:    ") + commands)
 		if !session.Confirmed {
 			fmt.Println(common.T("\nA conta ainda não foi confirmada: nada é enviado até você rodar girus sync.", "\nLa cuenta aún no fue confirmada: no se envía nada hasta que ejecute girus sync."))
 		}
@@ -511,7 +509,7 @@ autorización de la cuenta. Para detener todo, use girus logout.`),
 }
 
 func init() {
-	privacyCmd.Flags().StringVar(&privacyCommands, "comandos", "", common.T("off: este computador nunca envia comandos; on: volta a valer a autorização da conta", "off: este computador nunca envía comandos; on: vuelve a valer la autorización de la cuenta"))
-	privacyCmd.Flags().BoolVar(&privacyErase, "apagar", false, common.T("Apaga as passagens e os comandos guardados neste Girus", "Borra los pasos y comandos guardados en este Girus"))
+	privacyCmd.Flags().StringVar(&privacyCommands, "comandos", "", common.T("off: este computador nunca envia comandos; on: volta a valer a autorização da conta", "off: este equipo nunca envía comandos; on: vuelve a aplicarse la autorización de la cuenta"))
+	privacyCmd.Flags().BoolVar(&privacyErase, "apagar", false, common.T("Apaga as passagens e os comandos guardados neste Girus", "Borra los intentos y comandos guardados en este Girus"))
 	rootCmd.AddCommand(loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd)
 }

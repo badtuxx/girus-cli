@@ -212,7 +212,7 @@ data:
           kubectl describe pod -l app=vitrine | tail -6
           kubectl set image deploy/vitrine web=nginx:1.28-alpine
           kubectl rollout status deploy/vitrine --timeout=120s
-        success: "Uma letra trocada no nome da imagem. O cluster avisou desde o primeiro minuto, nos eventos do pod."
+        success: "Uma letra trocada na tag da imagem. O cluster avisou desde o primeiro minuto, nos eventos do pod."
         validation:
           - command: "kubectl -n lab-socorro rollout status deploy/vitrine --watch=false 2>/dev/null | grep -c 'successfully rolled out'"
             expectedOutput: "1"
@@ -290,3 +290,247 @@ data:
           - command: "kubectl -n lab-socorro exec cliente -- wget -q -O- -T 2 http://pagamentos 2>/dev/null | grep -c 'Welcome to nginx' | awk '{print ($1>0)?\"ok\":\"falta\"}'"
             expectedOutput: "ok"
             errorMessage: "O pod cliente ainda não consegue abrir http://pagamentos"
+  i18n.en: |
+    title: "Friday, 6 p.m."
+    description: "Someone applied a batch of changes at Giropops and then went on vacation. Five applications stopped, each for a different reason, and nobody left a note. Investigate them one by one and bring everything back online."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "The storefront does not start"
+        description: "The pod of the vitrine Deployment never started. Find out why, then get the vitrine Deployment running with its pod ready."
+        success: "One wrong letter in the image tag. The cluster said so from the first minute, in the pod events."
+        tips:
+          - title: "Where to start"
+            content: "When the container does not even start, there is no log to read. The pod STATUS and its events are the first place to look."
+        errors:
+          - "The vitrine pod is not ready yet"
+      - name: "relatorio is stuck in Pending"
+        description: "The cluster accepted the pod of the relatorio Deployment, but it never started running. Find what is blocking it and fix it, keeping a CPU request on the container."
+        success: "The container asked for 32 whole CPUs, more than the node has. A request that fits on no node means Pending forever."
+        tips:
+          - title: "Who places the pod on a node"
+            content: "A pod in Pending does not have a node yet. The scheduler explains why in the pod events, and kubectl describe nodes shows what the node has to offer."
+        errors:
+          - "The relatorio Deployment has no CPU request now: adjust the value instead of removing it"
+          - "The relatorio pod is not running yet"
+      - name: "The cart crashes every time it starts"
+        description: "The pod of the carrinho Deployment starts, dies and starts again. Find out what the application complains about and fix it at the source: carrinho must listen on port 8080, and its log must say \"escutando na porta 8080\"."
+        success: "The wrong value was in the ConfigMap, and fixing the ConfigMap was not enough: an environment variable is only read when the pod is created. Configuration is a change too, and it can take production down too."
+        tips:
+          - title: "This time there is a log"
+            content: "A container that starts and dies leaves a log. If the current container has not written anything yet, kubectl logs accepts --previous to read the previous one."
+          - title: "Where the value comes from"
+            content: "Look in the Deployment to see where the container gets its environment variables from. And remember when a container reads those variables."
+        errors:
+          - "The carrinho pod is not up yet"
+          - "carrinho has not started listening on port 8080 yet"
+      - name: "Checkout runs but never becomes ready"
+        description: "The pod of the checkout Deployment has been Running for a good while, and the READY column still shows 0/1. Find out why the cluster does not consider the pod ready and fix it, without removing the check."
+        success: "The check was hitting port 8080, and nginx listens on 80. The application was fine: the cluster was asking the question in the wrong place."
+        tips:
+          - title: "Running is not Ready"
+            content: "The readinessProbe decides whether the pod is ready. The pod events tell you what it tried and what it got back."
+        errors:
+          - "The checkout Deployment has no readinessProbe now: fix the check instead of removing it"
+          - "The checkout pod is not ready yet"
+      - name: "Payments: all green and nothing works"
+        description: "Both pagamentos pods are ready, with no restarts and no errors in the log. Even so, anyone who calls http://pagamentos from inside the cluster gets no answer. Get the cliente pod to open http://pagamentos."
+        success: "The Service selector was looking for a label that no pod has, so the Service had no endpoints. A healthy pod does not guarantee traffic: between the client and the pod there is always one more thing to check."
+        tips:
+          - title: "Reproduce it"
+            content: "The cliente pod is there for this: kubectl exec cliente -- wget -qO- -T 2 http://pagamentos. Then follow the path of the request, from the name to the pod."
+        errors:
+          - "The cliente pod still cannot open http://pagamentos"
+    outputs:
+      "# de # prontos": "# of # ready"
+      "porta #": "port #"
+      "# endpoints": "endpoints: #"
+      "rodando, não pronto": "running, not ready"
+      "pronto": "ready"
+      "encerrando": "terminating"
+      "# reinícios": "restarts: #"
+  i18n.es: |
+    title: "Viernes, 6 de la tarde"
+    description: "Alguien aplicó un paquete de cambios en Giropops y se fue de vacaciones. Cinco aplicaciones dejaron de funcionar, cada una por un motivo distinto, y nadie dejó una nota. Investigue una por una y vuelva a poner todo en línea."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "La vitrina no arranca"
+        description: "El pod del Deployment vitrine nunca llegó a arrancar. Descubra el motivo y deje el Deployment vitrine con el pod listo."
+        success: "Una letra equivocada en el tag de la imagen. El clúster lo avisó desde el primer minuto, en los eventos del pod."
+        tips:
+          - title: "Por dónde empezar"
+            content: "Cuando el contenedor ni siquiera arranca, no hay log que leer. El STATUS del pod y sus eventos son la primera fuente de información."
+        errors:
+          - "El pod de vitrine todavía no está listo"
+      - name: "El relatorio no sale de Pending"
+        description: "El clúster aceptó el pod del Deployment relatorio, pero nunca empezó a ejecutarse. Encuentre qué lo impide y corríjalo, manteniendo un request de CPU en el contenedor."
+        success: "El contenedor pedía 32 CPU completas, más de lo que tiene el nodo. Un request que no cabe en ningún nodo es Pending para siempre."
+        tips:
+          - title: "Quién pone el pod en el nodo"
+            content: "Un pod en Pending todavía no tiene nodo. El scheduler explica el motivo en los eventos del pod, y kubectl describe nodes muestra lo que el nodo tiene para ofrecer."
+        errors:
+          - "El Deployment relatorio quedó sin request de CPU: ajuste el valor en vez de quitarlo"
+          - "El pod de relatorio todavía no está en ejecución"
+      - name: "El carrito se cae cada vez que arranca"
+        description: "El pod del Deployment carrinho arranca, muere y vuelve a empezar. Descubra de qué se queja la aplicación y corríjalo en el origen: el carrinho debe escuchar en el puerto 8080, y su log debe decir \"escutando na porta 8080\"."
+        success: "El valor equivocado estaba en el ConfigMap, y corregir el ConfigMap no bastó: una variable de entorno solo se lee cuando nace el pod. La configuración también es un cambio, y también hace caer producción."
+        tips:
+          - title: "Esta vez hay log"
+            content: "Un contenedor que arranca y muere deja log. Si el contenedor actual todavía no escribió nada, kubectl logs acepta --previous para leer el anterior."
+          - title: "De dónde viene el valor"
+            content: "Revise en el Deployment de dónde recibe el contenedor las variables de entorno. Y recuerde en qué momento un contenedor lee esas variables."
+        errors:
+          - "El pod de carrinho todavía no está en pie"
+          - "El carrinho todavía no arrancó escuchando en el puerto 8080"
+      - name: "El checkout está en ejecución, pero no queda listo"
+        description: "El pod del Deployment checkout lleva un buen rato en Running y la columna READY sigue en 0/1. Descubra por qué el clúster no considera listo el pod y corríjalo, sin quitar la verificación."
+        success: "La verificación apuntaba al puerto 8080, y nginx escucha en el 80. La aplicación estaba perfecta: era el clúster el que hacía la pregunta en el lugar equivocado."
+        tips:
+          - title: "Running no es Ready"
+            content: "Quien decide si el pod está listo es la readinessProbe. Los eventos del pod dicen qué intentó y qué recibió de vuelta."
+        errors:
+          - "El Deployment checkout quedó sin readinessProbe: corrija la verificación en vez de quitarla"
+          - "El pod de checkout todavía no está listo"
+      - name: "Pagos: todo en verde y nada funciona"
+        description: "Los dos pods de pagamentos están listos, sin reinicios y sin errores en el log. Aun así, quien llama a http://pagamentos desde dentro del clúster no recibe respuesta. Haga que el pod cliente logre abrir http://pagamentos."
+        success: "El selector del Service buscaba un label que ningún pod tiene, y el Service se quedó sin endpoints. Un pod sano no garantiza tráfico: entre el cliente y el pod siempre hay alguien más que revisar."
+        tips:
+          - title: "Reprodúzcalo"
+            content: "El pod cliente existe para eso: kubectl exec cliente -- wget -qO- -T 2 http://pagamentos. Después siga el camino de la solicitud, desde el nombre hasta el pod."
+        errors:
+          - "El pod cliente todavía no logra abrir http://pagamentos"
+    outputs:
+      "# de # prontos": "listos: # de #"
+      "porta #": "puerto #"
+      "# endpoints": "endpoints: #"
+      "rodando, não pronto": "en ejecución, no listo"
+      "pronto": "listo"
+      "encerrando": "terminando"
+      "# reinícios": "reinicios: #"
+  i18n.fr: |
+    title: "Vendredi, 18 heures"
+    description: "Quelqu'un a appliqué un lot de changements chez Giropops, puis est parti en vacances. Cinq applications se sont arrêtées, chacune pour une raison différente, et personne n'a laissé de note. Examinez-les une par une et remettez tout en ligne."
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "La vitrine ne démarre pas"
+        description: "Le pod du Deployment vitrine n'a jamais démarré. Trouvez pourquoi et faites en sorte que le Deployment vitrine ait son pod prêt."
+        success: "Une seule lettre fausse dans le tag de l'image. Le cluster l'a signalé dès la première minute, dans les événements du pod."
+        tips:
+          - title: "Par où commencer"
+            content: "Quand le conteneur ne démarre même pas, il n'y a pas de log à lire. Le STATUS du pod et ses événements sont la première source."
+        errors:
+          - "Le pod de vitrine n'est pas encore prêt"
+      - name: "Le relatorio reste bloqué en Pending"
+        description: "Le cluster a accepté le pod du Deployment relatorio, mais il n'a jamais commencé à tourner. Trouvez ce qui le bloque et corrigez, en gardant une request de CPU sur le conteneur."
+        success: "Le conteneur demandait 32 CPU entiers, plus que ce que le nœud possède. Une request qui ne tient sur aucun nœud, c'est Pending pour toujours."
+        tips:
+          - title: "Qui place le pod sur le nœud"
+            content: "Un pod en Pending n'a pas encore de nœud. Le scheduler explique pourquoi dans les événements du pod, et kubectl describe nodes montre ce que le nœud peut offrir."
+        errors:
+          - "Le Deployment relatorio n'a plus de request de CPU : ajustez la valeur au lieu de la supprimer"
+          - "Le pod de relatorio ne tourne pas encore"
+      - name: "Le panier tombe à chaque démarrage"
+        description: "Le pod du Deployment carrinho démarre, meurt et recommence. Trouvez de quoi l'application se plaint et corrigez à la source : le carrinho doit écouter sur le port 8080, et son log doit afficher « escutando na porta 8080 »."
+        success: "La mauvaise valeur était dans le ConfigMap, et corriger le ConfigMap n'a pas suffi : une variable d'environnement n'est lue qu'à la naissance du pod. La configuration est aussi un changement, et elle aussi fait tomber la production."
+        tips:
+          - title: "Cette fois, il y a un log"
+            content: "Un conteneur qui démarre puis meurt laisse un log. Si le conteneur actuel n'a encore rien écrit, kubectl logs accepte --previous pour lire le précédent."
+          - title: "D'où vient la valeur"
+            content: "Regardez dans le Deployment d'où le conteneur reçoit ses variables d'environnement. Et rappelez-vous à quel moment un conteneur lit ces variables."
+        errors:
+          - "Le pod de carrinho n'est pas encore en marche"
+          - "Le carrinho n'a pas encore démarré en écoutant sur le port 8080"
+      - name: "Le checkout tourne mais n'est jamais prêt"
+        description: "Le pod du Deployment checkout est en Running depuis un bon moment, et la colonne READY reste à 0/1. Trouvez pourquoi le cluster ne considère pas le pod comme prêt et corrigez, sans supprimer le contrôle."
+        success: "Le contrôle visait le port 8080, et nginx écoute sur le 80. L'application allait très bien : c'est le cluster qui posait la question au mauvais endroit."
+        tips:
+          - title: "Running n'est pas Ready"
+            content: "C'est la readinessProbe qui décide si le pod est prêt. Les événements du pod indiquent ce qu'elle a tenté et ce qu'elle a reçu en retour."
+        errors:
+          - "Le Deployment checkout n'a plus de readinessProbe : corrigez le contrôle au lieu de le supprimer"
+          - "Le pod de checkout n'est pas encore prêt"
+      - name: "Paiements : tout est vert et rien ne marche"
+        description: "Les deux pods de pagamentos sont prêts, sans redémarrage et sans erreur dans le log. Pourtant, quand on appelle http://pagamentos depuis l'intérieur du cluster, personne ne répond. Faites en sorte que le pod cliente arrive à ouvrir http://pagamentos."
+        success: "Le selector du Service cherchait un label qu'aucun pod ne porte, et le Service s'est retrouvé sans endpoints. Un pod en bonne santé ne garantit pas le trafic : entre le client et le pod, il y a toujours un intermédiaire de plus à vérifier."
+        tips:
+          - title: "Reproduisez le problème"
+            content: "Le pod cliente est là pour ça : kubectl exec cliente -- wget -qO- -T 2 http://pagamentos. Suivez ensuite le chemin de la requête, du nom jusqu'au pod."
+        errors:
+          - "Le pod cliente n'arrive pas encore à ouvrir http://pagamentos"
+    outputs:
+      "# de # prontos": "prêts : # sur #"
+      "porta #": "port #"
+      "# endpoints": "endpoints : #"
+      "rodando, não pronto": "en cours d'exécution, pas prêt"
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+      "# reinícios": "redémarrages : #"
+  i18n.zh: |
+    title: "周五，下午六点"
+    description: "有人在 Giropops 做了一批变更，然后就休假去了。五个应用停了，原因各不相同，也没人留下任何说明。逐个排查，把它们全部恢复上线。"
+    groups:
+      deployments: deployments
+      services: services
+      pods: pods
+    tasks:
+      - name: "vitrine 起不来"
+        description: "Deployment vitrine 的 pod 从来没有启动成功。找出原因，让 Deployment vitrine 的 pod 就绪。"
+        success: "镜像的 tag 里写错了一个字母。从第一分钟起，集群就在 pod 的事件里提示了。"
+        tips:
+          - title: "从哪里入手"
+            content: "容器根本没启动时，没有日志可看。pod 的 STATUS 和它的事件是第一手信息。"
+        errors:
+          - "vitrine 的 pod 还没有就绪"
+      - name: "relatorio 一直卡在 Pending"
+        description: "集群接受了 Deployment relatorio 的 pod，但它一直没有运行起来。找出是什么挡住了它并修复，同时保留容器的 CPU request。"
+        success: "这个容器要求整整 32 个 CPU，超过了节点的容量。任何节点都放不下的 request，只会让 pod 永远 Pending。"
+        tips:
+          - title: "谁把 pod 放到节点上"
+            content: "处于 Pending 的 pod 还没有分配到节点。调度器会在 pod 的事件里说明原因，kubectl describe nodes 则显示节点能提供多少资源。"
+        errors:
+          - "Deployment relatorio 的 CPU request 被去掉了：请调整数值，而不是删除"
+          - "relatorio 的 pod 还没有运行"
+      - name: "carrinho 一启动就挂"
+        description: "Deployment carrinho 的 pod 启动、挂掉、再重来。找出应用在抱怨什么，从源头修复：carrinho 必须监听 8080 端口，日志里要出现“escutando na porta 8080”。"
+        success: "错误的值在 ConfigMap 里，而只改 ConfigMap 还不够：环境变量只在 pod 创建时读取。配置也是变更，同样能搞垮生产环境。"
+        tips:
+          - title: "这次有日志"
+            content: "启动后又挂掉的容器会留下日志。如果当前容器还没写出任何内容，kubectl logs 可以加 --previous 读取上一个容器的日志。"
+          - title: "值从哪里来"
+            content: "在 Deployment 里看看容器的环境变量从哪里来。再想想容器是在什么时候读取这些变量的。"
+        errors:
+          - "carrinho 的 pod 还没有起来"
+          - "carrinho 还没有启动并监听 8080 端口"
+      - name: "checkout 在运行，却一直不就绪"
+        description: "Deployment checkout 的 pod 已经 Running 了好一阵，READY 一列却一直是 0/1。找出集群为什么不认为这个 pod 就绪并修复，不要删除检查。"
+        success: "检查探测的是 8080 端口，而 nginx 监听的是 80。应用本身没有问题：是集群问错了地方。"
+        tips:
+          - title: "Running 不等于 Ready"
+            content: "pod 是否就绪由 readinessProbe 决定。pod 的事件会告诉你它尝试了什么、收到了什么。"
+        errors:
+          - "Deployment checkout 的 readinessProbe 被去掉了：请修正检查，而不是删除"
+          - "checkout 的 pod 还没有就绪"
+      - name: "pagamentos：全是绿的，却什么都不通"
+        description: "pagamentos 的两个 pod 都已就绪，没有重启，日志里也没有错误。可是从集群内部访问 http://pagamentos 却得不到响应。让 pod cliente 能打开 http://pagamentos。"
+        success: "Service 的 selector 在找一个没有任何 pod 带的 label，于是 Service 没有 endpoints。pod 健康不代表流量能到：在客户端和 pod 之间，总还有别的环节要检查。"
+        tips:
+          - title: "先复现"
+            content: "pod cliente 就是为此准备的：kubectl exec cliente -- wget -qO- -T 2 http://pagamentos。然后顺着请求的路径查，从名字一直查到 pod。"
+        errors:
+          - "pod cliente 仍然打不开 http://pagamentos"
+    outputs:
+      "# de # prontos": "#/# 就绪"
+      "porta #": "端口 #"
+      "# endpoints": "# 个 endpoints"
+      "rodando, não pronto": "运行中但未就绪"
+      "pronto": "就绪"
+      "encerrando": "正在终止"
+      "# reinícios": "重启 # 次"

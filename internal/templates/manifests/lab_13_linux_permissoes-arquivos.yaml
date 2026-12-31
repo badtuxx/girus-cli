@@ -205,3 +205,376 @@ data:
           - command: "echo $(stat -c %U:%G /srv/loja/config/banco.env) $(runuser -u visitante -- test -r /srv/loja/config/banco.env || echo fechado)"
             expectedOutput: "marina:loja fechado"
             errorMessage: "O arquivo precisa continuar de marina:loja e fechado para os outros"
+  i18n.en: |
+    title: "Permission denied, and rightly so?"
+    description: "A script that does not run, a password everyone can read and a file nobody can open. Read Linux permissions, fix each case and close the server's security holes."
+    groups:
+      arquivos: files
+      diretórios: directories
+      acessos: access
+    outputs:
+      "marina executa publicar.sh": "marina runs publicar.sh"
+      "visitante lê banco.env": "visitante reads banco.env"
+      "rafael lê catalogo.csv": "rafael reads catalogo.csv"
+      "rafael grava em equipe": "rafael writes to equipe"
+      "auditoria lê banco.env": "auditoria reads banco.env"
+      "agora:": "now:"
+      "sim": "yes"
+      "não": "no"
+    tasks:
+      - name: "Make the script run"
+        description: "marina cannot run /srv/loja/publicar.sh. Adjust it so that the owner can do everything, the group can read and execute, and others can do nothing."
+        success: "Without the x, a script is just text. With 750, the team runs it and the rest of the server cannot even read it."
+        tips:
+          - title: "Read from left to right"
+            content: "In -rw-r--r--, after the type come three blocks: owner, group and others. Each one has read (r), write (w) and execute (x)."
+          - title: "Add up the numbers"
+            content: "r is worth 4, w is worth 2 and x is worth 1. Each chmod digit is the sum of one block: rw- is 6 and r-x is 5."
+          - title: "Test as the right person"
+            content: "Here you are root, who gets past almost every permission. Use runuser -u marina -- COMMAND to test as marina."
+        errors:
+          - "The permission of publicar.sh is {output}, which is not the requested one yet"
+          - "publicar.sh must keep owner marina and group loja. Now: {output}"
+      - name: "Hide the database password"
+        description: "Anyone can read and even change /srv/loja/config/banco.env. Give the file to marina and to the loja group. Only marina can read and write, the group only reads, and others have no access."
+        success: "The password is now visible only to those who need it. In a real case, change the password too: it has already been exposed."
+        tips:
+          - title: "Owner and group"
+            content: "chown OWNER:GROUP FILE changes both at once."
+          - title: "Count the three blocks"
+            content: "Owner with read and write, group with read only, others with nothing. Add up the values of each block."
+        errors:
+          - "The owner and group of banco.env are {output}. The right answer is marina:loja"
+          - "The permission of banco.env is {output}, which is not the requested one yet"
+      - name: "The file nobody can open"
+        description: "rafael is in the loja group, and /srv/loja/dados/catalogo.csv allows the group to read. Even so, rafael gets Permission denied. Find out what is in the way and fix it, without opening read access to anyone outside the group."
+        success: "The problem was in the directory, not in the file. When the permission looks right and does not work, look at the whole path."
+        tips:
+          - title: "The whole path counts"
+            content: "To open a file you have to get through every directory on the way to it. namei -l PATH shows the permission of each one."
+          - title: "The x of a directory"
+            content: "On a directory, r lets you list the names and x lets you enter. With r and no x, you see the name but cannot open anything."
+          - title: "Changing a single block"
+            content: "chmod g+x adds execute for the group only and leaves the rest alone."
+        errors:
+          - "rafael still cannot read the catalog"
+          - "Now people outside the group can read the catalog too. Restrict the others"
+      - name: "A folder for the whole team"
+        description: "The /srv/loja/equipe directory must belong to the loja group. Owner and group can do everything in it, others nothing, and every new file created there must get the loja group automatically."
+        success: "The s in place of the group's x is the setgid. Shared folders work without anyone having to remember chgrp."
+        tips:
+          - title: "The problem"
+            content: "A new file is born with the primary group of whoever created it. A file marina creates in equipe gets the marina group, and the rest of the team is left out."
+          - title: "The setgid bit"
+            content: "On a directory, setgid makes new files inherit the directory's group. It is g+s, or the 2 in front of the three numbers."
+        errors:
+          - "The group of the equipe directory is {output}. The right answer is loja"
+          - "Owner and group must have all permissions on the equipe directory, and others none"
+          - "New files do not inherit the directory's group yet"
+      - name: "Close the holes"
+        description: "Inside /srv/loja/site there are files and directories anyone can write to, and a program that runs with root powers (SUID). Find them all and remove those permissions, without deleting anything. The site must stay readable for everyone."
+        success: "The SUID was on a hidden file, a common place for a backdoor. This find works as an audit on any server."
+        tips:
+          - title: "Searching by permission"
+            content: "find DIRECTORY -perm -o+w lists everything others can write to, and -perm -4000 lists what has SUID."
+          - title: "Removing a permission"
+            content: "chmod o-w removes write from others, and chmod u-s removes SUID. The rest stays as it is."
+          - title: "On all of them at once"
+            content: "find ... -exec chmod o-w {} + applies it to what was found."
+        errors:
+          - "Items anyone can still write to: {output}"
+          - "Programs with SUID still inside the site: {output}"
+          - "Files still in place and readable by everyone: {output} of 4"
+      - name: "An exception without opening the door"
+        description: "The auditoria account needs to read /srv/loja/config/banco.env for one week. It can only read, it cannot join the loja group, and the file stays owned by marina:loja and closed to others."
+        success: "The + at the end of the permissions in ls -l tells you there is an ACL. Next week, setfacl -x u:auditoria removes the exception without touching the rest."
+        tips:
+          - title: "Beyond owner, group and others"
+            content: "An ACL gives permission to a specific person on a file. getfacl shows the rules, and setfacl changes them."
+          - title: "The rule"
+            content: "setfacl -m u:NAME:PERMISSION FILE adds a rule for one person. To undo it, use -x u:NAME."
+        errors:
+          - "auditoria still cannot read banco.env"
+          - "auditoria can also write, and should only read"
+          - "auditoria must not be a member of the loja group"
+          - "The file must stay owned by marina:loja and closed to others"
+  i18n.es: |
+    title: "Permiso denegado, ¿y con razón?"
+    description: "Un script que no se ejecuta, una contraseña que todos leen y un archivo que nadie abre. Lea los permisos de Linux, corrija cada caso y cierre las brechas del servidor."
+    groups:
+      arquivos: archivos
+      diretórios: directorios
+      acessos: accesos
+    outputs:
+      "marina executa publicar.sh": "marina ejecuta publicar.sh"
+      "visitante lê banco.env": "visitante lee banco.env"
+      "rafael lê catalogo.csv": "rafael lee catalogo.csv"
+      "rafael grava em equipe": "rafael escribe en equipe"
+      "auditoria lê banco.env": "auditoria lee banco.env"
+      "agora:": "ahora:"
+      "sim": "sí"
+      "não": "no"
+    tasks:
+      - name: "Haga que el script se ejecute"
+        description: "marina no logra ejecutar /srv/loja/publicar.sh. Ajústelo para que el dueño pueda hacer todo, el grupo pueda leer y ejecutar, y los demás no puedan hacer nada."
+        success: "Sin la x, un script es solo un texto. Con 750, el equipo lo ejecuta y el resto del servidor ni lo lee."
+        tips:
+          - title: "Lea de izquierda a derecha"
+            content: "En -rw-r--r--, después del tipo vienen tres bloques: dueño, grupo y otros. Cada uno tiene lectura (r), escritura (w) y ejecución (x)."
+          - title: "Sume los números"
+            content: "r vale 4, w vale 2 y x vale 1. Cada dígito de chmod es la suma de un bloque: rw- es 6 y r-x es 5."
+          - title: "Pruebe como la persona correcta"
+            content: "Aquí usted es root, que pasa por encima de casi todos los permisos. Use runuser -u marina -- COMANDO para probar como marina."
+        errors:
+          - "El permiso de publicar.sh es {output} y todavía no es el pedido"
+          - "publicar.sh debe seguir con dueño marina y grupo loja. Ahora: {output}"
+      - name: "Esconda la contraseña de la base de datos"
+        description: "Cualquier persona lee y hasta modifica /srv/loja/config/banco.env. Pase el archivo a marina y al grupo loja. Solo marina puede leer y escribir, el grupo solo lee, y los demás no acceden."
+        success: "Ahora la contraseña solo es visible para quien la necesita. En un caso real, cambie también la contraseña: ya quedó expuesta."
+        tips:
+          - title: "Dueño y grupo"
+            content: "chown DUEÑO:GRUPO ARCHIVO cambia los dos de una vez."
+          - title: "Cuente los tres bloques"
+            content: "Dueño con lectura y escritura, grupo solo con lectura, otros sin nada. Sume los valores de cada bloque."
+        errors:
+          - "El dueño y el grupo de banco.env son {output}. Lo correcto es marina:loja"
+          - "El permiso de banco.env es {output} y todavía no es el pedido"
+      - name: "El archivo que nadie abre"
+        description: "rafael está en el grupo loja, y /srv/loja/dados/catalogo.csv permite lectura al grupo. Aun así, recibe Permission denied. Descubra qué lo bloquea y corríjalo, sin permitir la lectura a quien está fuera del grupo."
+        success: "El problema estaba en el directorio, no en el archivo. Cuando el permiso parece correcto y no funciona, mire toda la ruta."
+        tips:
+          - title: "Toda la ruta cuenta"
+            content: "Para abrir un archivo hay que pasar por todos los directorios hasta llegar a él. namei -l RUTA muestra el permiso de cada uno."
+          - title: "La x de un directorio"
+            content: "En un directorio, r permite listar los nombres y x permite entrar. Con r y sin x, usted ve el nombre, pero no abre nada."
+          - title: "Cambiar un solo bloque"
+            content: "chmod g+x agrega la ejecución solo para el grupo y no toca el resto."
+        errors:
+          - "rafael todavía no puede leer el catálogo"
+          - "Ahora quien está fuera del grupo también lee el catálogo. Restrinja a los demás"
+      - name: "Una carpeta para todo el equipo"
+        description: "El directorio /srv/loja/equipe debe pertenecer al grupo loja. Dueño y grupo pueden hacer todo en él, los demás nada, y todo archivo nuevo creado ahí debe quedar con el grupo loja automáticamente."
+        success: "La s en lugar de la x del grupo es el setgid. Las carpetas compartidas funcionan sin que nadie tenga que acordarse de chgrp."
+        tips:
+          - title: "El problema"
+            content: "Un archivo nuevo nace con el grupo principal de quien lo creó. Lo que marina crea en equipe queda con el grupo marina, y el resto del equipo queda afuera."
+          - title: "El bit setgid"
+            content: "En un directorio, el setgid hace que los archivos nuevos hereden el grupo del directorio. Es g+s, o el 2 delante de los tres números."
+        errors:
+          - "El grupo del directorio equipe es {output}. Lo correcto es loja"
+          - "Dueño y grupo deben tener todo en el directorio equipe, y los demás, nada"
+          - "Los archivos nuevos todavía no heredan el grupo del directorio"
+      - name: "Cierre las brechas"
+        description: "Dentro de /srv/loja/site hay archivos y directorios en los que cualquiera puede escribir, y un programa que se ejecuta con los poderes de root (SUID). Encuéntrelos todos y quite esos permisos, sin borrar nada. El contenido de site debe seguir legible para todos."
+        success: "El SUID estaba en un archivo oculto, el lugar típico de una puerta trasera. Este find sirve como auditoría en cualquier servidor."
+        tips:
+          - title: "Buscar por permiso"
+            content: "find DIRECTORIO -perm -o+w lista todo aquello en lo que los demás pueden escribir, y -perm -4000 lista lo que tiene SUID."
+          - title: "Quitar un permiso"
+            content: "chmod o-w quita la escritura a los demás, y chmod u-s quita el SUID. El resto queda como está."
+          - title: "En todos a la vez"
+            content: "find ... -exec chmod o-w {} + lo aplica a lo encontrado."
+        errors:
+          - "Elementos en los que cualquiera todavía puede escribir: {output}"
+          - "Programas con SUID que todavía están dentro del sitio: {output}"
+          - "Archivos que siguen en su lugar y legibles para todos: {output} de 4"
+      - name: "Una excepción sin abrir la puerta"
+        description: "La cuenta auditoria necesita leer /srv/loja/config/banco.env durante una semana. Solo puede leer, no puede entrar al grupo loja, y el archivo sigue siendo de marina:loja y cerrado para los demás."
+        success: "El + al final de los permisos de ls -l avisa que hay una ACL. La semana que viene, setfacl -x u:auditoria quita la excepción sin tocar el resto."
+        tips:
+          - title: "Más allá de dueño, grupo y otros"
+            content: "Una ACL da permiso a una persona específica sobre un archivo. getfacl muestra las reglas, y setfacl las modifica."
+          - title: "La regla"
+            content: "setfacl -m u:NOMBRE:PERMISO ARCHIVO agrega una regla para una persona. Para deshacerla, use -x u:NOMBRE."
+        errors:
+          - "auditoria todavía no puede leer banco.env"
+          - "auditoria también puede escribir, y solo debía leer"
+          - "auditoria no debe pertenecer al grupo loja"
+          - "El archivo debe seguir siendo de marina:loja y cerrado para los demás"
+  i18n.fr: |
+    title: "Permission refusée, et à juste titre ?"
+    description: "Un script qui ne se lance pas, un mot de passe que tout le monde peut lire et un fichier que personne n'arrive à ouvrir. Lisez les permissions de Linux, corrigez chaque cas et fermez les failles du serveur."
+    groups:
+      arquivos: fichiers
+      diretórios: répertoires
+      acessos: accès
+    outputs:
+      "marina executa publicar.sh": "marina exécute publicar.sh"
+      "visitante lê banco.env": "visitante lit banco.env"
+      "rafael lê catalogo.csv": "rafael lit catalogo.csv"
+      "rafael grava em equipe": "rafael écrit dans equipe"
+      "auditoria lê banco.env": "auditoria lit banco.env"
+      "agora:": "actuellement :"
+      "sim": "oui"
+      "não": "non"
+    tasks:
+      - name: "Faites tourner le script"
+        description: "marina n'arrive pas à lancer /srv/loja/publicar.sh. Réglez les permissions pour que le propriétaire puisse tout faire, que le groupe puisse lire et exécuter, et que les autres ne puissent rien faire."
+        success: "Sans le x, un script n'est qu'un texte. Avec 750, l'équipe le lance et le reste du serveur ne peut même pas le lire."
+        tips:
+          - title: "Lisez de gauche à droite"
+            content: "Dans -rw-r--r--, après le type viennent trois blocs : propriétaire, groupe et autres. Chacun a la lecture (r), l'écriture (w) et l'exécution (x)."
+          - title: "Additionnez les chiffres"
+            content: "r vaut 4, w vaut 2 et x vaut 1. Chaque chiffre de chmod est la somme d'un bloc : rw- vaut 6 et r-x vaut 5."
+          - title: "Testez à la place de la bonne personne"
+            content: "Ici vous êtes root, qui passe outre presque toutes les permissions. Utilisez runuser -u marina -- COMMANDE pour tester en tant que marina."
+        errors:
+          - "La permission de publicar.sh est {output}, ce n'est pas encore celle demandée"
+          - "publicar.sh doit garder marina comme propriétaire et loja comme groupe. Actuellement : {output}"
+      - name: "Cachez le mot de passe de la base de données"
+        description: "N'importe qui peut lire et même modifier /srv/loja/config/banco.env. Donnez le fichier à marina et au groupe loja. Seul le compte marina peut lire et écrire, le groupe peut seulement lire, et les autres n'ont aucun accès."
+        success: "Le mot de passe n'est plus visible que par ceux qui en ont besoin. Dans un cas réel, changez aussi le mot de passe : il a déjà été exposé."
+        tips:
+          - title: "Propriétaire et groupe"
+            content: "chown PROPRIÉTAIRE:GROUPE FICHIER change les deux d'un coup."
+          - title: "Comptez les trois blocs"
+            content: "Propriétaire avec lecture et écriture, groupe avec lecture seule, autres sans rien. Additionnez les valeurs de chaque bloc."
+        errors:
+          - "Le propriétaire et le groupe de banco.env sont {output}. La bonne réponse est marina:loja"
+          - "La permission de banco.env est {output}, ce n'est pas encore celle demandée"
+      - name: "Le fichier que personne n'ouvre"
+        description: "rafael fait partie du groupe loja, et /srv/loja/dados/catalogo.csv autorise la lecture au groupe. Pourtant, rafael reçoit Permission denied. Trouvez ce qui bloque et corrigez, sans ouvrir la lecture à ceux qui sont hors du groupe."
+        success: "Le problème venait du répertoire, pas du fichier. Quand la permission semble correcte et que cela ne fonctionne pas, regardez tout le chemin."
+        tips:
+          - title: "Tout le chemin compte"
+            content: "Pour ouvrir un fichier, il faut traverser tous les répertoires qui y mènent. namei -l CHEMIN affiche la permission de chacun."
+          - title: "Le x d'un répertoire"
+            content: "Sur un répertoire, r permet de lister les noms et x permet d'y entrer. Avec r et sans x, vous voyez le nom, mais vous n'ouvrez rien."
+          - title: "Changer un seul bloc"
+            content: "chmod g+x ajoute l'exécution pour le groupe seulement et ne touche pas au reste."
+        errors:
+          - "rafael n'arrive toujours pas à lire le catalogue"
+          - "Maintenant, ceux qui sont hors du groupe lisent aussi le catalogue. Restreignez l'accès des autres"
+      - name: "Un dossier pour toute l'équipe"
+        description: "Le répertoire /srv/loja/equipe doit appartenir au groupe loja. Le propriétaire et le groupe peuvent tout y faire, les autres rien, et tout nouveau fichier créé à cet endroit doit recevoir automatiquement le groupe loja."
+        success: "Le s à la place du x du groupe, c'est le setgid. Les dossiers partagés fonctionnent sans que personne ait à penser à chgrp."
+        tips:
+          - title: "Le problème"
+            content: "Un nouveau fichier naît avec le groupe principal de son créateur. Ce que marina crée dans equipe reçoit le groupe marina, et le reste de l'équipe est mis à l'écart."
+          - title: "Le bit setgid"
+            content: "Sur un répertoire, le setgid fait hériter aux nouveaux fichiers le groupe du répertoire. C'est g+s, ou le 2 devant les trois chiffres."
+        errors:
+          - "Le groupe du répertoire equipe est {output}. La bonne réponse est loja"
+          - "Le propriétaire et le groupe doivent tout pouvoir dans le répertoire equipe, et les autres, rien"
+          - "Les nouveaux fichiers n'héritent pas encore du groupe du répertoire"
+      - name: "Fermez les failles"
+        description: "Dans /srv/loja/site, il y a des fichiers et des répertoires dans lesquels n'importe qui peut écrire, et un programme qui s'exécute avec les pouvoirs de root (SUID). Trouvez-les tous et retirez ces permissions, sans rien supprimer. Le site doit rester lisible par tous."
+        success: "Le SUID se trouvait sur un fichier caché, l'endroit classique d'une porte dérobée. Ce find sert d'audit sur n'importe quel serveur."
+        tips:
+          - title: "Chercher par permission"
+            content: "find RÉPERTOIRE -perm -o+w liste tout ce dans quoi les autres peuvent écrire, et -perm -4000 liste ce qui a le SUID."
+          - title: "Retirer une permission"
+            content: "chmod o-w retire l'écriture aux autres, et chmod u-s retire le SUID. Le reste ne change pas."
+          - title: "Sur tous à la fois"
+            content: "find ... -exec chmod o-w {} + l'applique à ce qui a été trouvé."
+        errors:
+          - "Éléments dans lesquels n'importe qui peut encore écrire : {output}"
+          - "Programmes avec SUID encore présents dans le site : {output}"
+          - "Fichiers toujours en place et lisibles par tous : {output} sur 4"
+      - name: "Une exception sans ouvrir la porte"
+        description: "Le compte auditoria doit lire /srv/loja/config/banco.env pendant une semaine. Il peut seulement lire, il ne peut pas rejoindre le groupe loja, et le fichier reste à marina:loja et fermé aux autres."
+        success: "Le + à la fin des permissions dans ls -l signale qu'il y a une ACL. La semaine prochaine, setfacl -x u:auditoria retirera l'exception sans toucher au reste."
+        tips:
+          - title: "Au-delà du propriétaire, du groupe et des autres"
+            content: "Une ACL donne une permission à une personne précise sur un fichier. getfacl affiche les règles, et setfacl les modifie."
+          - title: "La règle"
+            content: "setfacl -m u:NOM:PERMISSION FICHIER ajoute une règle pour une personne. Pour l'annuler, utilisez -x u:NOM."
+        errors:
+          - "auditoria n'arrive toujours pas à lire banco.env"
+          - "auditoria peut aussi écrire, alors qu'il ne devait que lire"
+          - "auditoria ne doit pas faire partie du groupe loja"
+          - "Le fichier doit rester à marina:loja et fermé aux autres"
+  i18n.zh: |
+    title: "权限被拒绝，拒绝得对吗？"
+    description: "一个跑不起来的脚本，一个人人都能读的密码，一个谁也打不开的文件。读懂 Linux 的权限，逐个修复，再堵上服务器的漏洞。"
+    groups:
+      arquivos: 文件
+      diretórios: 目录
+      acessos: 访问
+    outputs:
+      "marina executa publicar.sh": "marina 执行 publicar.sh"
+      "visitante lê banco.env": "visitante 读取 banco.env"
+      "rafael lê catalogo.csv": "rafael 读取 catalogo.csv"
+      "rafael grava em equipe": "rafael 写入 equipe"
+      "auditoria lê banco.env": "auditoria 读取 banco.env"
+      "agora: ": "现在："
+      "agora:": "现在："
+      "sim": "可以"
+      "não": "不可以"
+    tasks:
+      - name: "让脚本跑起来"
+        description: "marina 运行不了 /srv/loja/publicar.sh。调整权限，让所有者拥有全部权限，组可以读取和执行，其他人什么都不能做。"
+        success: "没有 x，脚本只是一段文本。设为 750 后，团队可以运行，服务器上的其他人连读都读不了。"
+        tips:
+          - title: "从左往右读"
+            content: "在 -rw-r--r-- 中，类型后面是三组：所有者、组和其他人。每组都有读（r）、写（w）和执行（x）。"
+          - title: "把数字加起来"
+            content: "r 是 4，w 是 2，x 是 1。chmod 的每一位数字是一组权限之和：rw- 是 6，r-x 是 5。"
+          - title: "以正确的身份测试"
+            content: "在这里你是 root，几乎所有权限都拦不住它。用 runuser -u marina -- 命令 以 marina 的身份测试。"
+        errors:
+          - "publicar.sh 的权限是 {output}，还不是要求的权限"
+          - "publicar.sh 的所有者应仍是 marina，组应仍是 loja。现在：{output}"
+      - name: "把数据库密码藏起来"
+        description: "任何人都能读取甚至修改 /srv/loja/config/banco.env。把这个文件交给 marina 和 loja 组。只有 marina 可以读写，组只能读，其他人不能访问。"
+        success: "现在只有需要的人才能看到密码。在真实场景中，还要把密码换掉：它已经泄露过了。"
+        tips:
+          - title: "所有者和组"
+            content: "chown 所有者:组 文件 一次把两者都改掉。"
+          - title: "数一数这三组"
+            content: "所有者有读和写，组只有读，其他人什么都没有。把每组的值加起来。"
+        errors:
+          - "banco.env 的所有者和组是 {output}。正确的是 marina:loja"
+          - "banco.env 的权限是 {output}，还不是要求的权限"
+      - name: "谁也打不开的文件"
+        description: "rafael 在 loja 组里，/srv/loja/dados/catalogo.csv 也允许组读取。可是 rafael 仍然收到 Permission denied。找出是什么挡住了访问并修复，但不要让组外的人也能读取。"
+        success: "问题出在目录上，而不是文件上。当权限看起来没错却不起作用时，检查整条路径。"
+        tips:
+          - title: "整条路径都算数"
+            content: "要打开一个文件，必须能穿过通往它的每一级目录。namei -l 路径 显示每一级的权限。"
+          - title: "目录的 x"
+            content: "对目录来说，r 允许列出名字，x 允许进入。有 r 没有 x，你能看到名字，却什么都打不开。"
+          - title: "只改一组"
+            content: "chmod g+x 只给组加上执行权限，其余的不动。"
+        errors:
+          - "rafael 还是读不了 catalogo.csv"
+          - "现在组外的人也能读 catalogo.csv 了。收紧其他人的权限"
+      - name: "给整个团队的文件夹"
+        description: "/srv/loja/equipe 目录应该属于 loja 组。所有者和组在其中拥有全部权限，其他人没有任何权限，而且在里面新建的文件都要自动归 loja 组。"
+        success: "组的 x 位置上的 s 就是 setgid。这样共享文件夹就能正常使用，不需要谁去记着运行 chgrp。"
+        tips:
+          - title: "问题所在"
+            content: "新文件的组默认是创建者的主组。marina 在 equipe 中创建的文件属于 marina 组，团队的其他人就被挡在了外面。"
+          - title: "setgid 位"
+            content: "在目录上，setgid 让新文件继承目录的组。写法是 g+s，或者在三位数字前面加一个 2。"
+        errors:
+          - "equipe 目录的组是 {output}。正确的是 loja"
+          - "所有者和组要在 equipe 目录上拥有全部权限，其他人没有任何权限"
+          - "新文件还没有继承目录的组"
+      - name: "堵上漏洞"
+        description: "/srv/loja/site 里有任何人都能写入的文件和目录，还有一个以 root 权限运行的程序（SUID）。把它们全部找出来并去掉这些权限，但不要删除任何东西。site 里的内容必须仍然对所有人可读。"
+        success: "SUID 设在一个隐藏文件上，这是后门常见的藏身之处。这条 find 可以在任何服务器上当作审计来用。"
+        tips:
+          - title: "按权限查找"
+            content: "find 目录 -perm -o+w 列出所有其他人可写的内容，-perm -4000 列出带 SUID 的内容。"
+          - title: "去掉一个权限"
+            content: "chmod o-w 去掉其他人的写权限，chmod u-s 去掉 SUID。其余的保持不变。"
+          - title: "一次处理全部"
+            content: "find ... -exec chmod o-w {} + 把它应用到找到的所有内容上。"
+        errors:
+          - "任何人仍然可以写入的文件或目录：{output}"
+          - "网站目录中仍带有 SUID 的程序：{output}"
+          - "仍在原位且所有人可读的文件：{output} 个，应为 4 个"
+      - name: "破例一次，但不把门打开"
+        description: "auditoria 账号需要读取 /srv/loja/config/banco.env 一个星期。它只能读，不能加入 loja 组，文件仍然归 marina:loja 所有，其他人仍然不能访问。"
+        success: "ls -l 中权限末尾的 + 表示有 ACL。下个星期，用 setfacl -x u:auditoria 就能去掉这个例外，其余的都不用动。"
+        tips:
+          - title: "所有者、组和其他人之外"
+            content: "ACL 可以在一个文件上给某个特定的人授权。getfacl 显示规则，setfacl 修改规则。"
+          - title: "规则"
+            content: "setfacl -m u:用户名:权限 文件 为一个人添加一条规则。要撤销，用 -x u:用户名。"
+        errors:
+          - "auditoria 还是读不了 banco.env"
+          - "auditoria 还能写入，而它本应只能读"
+          - "auditoria 不应该加入 loja 组"
+          - "文件必须仍然归 marina:loja 所有，其他人仍然不能访问"

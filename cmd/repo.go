@@ -3,9 +3,10 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"text/tabwriter"
+	"strings"
 
 	"github.com/badtuxx/girus-cli/internal/common"
+	"github.com/badtuxx/girus-cli/internal/helpers"
 	"github.com/badtuxx/girus-cli/internal/repo"
 	"github.com/spf13/cobra"
 )
@@ -17,9 +18,9 @@ var repoCmd = &cobra.Command{
 }
 
 var repoAddCmd = &cobra.Command{
-	Use:   "add [nome] [url]",
+	Use:   "add " + common.Tr("[nome] [url]"),
 	Short: common.T("Adiciona um novo repositório", "Agrega un nuevo repositorio"),
-	Long:  common.T(`Adiciona um novo repositório de laboratórios com o nome e URL especificados.`, `Agrega un nuevo repositorio de laboratorios con el nombre y URL especificados.`),
+	Long:  common.T(`Adiciona um novo repositório de laboratórios com o nome e URL especificados.`, `Agrega un nuevo repositorio de laboratorios con el nombre y la URL especificados.`),
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -41,7 +42,7 @@ var repoAddCmd = &cobra.Command{
 }
 
 var repoRemoveCmd = &cobra.Command{
-	Use:   "remove [nome]",
+	Use:   "remove " + common.Tr("[nome]"),
 	Short: common.T("Remove um repositório", "Elimina un repositorio"),
 	Long:  common.T(`Remove um repositório de laboratórios pelo nome.`, `Elimina un repositorio de laboratorios por su nombre.`),
 	Args:  cobra.ExactArgs(1),
@@ -78,19 +79,19 @@ var repoListCmd = &cobra.Command{
 			return nil
 		}
 
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(w, common.T("NOME\tURL\tDESCRIÇÃO", "NOMBRE\tURL\tDESCRIPCIÓN"))
+		// Colunas alinhadas pela largura de exibição, e não pelo número de letras
+		rows := [][]string{strings.Split(common.T("NOME\tURL\tDESCRIÇÃO", "NOMBRE\tURL\tDESCRIPCIÓN"), "\t")}
 		for _, r := range repos {
-			fmt.Fprintf(w, "%s\t%s\t%s\n", r.Name, r.URL, r.Description)
+			rows = append(rows, []string{r.Name, r.URL, r.Description})
 		}
-		w.Flush()
+		helpers.Table(os.Stdout, 3, rows)
 
 		return nil
 	},
 }
 
 var repoUpdateCmd = &cobra.Command{
-	Use:   "update [nome] [url]",
+	Use:   "update " + common.Tr("[nome] [url]"),
 	Short: common.T("Atualiza um repositório", "Actualiza un repositorio"),
 	Long:  common.T(`Atualiza um repositório de laboratórios existente com novos dados.`, `Actualiza un repositorio de laboratorios existente con nuevos datos.`),
 	Args:  cobra.ExactArgs(2),

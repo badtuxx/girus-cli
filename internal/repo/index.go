@@ -3,6 +3,7 @@ package repo
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/badtuxx/girus-cli/internal/common"
 	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ type RepositoryManager struct {
 func NewRepositoryManager() (*RepositoryManager, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Errorf("erro ao obter diretório home: %v", err)
+		return nil, fmt.Errorf(common.Tr("erro ao obter diretório home: %v"), err)
 	}
 
 	configPath := filepath.Join(homeDir, ".girus", "repositories.json")
@@ -66,12 +67,12 @@ func NewRepositoryManager() (*RepositoryManager, error) {
 		defaultRepo := Repository{
 			Name:        "girus-labs",
 			URL:         "https://raw.githubusercontent.com/badtuxx/girus-labs/main",
-			Description: "Repositório oficial de labs do GIRUS",
+			Description: common.Tr("Repositório oficial de labs do GIRUS"),
 			Version:     "v1",
 		}
 		rm.repos[defaultRepo.Name] = defaultRepo
 		if err := rm.saveRepositories(); err != nil {
-			return nil, fmt.Errorf("erro ao salvar repositório padrão: %v", err)
+			return nil, fmt.Errorf(common.Tr("erro ao salvar repositório padrão: %v"), err)
 		}
 	}
 
@@ -82,12 +83,12 @@ func NewRepositoryManager() (*RepositoryManager, error) {
 func (rm *RepositoryManager) AddRepository(name, url, description string) error {
 	// Verifica se o repositório já existe
 	if _, exists := rm.repos[name]; exists {
-		return fmt.Errorf("repositório '%s' já existe", name)
+		return fmt.Errorf(common.Tr("repositório '%s' já existe"), name)
 	}
 
 	// Valida o repositório
 	if err := rm.validateRepository(url); err != nil {
-		return fmt.Errorf("repositório inválido: %v", err)
+		return fmt.Errorf(common.Tr("repositório inválido: %v"), err)
 	}
 
 	// Adiciona o repositório
@@ -105,7 +106,7 @@ func (rm *RepositoryManager) AddRepository(name, url, description string) error 
 // RemoveRepository remove um repositório
 func (rm *RepositoryManager) RemoveRepository(name string) error {
 	if _, exists := rm.repos[name]; !exists {
-		return fmt.Errorf("repositório '%s' não encontrado", name)
+		return fmt.Errorf(common.Tr("repositório '%s' não encontrado"), name)
 	}
 
 	delete(rm.repos, name)
@@ -125,7 +126,7 @@ func (rm *RepositoryManager) ListRepositories() []Repository {
 func (rm *RepositoryManager) GetRepository(name string) (Repository, error) {
 	repo, exists := rm.repos[name]
 	if !exists {
-		return Repository{}, fmt.Errorf("repositório '%s' não encontrado", name)
+		return Repository{}, fmt.Errorf(common.Tr("repositório '%s' não encontrado"), name)
 	}
 	return repo, nil
 }
@@ -133,12 +134,12 @@ func (rm *RepositoryManager) GetRepository(name string) (Repository, error) {
 // UpdateRepository atualiza um repositório existente
 func (rm *RepositoryManager) UpdateRepository(name, url, description string) error {
 	if _, exists := rm.repos[name]; !exists {
-		return fmt.Errorf("repositório '%s' não encontrado", name)
+		return fmt.Errorf(common.Tr("repositório '%s' não encontrado"), name)
 	}
 
 	// Valida o repositório
 	if err := rm.validateRepository(url); err != nil {
-		return fmt.Errorf("repositório inválido: %v", err)
+		return fmt.Errorf(common.Tr("repositório inválido: %v"), err)
 	}
 
 	rm.repos[name] = Repository{
@@ -156,7 +157,7 @@ func (rm *RepositoryManager) loadRepositories() error {
 	// Cria o diretório se não existir
 	dir := filepath.Dir(rm.configPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("erro ao criar diretório de configuração: %v", err)
+		return fmt.Errorf(common.Tr("erro ao criar diretório de configuração: %v"), err)
 	}
 
 	// Verifica se o arquivo existe
@@ -167,12 +168,12 @@ func (rm *RepositoryManager) loadRepositories() error {
 	// Lê o arquivo
 	data, err := os.ReadFile(rm.configPath)
 	if err != nil {
-		return fmt.Errorf("erro ao ler arquivo de configuração: %v", err)
+		return fmt.Errorf(common.Tr("erro ao ler arquivo de configuração: %v"), err)
 	}
 
 	// Decodifica o JSON
 	if err := json.Unmarshal(data, &rm.repos); err != nil {
-		return fmt.Errorf("erro ao decodificar arquivo de configuração: %v", err)
+		return fmt.Errorf(common.Tr("erro ao decodificar arquivo de configuração: %v"), err)
 	}
 
 	return nil
@@ -183,12 +184,12 @@ func (rm *RepositoryManager) saveRepositories() error {
 	// Codifica para JSON
 	data, err := json.MarshalIndent(rm.repos, "", "  ")
 	if err != nil {
-		return fmt.Errorf("erro ao codificar configuração: %v", err)
+		return fmt.Errorf(common.Tr("erro ao codificar configuração: %v"), err)
 	}
 
 	// Salva no arquivo
 	if err := os.WriteFile(rm.configPath, data, 0o600); err != nil {
-		return fmt.Errorf("erro ao salvar arquivo de configuração: %v", err)
+		return fmt.Errorf(common.Tr("erro ao salvar arquivo de configuração: %v"), err)
 	}
 
 	return nil
@@ -198,7 +199,7 @@ func (rm *RepositoryManager) saveRepositories() error {
 func (rm *RepositoryManager) validateRepository(url string) error {
 	_, err := fetchAndParseIndex(url)
 	if err != nil {
-		return fmt.Errorf("falha ao validar repositório: %v", err)
+		return fmt.Errorf(common.Tr("falha ao validar repositório: %v"), err)
 	}
 	return nil
 }
@@ -211,11 +212,11 @@ func fetchAndParseIndex(url string) (*Index, error) {
 	}
 	data, err := fetch(address)
 	if err != nil {
-		return nil, fmt.Errorf("erro ao acessar repositório: %v", err)
+		return nil, fmt.Errorf(common.Tr("erro ao acessar repositório: %v"), err)
 	}
 	var index Index
 	if err := yaml.Unmarshal(data, &index); err != nil {
-		return nil, fmt.Errorf("erro ao decodificar índice: %v", err)
+		return nil, fmt.Errorf(common.Tr("erro ao decodificar índice: %v"), err)
 	}
 	for i := range index.Labs {
 		index.Labs[i].clean()
@@ -230,7 +231,7 @@ func (lm *LabManager) ListLabs() (map[string][]LabEntry, error) {
 	for _, repo := range lm.repoManager.ListRepositories() {
 		index, err := lm.getIndex(repo)
 		if err != nil {
-			return nil, fmt.Errorf("erro ao obter índice do repositório %s: %v", repo.Name, err)
+			return nil, fmt.Errorf(common.Tr("erro ao obter índice do repositório %s: %v"), repo.Name, err)
 		}
 
 		allLabs[repo.Name] = index.Labs

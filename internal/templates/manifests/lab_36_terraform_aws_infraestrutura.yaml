@@ -274,3 +274,321 @@ data:
           - command: "jq -r '[.resources[] | select(.type==\"aws_instance\") | .instances | length] | add' ~/rede/terraform.tfstate 2>/dev/null"
             expectedOutput: "3"
             errorMessage: "As três instâncias precisam ser criadas pelo Terraform (no state: {output})"
+  i18n.en: |
+    title: "The store network, from scratch"
+    description: "Giropops is opening a new store and needs the foundation: network, firewall and servers. Build it all with Terraform, each resource built on top of another, fix an insecure draft and scale for Black Friday without copying and pasting."
+    groups:
+      rede: network
+      firewall: firewall
+      servidores: servers
+    tasks:
+      - name: "Create the network"
+        description: "The project lives in ~/rede and already has the files providers.tf and dados.tf. Initialize it and create, in a new .tf file, a VPC with the CIDR block 10.0.0.0/16 and the tag Name set to giropops."
+        success: "The VPC exists and reserves 65 thousand addresses for the store. For now it is empty."
+        tips:
+          - title: "VPC"
+            content: "It is the private network (rede) of the store (loja) inside AWS: nothing gets in or out unless you allow it. The resource type is aws_vpc, and the address range goes in cidr_block."
+          - title: "First of all"
+            content: "terraform init installs the provider, in about 15 seconds. After that, terraform apply creates whatever is in the .tf files of the directory."
+        errors:
+          - "Terraform has not created a VPC with the tag Name set to giropops yet"
+          - "Waiting for the VPC giropops in the cloud with the CIDR block 10.0.0.0/16 (found: {output})"
+      - name: "Split the network in two"
+        description: "Create two subnets inside the VPC: one with the tag Name set to publica and the CIDR block 10.0.1.0/24, the other with Name set to privada and 10.0.2.0/24. Do not write the VPC ID in the code: point to the resource."
+        success: "The servers that face customers go in the public subnet, and whatever stores data stays in the private one. Both depend on the VPC, and Terraform knows that from the reference."
+        tips:
+          - title: "Reference"
+            content: "The VPC ID only exists after the VPC is created. Use aws_vpc.NAME.id in the vpc_id argument, and Terraform fills in the value and works out the creation order."
+          - title: "The resource"
+            content: "aws_subnet takes vpc_id and cidr_block. You need two resource blocks, one for each subnet."
+        errors:
+          - "Terraform must manage the subnets publica (10.0.1.0/24) and privada (10.0.2.0/24). In the state: {output}"
+          - "Both subnets must be inside the VPC giropops"
+      - name: "Lock down the firewall"
+        description: "The file ~/rede/rascunho-sg.txt has a security group that was never applied, with two problems. Create the security group web inside the VPC giropops, with HTTPS (443) open to the internet and SSH (22) only for the internal network, 10.0.0.0/16."
+        success: "HTTPS for everyone and SSH only from inside. Because the rule is in code, anyone on the team can see it and question it before it goes live."
+        tips:
+          - title: "First problem"
+            content: "The draft opens SSH to 0.0.0.0/0, which is the whole internet. An exposed port 22 gets break-in attempts within minutes."
+          - title: "Second problem"
+            content: "The draft does not say which VPC the group belongs to. Without vpc_id, it goes to the default VPC of the account, and the servers of the store (loja) are not there."
+          - title: "How to reuse it"
+            content: "Copy the draft to a .tf file, fix the two problems and apply. Terraform ignores the .txt file."
+        errors:
+          - "The security group web does not exist inside the VPC giropops yet"
+          - "Port 22 must accept only the network 10.0.0.0/16, but now it accepts: {output}"
+          - "Port 443 must be open to 0.0.0.0/0"
+      - name: "Launch the web server"
+        description: "Create a t3.micro instance with the tag Name set to web, in the subnet publica and protected by the security group web. For the image, use the AMI already declared in dados.tf."
+        success: "Four chained resources: the instance depends on the subnet and the firewall, which depend on the VPC. You never stated the order anywhere."
+        tips:
+          - title: "Data source"
+            content: "A data block creates nothing: it looks up something that already exists. The one in dados.tf finds the most recent image, and you use the result as data.aws_ami.linux.id."
+          - title: "The arguments"
+            content: "aws_instance takes ami and instance_type. The subnet goes in subnet_id, and the groups in vpc_security_group_ids, which is a list."
+        errors:
+          - "Waiting for a t3.micro instance called web, running with the security group web"
+          - "The instance web must be in the subnet publica"
+      - name: "Scale for Black Friday"
+        description: "The store will need three identical web servers, with the Name tags web-1, web-2 and web-3, without repeating the block in the code. Also create the output ips with the list of the three private IPs. No instance called just web may remain."
+        success: "For ten servers, just change one number. Look at the plan: the server that already existed was only renamed, and Terraform created just the two that were missing."
+        tips:
+          - title: "Repeating a resource"
+            content: "The count argument creates several copies of the same block. Inside it, count.index is 0, 1, 2 and so on."
+          - title: "The name of each one"
+            content: "Build the tag with interpolation: \"web-${count.index + 1}\"."
+          - title: "The output"
+            content: "With count, the resource becomes a list. aws_instance.web[*].private_ip returns the IP of every copy."
+        errors:
+          - "Waiting for three running instances, called web-1, web-2 and web-3 (found: {output})"
+          - "There is still an instance called just web"
+          - "The output ips must list the three private IPs"
+          - "The three instances must be created by Terraform (in the state: {output})"
+    outputs:
+      "na VPC": "in VPC"
+      "VPC padrão, fora da loja": "default VPC, not the store's"
+      "porta # de": "port # from"
+      "ninguém": "no one"
+      "nenhuma entrada liberada": "no inbound rules"
+      "sub-rede": "subnet"
+      "sem IP": "no IP"
+      "fora da loja": "outside the store"
+  i18n.es: |
+    title: "La red de la tienda, desde cero"
+    description: "Giropops va a abrir una tienda nueva y necesita la base: red, firewall y servidores. Arme todo con Terraform, un recurso apoyado en el otro, corrija un borrador inseguro y escale para el Black Friday sin copiar y pegar."
+    groups:
+      rede: red
+      firewall: firewall
+      servidores: servidores
+    tasks:
+      - name: "Cree la red"
+        description: "El proyecto está en ~/rede y ya tiene los archivos providers.tf y dados.tf. Inicialícelo y cree, en un archivo .tf nuevo, una VPC con el bloque 10.0.0.0/16 y el tag Name igual a giropops."
+        success: "La VPC existe y reserva 65 mil direcciones para la tienda. Por ahora está vacía."
+        tips:
+          - title: "VPC"
+            content: "Es la red privada (rede) de la tienda (loja) dentro de AWS: nada entra ni sale sin que usted lo permita. El tipo del recurso es aws_vpc, y el rango de direcciones va en cidr_block."
+          - title: "Antes que nada"
+            content: "terraform init instala el provider, en unos 15 segundos. Después, terraform apply crea lo que haya en los archivos .tf del directorio."
+        errors:
+          - "Terraform todavía no ha creado una VPC con el tag Name igual a giropops"
+          - "Esperando en la nube la VPC giropops con el bloque 10.0.0.0/16 (encontrado: {output})"
+      - name: "Divida la red en dos"
+        description: "Cree dos subredes dentro de la VPC: una con el tag Name publica y el bloque 10.0.1.0/24, otra con Name privada y 10.0.2.0/24. No escriba el ID de la VPC en el código: apunte al recurso."
+        success: "Los servidores que atienden a los clientes van en la subred pública, y lo que guarda datos queda en la privada. Las dos dependen de la VPC, y Terraform lo sabe por la referencia."
+        tips:
+          - title: "Referencia"
+            content: "El ID de la VPC solo existe después de que se crea. Use aws_vpc.NOMBRE.id en el argumento vpc_id, y Terraform completa el valor y deduce el orden de creación."
+          - title: "El recurso"
+            content: "aws_subnet pide vpc_id y cidr_block. Son dos bloques resource, uno para cada subred."
+        errors:
+          - "Terraform debe gestionar las subredes publica (10.0.1.0/24) y privada (10.0.2.0/24). En el state: {output}"
+          - "Las dos subredes deben estar dentro de la VPC giropops"
+      - name: "Cierre el firewall"
+        description: "El archivo ~/rede/rascunho-sg.txt tiene un security group que nunca fue aplicado, con dos problemas. Cree el security group web dentro de la VPC giropops, con HTTPS (443) abierto a internet y SSH (22) solo para la red interna, 10.0.0.0/16."
+        success: "HTTPS para todos y SSH solo desde adentro. Como la regla está en código, cualquier persona del equipo la ve y la cuestiona antes de que salga a producción."
+        tips:
+          - title: "Primer problema"
+            content: "El borrador abre el SSH a 0.0.0.0/0, que es internet entero. Un puerto 22 expuesto recibe intentos de intrusión en minutos."
+          - title: "Segundo problema"
+            content: "El borrador no dice en qué VPC queda el grupo. Sin vpc_id, va a la VPC por defecto de la cuenta, donde no están los servidores de la tienda (loja)."
+          - title: "Cómo aprovecharlo"
+            content: "Copie el borrador a un archivo .tf, corrija los dos problemas y aplique. Terraform ignora el archivo .txt."
+        errors:
+          - "Todavía no existe el security group web dentro de la VPC giropops"
+          - "El puerto 22 debe aceptar solo la red 10.0.0.0/16, y ahora acepta: {output}"
+          - "El puerto 443 debe estar abierto para 0.0.0.0/0"
+      - name: "Levante el servidor web"
+        description: "Cree una instancia t3.micro con el tag Name igual a web, en la subred publica y protegida por el security group web. Para la imagen, use la AMI que ya está declarada en dados.tf."
+        success: "Cuatro recursos encadenados: la instancia depende de la subred y del firewall, que dependen de la VPC. Usted no indicó el orden en ningún lado."
+        tips:
+          - title: "Data source"
+            content: "Un bloque data no crea nada: consulta algo que ya existe. El de dados.tf busca la imagen más reciente, y el resultado se usa como data.aws_ami.linux.id."
+          - title: "Los argumentos"
+            content: "aws_instance pide ami e instance_type. La subred va en subnet_id, y los grupos en vpc_security_group_ids, que es una lista."
+        errors:
+          - "Esperando una instancia t3.micro llamada web, corriendo con el security group web"
+          - "La instancia web debe estar en la subred publica"
+      - name: "Escale para el Black Friday"
+        description: "La tienda va a necesitar tres servidores web iguales, con los tags Name web-1, web-2 y web-3, sin repetir el bloque en el código. Cree también el output ips con la lista de las tres IP privadas. No debe quedar ninguna instancia llamada solo web."
+        success: "Para diez servidores, basta con cambiar un número. Fíjese en el plan: al servidor que ya existía solo se le cambió el nombre, y Terraform creó únicamente los dos que faltaban."
+        tips:
+          - title: "Repetir un recurso"
+            content: "El argumento count crea varias copias del mismo bloque. Dentro de él, count.index vale 0, 1, 2 y así sucesivamente."
+          - title: "El nombre de cada una"
+            content: "Arme el tag con interpolación: \"web-${count.index + 1}\"."
+          - title: "El output"
+            content: "Con count, el recurso se convierte en una lista. aws_instance.web[*].private_ip devuelve la IP de todas las copias."
+        errors:
+          - "Esperando tres instancias corriendo, llamadas web-1, web-2 y web-3 (encontradas: {output})"
+          - "Todavía existe una instancia llamada solo web"
+          - "El output ips debe listar las tres IP privadas"
+          - "Las tres instancias deben ser creadas por Terraform (en el state: {output})"
+    outputs:
+      "na VPC": "en la VPC"
+      "VPC padrão, fora da loja": "VPC por defecto, fuera de la tienda"
+      "porta # de": "puerto # desde"
+      "ninguém": "nadie"
+      "nenhuma entrada liberada": "ninguna entrada permitida"
+      "sub-rede": "subred"
+      "sem IP": "sin IP"
+      "fora da loja": "fuera de la tienda"
+  i18n.fr: |
+    title: "Le réseau de la boutique, de zéro"
+    description: "Giropops va ouvrir une nouvelle boutique et a besoin du socle : réseau, pare-feu et serveurs. Montez tout avec Terraform, une ressource s'appuyant sur l'autre, corrigez un brouillon non sécurisé et passez à l'échelle pour le Black Friday sans copier-coller."
+    groups:
+      rede: réseau
+      firewall: pare-feu
+      servidores: serveurs
+    tasks:
+      - name: "Créez le réseau"
+        description: "Le projet se trouve dans ~/rede et contient déjà les fichiers providers.tf et dados.tf. Initialisez-le et créez, dans un nouveau fichier .tf, un VPC avec le bloc 10.0.0.0/16 et le tag Name égal à giropops."
+        success: "Le VPC existe et réserve 65 000 adresses pour la boutique. Pour l'instant, il est vide."
+        tips:
+          - title: "VPC"
+            content: "C'est le réseau privé (rede) de la boutique (loja) dans AWS : rien n'entre ni ne sort sans votre autorisation. Le type de la ressource est aws_vpc, et la plage d'adresses va dans cidr_block."
+          - title: "Avant tout"
+            content: "terraform init installe le provider, en 15 secondes environ. Ensuite, terraform apply crée ce qui se trouve dans les fichiers .tf du répertoire."
+        errors:
+          - "Terraform n'a pas encore créé de VPC avec le tag Name égal à giropops"
+          - "En attente, dans le cloud, du VPC giropops avec le bloc 10.0.0.0/16 (trouvé : {output})"
+      - name: "Divisez le réseau en deux"
+        description: "Créez deux sous-réseaux dans le VPC : l'un avec le tag Name publica et le bloc 10.0.1.0/24, l'autre avec Name privada et 10.0.2.0/24. N'écrivez pas l'ID du VPC dans le code : pointez vers la ressource."
+        success: "Les serveurs qui répondent aux clients vont dans le sous-réseau public, et ce qui stocke les données reste dans le privé. Les deux dépendent du VPC, et Terraform le sait grâce à la référence."
+        tips:
+          - title: "Référence"
+            content: "L'ID du VPC n'existe qu'une fois le VPC créé. Utilisez aws_vpc.NOM.id dans l'argument vpc_id : Terraform renseigne la valeur et en déduit l'ordre de création."
+          - title: "La ressource"
+            content: "aws_subnet attend vpc_id et cidr_block. Il faut deux blocs resource, un par sous-réseau."
+        errors:
+          - "Terraform doit gérer les sous-réseaux publica (10.0.1.0/24) et privada (10.0.2.0/24). Dans le state : {output}"
+          - "Les deux sous-réseaux doivent se trouver dans le VPC giropops"
+      - name: "Resserrez le pare-feu"
+        description: "Le fichier ~/rede/rascunho-sg.txt contient un security group qui n'a jamais été appliqué, avec deux problèmes. Créez le security group web dans le VPC giropops, avec HTTPS (443) ouvert à Internet et SSH (22) réservé au réseau interne, 10.0.0.0/16."
+        success: "HTTPS pour tous et SSH seulement depuis l'intérieur. Comme la règle est dans le code, n'importe qui dans l'équipe peut la voir et la remettre en question avant sa mise en production."
+        tips:
+          - title: "Premier problème"
+            content: "Le brouillon ouvre SSH à 0.0.0.0/0, c'est-à-dire à tout Internet. Un port 22 exposé reçoit des tentatives d'intrusion en quelques minutes."
+          - title: "Second problème"
+            content: "Le brouillon ne dit pas dans quel VPC se trouve le groupe. Sans vpc_id, il va dans le VPC par défaut du compte, là où les serveurs de la boutique (loja) ne sont pas."
+          - title: "Comment le réutiliser"
+            content: "Copiez le brouillon dans un fichier .tf, corrigez les deux problèmes et appliquez. Terraform ignore le fichier .txt."
+        errors:
+          - "Le security group web n'existe pas encore dans le VPC giropops"
+          - "Le port 22 ne doit accepter que le réseau 10.0.0.0/16, et il accepte actuellement : {output}"
+          - "Le port 443 doit être ouvert à 0.0.0.0/0"
+      - name: "Lancez le serveur web"
+        description: "Créez une instance t3.micro avec le tag Name égal à web, dans le sous-réseau publica et protégée par le security group web. Pour l'image, utilisez l'AMI déjà déclarée dans dados.tf."
+        success: "Quatre ressources enchaînées : l'instance dépend du sous-réseau et du pare-feu, qui dépendent du VPC. Vous n'avez indiqué l'ordre nulle part."
+        tips:
+          - title: "Data source"
+            content: "Un bloc data ne crée rien : il interroge quelque chose qui existe déjà. Celui de dados.tf récupère l'image la plus récente, et vous utilisez le résultat sous la forme data.aws_ami.linux.id."
+          - title: "Les arguments"
+            content: "aws_instance attend ami et instance_type. Le sous-réseau va dans subnet_id, et les groupes dans vpc_security_group_ids, qui est une liste."
+        errors:
+          - "En attente d'une instance t3.micro nommée web, démarrée avec le security group web"
+          - "L'instance web doit se trouver dans le sous-réseau publica"
+      - name: "Passez à l'échelle pour le Black Friday"
+        description: "La boutique aura besoin de trois serveurs web identiques, avec les tags Name web-1, web-2 et web-3, sans répéter le bloc dans le code. Créez aussi l'output ips avec la liste des trois IP privées. Aucune instance nommée simplement web ne doit rester."
+        success: "Pour dix serveurs, il suffit de changer un nombre. Regardez le plan : le serveur qui existait déjà a seulement été renommé, et Terraform n'a créé que les deux qui manquaient."
+        tips:
+          - title: "Répéter une ressource"
+            content: "L'argument count crée plusieurs copies du même bloc. À l'intérieur, count.index vaut 0, 1, 2 et ainsi de suite."
+          - title: "Le nom de chacune"
+            content: "Construisez le tag par interpolation : \"web-${count.index + 1}\"."
+          - title: "L'output"
+            content: "Avec count, la ressource devient une liste. aws_instance.web[*].private_ip renvoie l'IP de toutes les copies."
+        errors:
+          - "En attente de trois instances démarrées, nommées web-1, web-2 et web-3 (trouvées : {output})"
+          - "Il existe encore une instance nommée simplement web"
+          - "L'output ips doit lister les trois IP privées"
+          - "Les trois instances doivent être créées par Terraform (dans le state : {output})"
+    outputs:
+      "na VPC": "dans le VPC"
+      "VPC padrão, fora da loja": "VPC par défaut, hors de la boutique"
+      "porta # de": "port # depuis"
+      "ninguém": "personne"
+      "nenhuma entrada liberada": "aucune entrée autorisée"
+      "sub-rede": "sous-réseau"
+      "sem IP": "sans IP"
+      "fora da loja": "hors de la boutique"
+      "; ": " ; "
+  i18n.zh: |
+    title: "从零搭建门店的网络"
+    description: "Giropops 要开一家新门店，需要一套基础环境：网络、防火墙和服务器。用 Terraform 把它们全部搭起来，让资源之间层层依赖，修正一份不安全的草稿，并在不复制粘贴的前提下为黑色星期五扩容。"
+    groups:
+      rede: 网络
+      firewall: 防火墙
+      servidores: 服务器
+    tasks:
+      - name: "创建网络"
+        description: "项目在 ~/rede 中，里面已经有 providers.tf 和 dados.tf 两个文件。初始化项目，并在一个新的 .tf 文件中创建一个 VPC，CIDR 块为 10.0.0.0/16，标签（tag）Name 设为 giropops。"
+        success: "VPC 已经创建，为门店预留了约 6.5 万个地址。目前它还是空的。"
+        tips:
+          - title: "VPC"
+            content: "VPC 是门店（loja）在 AWS 里的私有网络（rede）：没有你的允许，任何流量都进不来也出不去。资源类型是 aws_vpc，地址范围写在 cidr_block 中。"
+          - title: "第一步"
+            content: "terraform init 安装 provider，大约需要 15 秒。之后 terraform apply 会创建目录中 .tf 文件描述的所有内容。"
+        errors:
+          - "Terraform 还没有创建标签 Name 为 giropops 的 VPC"
+          - "等待云上出现 VPC giropops，CIDR 块为 10.0.0.0/16（找到的是：{output}）"
+      - name: "把网络一分为二"
+        description: "在 VPC 中创建两个子网：一个的标签（tag）Name 为 publica，CIDR 块为 10.0.1.0/24；另一个的 Name 为 privada，CIDR 块为 10.0.2.0/24。不要把 VPC 的 ID 写死在代码里，而是引用这个资源。"
+        success: "面向客户的服务器放在公有子网，存放数据的放在私有子网。两个子网都依赖 VPC，Terraform 通过引用知道这一点。"
+        tips:
+          - title: "引用"
+            content: "VPC 的 ID 要等它创建之后才存在。在 vpc_id 参数中使用 aws_vpc.名称.id，Terraform 会填入这个值，并推断出创建顺序。"
+          - title: "资源"
+            content: "aws_subnet 需要 vpc_id 和 cidr_block。一共要写两个 resource 块，每个子网一个。"
+        errors:
+          - "Terraform 需要管理子网 publica（10.0.1.0/24）和 privada（10.0.2.0/24）。状态文件中：{output}"
+          - "两个子网都必须在 VPC giropops 中"
+      - name: "收紧防火墙"
+        description: "文件 ~/rede/rascunho-sg.txt 中有一个从未应用过的安全组（security group），它有两个问题。在 VPC giropops 中创建安全组 web：HTTPS（443）对互联网开放，SSH（22）只对内部网络 10.0.0.0/16 开放。"
+        success: "HTTPS 对所有人开放，SSH 只能从内部访问。规则写在代码里，团队中任何人都能在上线前看到并提出质疑。"
+        tips:
+          - title: "第一个问题"
+            content: "草稿把 SSH 开放给了 0.0.0.0/0，也就是整个互联网。暴露的 22 端口几分钟内就会有人来尝试入侵。"
+          - title: "第二个问题"
+            content: "草稿没有说明这个组属于哪个 VPC。没有 vpc_id，它会被放进账号的默认 VPC，而门店（loja）的服务器并不在那里。"
+          - title: "如何利用草稿"
+            content: "把草稿复制成一个 .tf 文件，改掉这两处，然后 apply。Terraform 会忽略 .txt 文件。"
+        errors:
+          - "VPC giropops 中还没有安全组 web"
+          - "22 端口只能接受来自 10.0.0.0/16 网络的访问，现在接受的是：{output}"
+          - "443 端口必须对 0.0.0.0/0 开放"
+      - name: "启动 web 服务器"
+        description: "创建一个 t3.micro 实例，标签（tag）Name 设为 web，放在子网 publica 中，并由安全组 web 保护。镜像使用 dados.tf 中已经声明的 AMI。"
+        success: "四个资源环环相扣：实例依赖子网和防火墙，它们又依赖 VPC。你从头到尾都没有指定过顺序。"
+        tips:
+          - title: "Data source"
+            content: "data 块不会创建任何东西，它只查询已经存在的资源。dados.tf 中的那个块会查到最新的镜像，结果用 data.aws_ami.linux.id 来引用。"
+          - title: "参数"
+            content: "aws_instance 需要 ami 和 instance_type。子网写在 subnet_id 中，安全组写在 vpc_security_group_ids 中，后者是一个列表。"
+        errors:
+          - "还没有找到名为 web 的 t3.micro 实例（要求处于运行状态，并使用安全组 web）"
+          - "实例 web 必须位于子网 publica 中"
+      - name: "为黑色星期五扩容"
+        description: "门店需要三台相同的 web 服务器，Name 标签（tags）分别为 web-1、web-2 和 web-3，而且代码中不能重复写这个块。再创建 output ips，列出三个私有 IP。最后不能剩下只叫 web 的实例。"
+        success: "要十台服务器，只需要改一个数字。看看 plan：原来那台服务器只是改了名，Terraform 只创建了缺少的两台。"
+        tips:
+          - title: "重复一个资源"
+            content: "count 参数会为同一个块创建多个副本。在块内部，count.index 的值依次是 0、1、2，以此类推。"
+          - title: "每个副本的名称"
+            content: "用插值拼出标签（tag）的值：\"web-${count.index + 1}\"。"
+          - title: "输出"
+            content: "用了 count 之后，资源就变成一个列表。aws_instance.web[*].private_ip 返回所有副本的 IP。"
+        errors:
+          - "等待三个运行中的实例，名称为 web-1、web-2 和 web-3（找到的是：{output}）"
+          - "还有一个只叫 web 的实例"
+          - "output ips 必须列出三个私有 IP"
+          - "三个实例都必须由 Terraform 创建（状态文件中：{output}）"
+    outputs:
+      ", na VPC": "，位于 VPC"
+      "VPC padrão, fora da loja": "默认 VPC，不属于门店"
+      "porta # de": "端口 # 来源"
+      "ninguém": "无"
+      "nenhuma entrada liberada": "没有放行任何入站流量"
+      "sub-rede": "子网"
+      "sem IP": "没有 IP"
+      "fora da loja": "不属于门店"
+      "; ": "；"

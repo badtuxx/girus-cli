@@ -183,3 +183,290 @@ data:
           - command: "curl -s -m 5 localhost:80 | grep -c 'Loja Giropops'"
             expectedOutput: "1"
             errorMessage: "A loja não responde na porta 80. A api voltou para a rede loja?"
+  i18n.en: |
+    title: "The store cannot find the cache"
+    description: "The Giropops API is up, the cache is up too, and still one cannot find the other. Find out why, connect the two and design networks that let through only what is needed."
+    groups:
+      containers: containers
+      redes: networks
+    outputs:
+      "redes:": "networks:"
+      "porta # aberta": "port # open"
+      "interna,": "internal,"
+      "ninguém conectado": "no containers connected"
+    tasks:
+      - name: "Find out who the API cannot find"
+        description: "The store at localhost:8080 answers with error 503. Investigate the API and write the name of the host it cannot find to ~/causa.txt."
+        success: "The cache is running, but its name does not exist for the API. On the default Docker network, containers cannot find each other by name."
+        tips:
+          - title: "Where to start"
+            content: "Trigger the error with curl and read what the api container wrote. An application usually tells you what it tried to do."
+          - title: "Just the name"
+            content: "The log shows host:port. Only the host name goes in the file. The command echo NAME > file writes one line."
+        errors:
+          - "The host name is not written in ~/causa.txt yet"
+          - "The name in ~/causa.txt is not the one the API tries to reach. Check its logs"
+      - name: "Create a network with DNS"
+        description: "Create a network named loja and put the api and cache containers on it. The store must answer at localhost:8080 again."
+        success: "The store is back without restarting anything. On networks you create, Docker resolves container names."
+        tips:
+          - title: "Your own network"
+            content: "Every network you create has an internal DNS: the container name becomes an address. docker network create creates the network."
+          - title: "Without taking anything down"
+            content: "docker network connect NETWORK CONTAINER attaches a running container to one more network."
+        errors:
+          - "The loja network does not exist yet"
+          - "Containers on the loja network: {output} of 2 (api and cache)"
+          - "The store is not answering yet (code {output})"
+      - name: "Close the cache port"
+        description: "The security team found the cache open to the outside, on port 6379 of the server. Recreate the cache container, from the redis:7-alpine image, on the loja network and with no published port. The store must keep working."
+        success: "The cache disappeared from the outside world and is still visible to the API. The counter went back to zero because the data was in the old container."
+        tips:
+          - title: "Published port"
+            content: "Publishing a port is for whoever is outside Docker. Containers on the same network talk directly, without -p."
+          - title: "Recreating"
+            content: "You cannot take a port away from an existing container. Remove the cache and create another one with --network."
+        errors:
+          - "Waiting for the cache to be running with no published port (running and ports: {output})"
+          - "The store cannot find the new cache (code {output}). Is it on the loja network?"
+      - name: "Put a site in front"
+        description: "Create the publica network and, on it, an nginx:1.28-alpine container named site, on port 80 of the server, with ~/loja/site.conf mounted at /etc/nginx/conf.d/default.conf. The site forwards requests to the api, but must not share any network with the cache."
+        success: "The site talks to the API, the API talks to the cache, and nobody skips a step. If the site is broken into, the cache is out of its reach."
+        tips:
+          - title: "Who bridges the two"
+            content: "A container can be on several networks. The api must be visible to the site and still see the cache."
+          - title: "nginx did not stay up?"
+            content: "Read docker logs site. nginx looks up the name api at startup and gives up if it does not exist on the network. Connect the api first and bring the site up again."
+          - title: "Mounting a file"
+            content: "-v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro puts the file from the server inside the container."
+        errors:
+          - "Containers running on the publica network: {output} of 2 (site and api)"
+          - "The site on port 80 does not show the store yet"
+          - "The site and the cache still share a network"
+      - name: "Lock down the cache network"
+        description: "The cache has no reason to reach the internet. Turn the loja network into an internal network, with no way out, and keep the cache on that network only. At the end, the store must answer on port 80."
+        success: "The swap was done with everything still up. Each network now has one job, and the data sits in the most closed-off place."
+        tips:
+          - title: "A network does not change type"
+            content: "Internal mode is chosen at creation, with --internal. The loja network will have to be recreated."
+          - title: "Network in use"
+            content: "Docker does not remove a network with containers attached. docker network disconnect detaches each one without stopping the container."
+        errors:
+          - "The loja network is not internal yet"
+          - "The cache must be on the loja network only. Now it is on: {output}"
+          - "The store is not answering on port 80. Is the api back on the loja network?"
+  i18n.es: |
+    title: "La tienda no encuentra el cache"
+    description: "La API de Giropops está en línea, el cache también, y aun así uno no encuentra al otro. Descubra por qué, conecte los dos y diseñe redes que solo dejen pasar lo necesario."
+    groups:
+      containers: contenedores
+      redes: redes
+    outputs:
+      "porta # aberta": "puerto # abierto"
+      "ninguém conectado": "ningún contenedor conectado"
+    tasks:
+      - name: "Descubra a quién no encuentra la API"
+        description: "La tienda en localhost:8080 responde con error 503. Investigue la API y escriba en ~/causa.txt el nombre del host que no logra encontrar."
+        success: "El cache está en ejecución, pero su nombre no existe para la API. En la red predeterminada de Docker, los contenedores no se encuentran por nombre."
+        tips:
+          - title: "Por dónde empezar"
+            content: "Provoque el error con curl y lea lo que escribió el contenedor api. La aplicación suele contar qué intentó hacer."
+          - title: "Solo el nombre"
+            content: "El log muestra host:puerto. En el archivo va el nombre del host. El comando echo NOMBRE > archivo escribe una línea."
+        errors:
+          - "Falta escribir el nombre del host en ~/causa.txt"
+          - "El nombre en ~/causa.txt no es el que la API intenta contactar. Revise sus logs"
+      - name: "Cree una red con DNS"
+        description: "Cree una red llamada loja y conecte a ella los contenedores api y cache. La tienda debe volver a responder en localhost:8080."
+        success: "La tienda volvió sin reiniciar nada. En las redes creadas por usted, Docker resuelve el nombre de los contenedores."
+        tips:
+          - title: "Red propia"
+            content: "Toda red creada por usted tiene un DNS interno: el nombre del contenedor se convierte en dirección. docker network create crea la red."
+          - title: "Sin tumbar nada"
+            content: "docker network connect RED CONTENEDOR conecta un contenedor que ya está en ejecución a una red más."
+        errors:
+          - "La red loja todavía no existe"
+          - "Contenedores en la red loja: {output} de 2 (api y cache)"
+          - "La tienda todavía no responde (código {output})"
+      - name: "Cierre el puerto del cache"
+        description: "El equipo de seguridad encontró el cache abierto hacia afuera, en el puerto 6379 del servidor. Recree el contenedor cache, de la imagen redis:7-alpine, en la red loja y sin puerto publicado. La tienda tiene que seguir funcionando."
+        success: "El cache desapareció para el mundo y sigue visible para la API. El contador volvió a cero porque los datos estaban en el contenedor anterior."
+        tips:
+          - title: "Puerto publicado"
+            content: "Publicar un puerto sirve para quien está fuera de Docker. Los contenedores en la misma red se comunican directamente, sin -p."
+          - title: "Recrear"
+            content: "No se puede quitar un puerto de un contenedor ya creado. Elimine el cache y cree otro con --network."
+        errors:
+          - "Esperando el cache en ejecución y sin puerto publicado (en ejecución y puertos: {output})"
+          - "La tienda no encuentra el cache nuevo (código {output}). ¿Está en la red loja?"
+      - name: "Ponga un sitio al frente"
+        description: "Cree la red publica y, en ella, un nginx:1.28-alpine llamado site, en el puerto 80 del servidor, con ~/loja/site.conf montado en /etc/nginx/conf.d/default.conf. El site reenvía las solicitudes a la api, pero no puede compartir ninguna red con el cache."
+        success: "El site habla con la API, la API habla con el cache, y nadie se salta un paso. Si comprometen el site, el cache no está a su alcance."
+        tips:
+          - title: "Quién hace de puente"
+            content: "Un contenedor puede estar en varias redes. La api tiene que ser vista por el site y seguir viendo el cache."
+          - title: "¿nginx no quedó en pie?"
+            content: "Lea docker logs site. nginx busca el nombre api al iniciar y se rinde si no existe en la red. Conecte la api antes y levante el site de nuevo."
+          - title: "Montar un archivo"
+            content: "-v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro pone el archivo del servidor dentro del contenedor."
+        errors:
+          - "Contenedores en ejecución en la red publica: {output} de 2 (site y api)"
+          - "El site en el puerto 80 todavía no muestra la tienda"
+          - "El site y el cache todavía comparten una red"
+      - name: "Blinde la red del cache"
+        description: "El cache no tiene motivo para acceder a internet. Haga que la red loja sea una red interna, sin salida, con el cache únicamente en esa red. Al final, la tienda debe responder en el puerto 80."
+        success: "Cambio hecho sin detener nada. Cada red ahora tiene una función, y los datos quedan en el lugar más cerrado."
+        tips:
+          - title: "Una red no cambia de tipo"
+            content: "El modo interno se elige en la creación, con --internal. Habrá que rehacer la red loja."
+          - title: "Red en uso"
+            content: "Docker no elimina una red con contenedores conectados. docker network disconnect desconecta cada uno sin detener el contenedor."
+        errors:
+          - "La red loja todavía no es interna"
+          - "El cache debe estar solo en la red loja. Ahora está en: {output}"
+          - "La tienda no responde en el puerto 80. ¿La api volvió a la red loja?"
+  i18n.fr: |
+    title: "La boutique ne trouve pas le cache"
+    description: "L'API de Giropops est en ligne, le cache aussi, et pourtant l'un ne trouve pas l'autre. Trouvez pourquoi, reliez les deux et concevez des réseaux qui ne laissent passer que le nécessaire."
+    groups:
+      containers: conteneurs
+      redes: réseaux
+    outputs:
+      "redes:": "réseaux :"
+      "porta # aberta": "port # ouvert"
+      "interna,": "interne,"
+      "ninguém conectado": "aucun conteneur relié"
+    tasks:
+      - name: "Trouvez qui l'API ne trouve pas"
+        description: "La boutique sur localhost:8080 répond par une erreur 503. Enquêtez sur l'API et écrivez dans ~/causa.txt le nom de l'hôte qu'elle n'arrive pas à trouver."
+        success: "Le cache tourne, mais son nom n'existe pas pour l'API. Sur le réseau par défaut de Docker, les conteneurs ne se trouvent pas par leur nom."
+        tips:
+          - title: "Par où commencer"
+            content: "Provoquez l'erreur avec curl et lisez ce que le conteneur api a écrit. Une application raconte en général ce qu'elle a essayé de faire."
+          - title: "Seulement le nom"
+            content: "Le log affiche hôte:port. Dans le fichier, mettez le nom de l'hôte. La commande echo NOM > fichier écrit une ligne."
+        errors:
+          - "Il reste à écrire le nom de l'hôte dans ~/causa.txt"
+          - "Le nom dans ~/causa.txt n'est pas celui que l'API essaie de joindre. Consultez ses logs"
+      - name: "Créez un réseau avec DNS"
+        description: "Créez un réseau nommé loja et placez-y les conteneurs api et cache. La boutique doit de nouveau répondre sur localhost:8080."
+        success: "La boutique est revenue sans rien redémarrer. Sur les réseaux que vous créez, Docker résout le nom des conteneurs."
+        tips:
+          - title: "Votre propre réseau"
+            content: "Tout réseau que vous créez dispose d'un DNS interne : le nom du conteneur devient une adresse. docker network create crée le réseau."
+          - title: "Sans rien arrêter"
+            content: "docker network connect RÉSEAU CONTENEUR relie un conteneur déjà en marche à un réseau supplémentaire."
+        errors:
+          - "Le réseau loja n'existe pas encore"
+          - "Conteneurs sur le réseau loja : {output} sur 2 (api et cache)"
+          - "La boutique ne répond pas encore (code {output})"
+      - name: "Fermez le port du cache"
+        description: "L'équipe sécurité a trouvé le cache ouvert vers l'extérieur, sur le port 6379 du serveur. Recréez le conteneur cache, à partir de l'image redis:7-alpine, sur le réseau loja et sans port publié. La boutique doit continuer de fonctionner."
+        success: "Le cache a disparu aux yeux du monde et reste visible pour l'API. Le compteur est reparti de zéro parce que les données étaient dans l'ancien conteneur."
+        tips:
+          - title: "Port publié"
+            content: "Publier un port sert à ceux qui sont en dehors de Docker. Les conteneurs d'un même réseau se parlent directement, sans -p."
+          - title: "Recréer"
+            content: "Impossible de retirer un port à un conteneur existant. Supprimez le cache et créez-en un autre avec --network."
+        errors:
+          - "En attente du cache en marche et sans port publié (en marche et ports : {output})"
+          - "La boutique ne trouve pas le nouveau cache (code {output}). Est-il sur le réseau loja ?"
+      - name: "Placez un site en façade"
+        description: "Créez le réseau publica et, dessus, un nginx:1.28-alpine nommé site, sur le port 80 du serveur, avec ~/loja/site.conf monté sur /etc/nginx/conf.d/default.conf. Le site transmet les requêtes à l'api, mais ne doit partager aucun réseau avec le cache."
+        success: "Le site parle à l'API, l'API parle au cache, et personne ne saute d'étape. Si le site est piraté, le cache reste hors de sa portée."
+        tips:
+          - title: "Qui fait le pont"
+            content: "Un conteneur peut être sur plusieurs réseaux. L'api doit être visible depuis le site et continuer de voir le cache."
+          - title: "nginx n'a pas tenu ?"
+            content: "Lisez docker logs site. nginx cherche le nom api au démarrage et abandonne s'il n'existe pas sur le réseau. Reliez d'abord l'api, puis relancez le site."
+          - title: "Monter un fichier"
+            content: "-v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro place le fichier du serveur dans le conteneur."
+        errors:
+          - "Conteneurs en marche sur le réseau publica : {output} sur 2 (site et api)"
+          - "Le site sur le port 80 n'affiche pas encore la boutique"
+          - "Le site et le cache partagent encore un réseau"
+      - name: "Verrouillez le réseau du cache"
+        description: "Le cache n'a aucune raison d'accéder à internet. Faites du réseau loja un réseau interne, sans sortie, et laissez le cache uniquement sur ce réseau. À la fin, la boutique doit répondre sur le port 80."
+        success: "Le changement s'est fait sans rien arrêter. Chaque réseau a maintenant un rôle, et les données se trouvent à l'endroit le plus fermé."
+        tips:
+          - title: "Un réseau ne change pas de type"
+            content: "Le mode interne se choisit à la création, avec --internal. Il faudra recréer le réseau loja."
+          - title: "Réseau utilisé"
+            content: "Docker ne supprime pas un réseau auquel des conteneurs sont reliés. docker network disconnect détache chacun d'eux sans arrêter le conteneur."
+        errors:
+          - "Le réseau loja n'est pas encore interne"
+          - "Le cache doit être uniquement sur le réseau loja. Il est actuellement sur : {output}"
+          - "La boutique ne répond pas sur le port 80. L'api est-elle revenue sur le réseau loja ?"
+  i18n.zh: |
+    title: "商店找不到缓存"
+    description: "Giropops 的 API 在运行，缓存也在运行，可它们就是找不到对方。找出原因，把两者连起来，并设计出只放行必要流量的网络。"
+    groups:
+      containers: 容器
+      redes: 网络
+    outputs:
+      "redes: ": "网络："
+      "redes:": "网络："
+      "porta # aberta": "端口 # 已开放"
+      "interna, ": "内部网络，"
+      "ninguém conectado": "没有容器接入"
+    tasks:
+      - name: "找出 API 找不到谁"
+        description: "localhost:8080 上的商店返回 503 错误。排查 API，把它找不到的那个主机名写进 ~/causa.txt。"
+        success: "缓存在运行，但对 API 来说，它的名字并不存在。在 Docker 的默认网络里，容器之间不能通过名字找到对方。"
+        tips:
+          - title: "从哪里入手"
+            content: "用 curl 触发这个错误，再看看容器 api 输出了什么。应用通常会说明自己想做什么。"
+          - title: "只要名字"
+            content: "日志里显示的是 主机:端口。文件里只写主机名。命令 echo 名称 > 文件 可以写入一行。"
+        errors:
+          - "还没有把主机名写进 ~/causa.txt"
+          - "~/causa.txt 里的名字不是 API 想访问的那个。看看它的日志"
+      - name: "创建一个带 DNS 的网络"
+        description: "创建一个名为 loja 的网络，把容器 api 和 cache 都接进去。商店应该重新在 localhost:8080 上响应。"
+        success: "什么都没重启，商店就恢复了。在你自己创建的网络里，Docker 会解析容器名。"
+        tips:
+          - title: "自建网络"
+            content: "你自己创建的每个网络都带有内置 DNS：容器名就是地址。docker network create 用来创建网络。"
+          - title: "不用停任何东西"
+            content: "docker network connect 网络 容器 可以把一个正在运行的容器再接入一个网络。"
+        errors:
+          - "网络 loja 还不存在"
+          - "网络 loja 里的容器：{output}/2（api 和 cache）"
+          - "商店还没有响应（状态码 {output}）"
+      - name: "关掉缓存的端口"
+        description: "安全团队发现缓存通过服务器的 6379 端口对外开放。用 redis:7-alpine 镜像重建容器 cache，接入网络 loja，并且不发布任何端口。商店必须照常工作。"
+        success: "缓存从外界消失了，但 API 仍然看得见它。计数器归零了，因为数据留在了旧容器里。"
+        tips:
+          - title: "已发布的端口"
+            content: "发布端口是给 Docker 外部用的。同一个网络里的容器可以直接通信，不需要 -p。"
+          - title: "重建"
+            content: "已有的容器没法去掉端口。删掉 cache，再用 --network 新建一个。"
+        errors:
+          - "等待 cache 处于运行状态且没有发布端口（运行状态和端口数：{output}）"
+          - "商店找不到新的缓存（状态码 {output}）。它在网络 loja 里吗？"
+      - name: "在前面加一个网站"
+        description: "创建网络 publica，并在其中运行一个名为 site 的 nginx:1.28-alpine 容器，使用服务器的 80 端口，把 ~/loja/site.conf 挂载到 /etc/nginx/conf.d/default.conf。site 把请求转发给 api，但不能和 cache 处在同一个网络里。"
+        success: "site 和 API 通信，API 和缓存通信，谁也不能越级。就算 site 被攻破，缓存也不在它够得着的地方。"
+        tips:
+          - title: "谁来当桥梁"
+            content: "一个容器可以同时在多个网络里。api 既要让 site 看得到，又要继续看得到 cache。"
+          - title: "nginx 没能起来？"
+            content: "看看 docker logs site。nginx 启动时会查找 api 这个名字，网络里找不到它就会放弃。先把 api 接进来，再重新启动 site。"
+          - title: "挂载一个文件"
+            content: "-v ~/loja/site.conf:/etc/nginx/conf.d/default.conf:ro 会把服务器上的这个文件放进容器里。"
+        errors:
+          - "网络 publica 里正在运行的容器：{output}/2（site 和 api）"
+          - "80 端口上的 site 还没有显示商店页面"
+          - "site 和 cache 仍然处在同一个网络里"
+      - name: "锁住缓存的网络"
+        description: "缓存没有任何理由访问互联网。把网络 loja 改成没有出口的内部网络，并且让 cache 只接在这一个网络上。最后，商店应该在 80 端口响应。"
+        success: "更换完成，全程没有停机。现在每个网络各司其职，数据待在最封闭的地方。"
+        tips:
+          - title: "网络不能改类型"
+            content: "内部模式只能在创建时用 --internal 指定。网络 loja 需要重新创建。"
+          - title: "网络正在使用中"
+            content: "有容器连着的网络，Docker 不会删除。docker network disconnect 可以把容器逐个断开，而不用停止容器。"
+        errors:
+          - "网络 loja 还不是内部网络"
+          - "cache 只能接在网络 loja 上。它现在所在的网络：{output}"
+          - "商店在 80 端口没有响应。api 重新接回网络 loja 了吗？"

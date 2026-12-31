@@ -70,11 +70,11 @@ func (m home) items() []item {
 	}
 	var next []item
 	if m.account != nil && m.account.NextLab != "" {
-		next = []item{{ChoiceNext, t("Continuar: ", "Continuar: ") + m.account.NextLabTitle, t("O próximo lab da sua trilha", "El próximo lab de su ruta")}}
+		next = []item{{ChoiceNext, t("Continuar: ", "Continuar: ") + m.account.NextLabTitle, t("O próximo lab da sua trilha", "El próximo laboratorio de su ruta")}}
 	}
 	return append(next, []item{
 		{ChoiceOnCall, t("Entrar de plantão", "Entrar de guardia"), t("Um incidente real no seu cluster, do alerta ao post mortem", "Un incidente real en su clúster, de la alerta al post mortem")},
-		{ChoiceBrowser, t("Abrir os laboratórios", "Abrir los laboratorios"), t("Mapa vivo, guia e terminal no navegador", "Mapa vivo, guía y terminal en el navegador")},
+		{ChoiceBrowser, t("Abrir os laboratórios", "Abrir los laboratorios"), t("Mapa vivo, guia e terminal no navegador", "Mapa en vivo, guía y terminal en el navegador")},
 		{ChoiceDoctor, t("Diagnóstico", "Diagnóstico"), t("Confere tudo o que o Girus precisa", "Verifica todo lo que Girus necesita")},
 		{ChoiceHelp, t("Todos os comandos", "Todos los comandos"), t("Lista o que o girus faz", "Lista lo que hace girus")},
 	}...)
@@ -146,6 +146,8 @@ func (m home) View() tea.View {
 			style := good
 			if !check.OK {
 				style = bad
+			} else if check.Note != "" {
+				style = warn
 			}
 			row = append(row, led(style, true)+" "+muted.Render(check.Name))
 		}

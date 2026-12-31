@@ -179,3 +179,302 @@ data:
           - command: "aws sqs get-queue-attributes --queue-url http://localhost:4566/123456789012/nota-fiscal --attribute-names All --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text 2>/dev/null | tr '\\t' ' '"
             expectedOutput: "0 0"
             errorMessage: "A fila nota-fiscal ainda tem mensagens esperando o emissor-de-nota"
+  i18n.en: |
+    title: "Order paid, now what?"
+    description: "When an order is paid at Giropops, inventory and invoicing need to know. Today the site calls both directly and hangs when one of them is down. Decouple them with queues and a topic, and give a destination to the messages nobody can process."
+    groups:
+      filas: queues
+      tópicos: topics
+      assinaturas: subscriptions
+    tasks:
+      - name: "Create the first queue"
+        description: "Start with inventory. Create the queue estoque and send it a message with the body {\"pedido\": 1001}."
+        success: "The message is stored in the queue, waiting for someone to fetch it. On the map, the queue shows one message."
+        tips:
+          - title: "What the queue is for"
+            content: "The sender does not wait for the consumer. If the inventory system (estoque) goes down, the message stays in the queue until the system comes back, and the site keeps selling."
+          - title: "The queue address"
+            content: "aws sqs create-queue returns the QueueUrl. The other commands use this URL, not the name, to find the queue: aws sqs send-message --queue-url URL --message-body TEXT."
+        errors:
+          - "Waiting for the queue estoque with at least one message"
+      - name: "Consume the message"
+        description: "Now play the role of inventory: receive the message from the queue and, after reading it, delete it. The queue estoque must end up empty."
+        success: "Receiving and deleting are two steps on purpose: if the consumer dies in the middle of the work, the message reappears and another consumer tries."
+        tips:
+          - title: "Receiving is not deleting"
+            content: "receive-message delivers the message and hides it for a period called the visibility timeout. If nobody deletes it in that period, it goes back to the queue, because SQS assumes processing failed."
+          - title: "Deleting"
+            content: "The receive-message response has a ReceiptHandle. It is the receipt that delete-message asks for in --receipt-handle."
+        errors:
+          - "The queue estoque still holds messages. Visible and being processed (in flight): {output}"
+      - name: "One notification, two destinations"
+        description: "Invoicing also needs to know about every paid order. Create the queue nota-fiscal and the topic pedido-pago, subscribe the queues estoque and nota-fiscal to the topic and publish a message with the body {\"pedido\": 1002}. It must reach both queues."
+        success: "One publish, two deliveries. To notify a third system, one more subscription is enough, without touching the site. Notice that SNS wraps your text in an envelope, in the Message field."
+        tips:
+          - title: "Topic"
+            content: "A queue delivers each message to a single consumer. An SNS topic copies the message to every subscriber, and the site publishes once without knowing who is listening."
+          - title: "Subscribing"
+            content: "aws sns subscribe takes --topic-arn, --protocol sqs and --notification-endpoint with the ARN of the queue. The ARN has the form arn:aws:sqs:us-east-1:123456789012:NAME."
+          - title: "Publishing"
+            content: "aws sns publish --topic-arn ARN --message TEXT. The topic ARN appears in the output of create-topic."
+        errors:
+          - "The topic pedido-pago must have the queues estoque and nota-fiscal as subscribers"
+          - "Publish to the topic: the message has not reached both queues yet (estoque and nota-fiscal: {output})"
+      - name: "The message that blocks the queue"
+        description: "The site published a broken event. Publish the message {\"cliente\": \"ana\"} to the topic, with no order number, and run the consumer emissor-de-nota a few times to see what happens. Then create the queue nota-fiscal-dlq and configure the queue nota-fiscal so that any message received 3 times without success goes to nota-fiscal-dlq."
+        success: "The queue nota-fiscal now has a limit: on the fourth delivery of the same message, SQS gives up and moves it to nota-fiscal-dlq."
+        tips:
+          - title: "What is going on"
+            content: "The consumer receives the message, fails and does not delete it. The message goes back to the queue and is delivered again, forever. Read the script with cat /usr/local/bin/emissor-de-nota."
+          - title: "Dead-letter queue"
+            content: "It is a regular queue that receives whatever went over the limit of attempts. The source queue points to it, in the RedrivePolicy attribute."
+          - title: "The attribute"
+            content: "RedrivePolicy is a JSON object with deadLetterTargetArn and maxReceiveCount. To avoid problems with the quotes, save the attributes in a file and use aws sqs set-queue-attributes --attributes file://FILE."
+        errors:
+          - "The queue nota-fiscal does not point to nota-fiscal-dlq as its dead-letter queue yet"
+          - "The limit of attempts (maxReceiveCount) must be 3, but it is {output}"
+          - "The queue nota-fiscal-dlq does not exist yet"
+      - name: "Unblock invoicing"
+        description: "Run emissor-de-nota until the queue nota-fiscal is empty: the valid orders become invoices, and the broken message must end up in nota-fiscal-dlq, where someone can analyze it later."
+        success: "The broken message is out of the way and stored for analysis, and the good orders became invoices. In production, an alarm on the dead-letter queue warns the team."
+        tips:
+          - title: "Keep trying"
+            content: "Each run of emissor-de-nota is one attempt. Run it several times and watch the attempt count in the error message and the queues on the map."
+          - title: "In a loop"
+            content: "for i in $(seq 8); do emissor-de-nota; done runs the consumer eight times."
+        errors:
+          - "The broken message has not reached nota-fiscal-dlq yet"
+          - "The queue nota-fiscal still has messages waiting for emissor-de-nota"
+    outputs:
+      "# mensagem": "# message"
+      "# mensagens": "# messages"
+      ", fila de mensagens mortas": ", dead-letter queue"
+      ", após # tentativas vai para": ", after # attempts sends to"
+      "# assinatura": "# subscription"
+      "# assinaturas": "# subscriptions"
+      "a fila não existe": "the queue does not exist"
+      "falta": "missing"
+  i18n.es: |
+    title: "Pedido pagado, ¿y ahora?"
+    description: "Cuando se paga un pedido en Giropops, inventario y facturación necesitan saberlo. Hoy el sitio llama a los dos directamente y se traba cuando uno se cae. Desacople con colas y un tópico, y deles un destino a los mensajes que nadie logra procesar."
+    groups:
+      filas: colas
+      tópicos: tópicos
+      assinaturas: suscripciones
+    tasks:
+      - name: "Cree la primera cola"
+        description: "Empiece por el inventario. Cree la cola estoque y envíele un mensaje con el cuerpo {\"pedido\": 1001}."
+        success: "El mensaje está guardado en la cola, esperando a que alguien lo recoja. En el mapa, la cola muestra un mensaje."
+        tips:
+          - title: "Para qué sirve la cola"
+            content: "Quien envía no espera a quien procesa. Si el sistema de inventario (estoque) se cae, el mensaje queda guardado hasta que vuelva, y el sitio sigue vendiendo."
+          - title: "Dirección de la cola"
+            content: "aws sqs create-queue devuelve la QueueUrl. Los demás comandos encuentran la cola por esa URL, y no por el nombre: aws sqs send-message --queue-url URL --message-body TEXTO."
+        errors:
+          - "Esperando la cola estoque con al menos un mensaje"
+      - name: "Consuma el mensaje"
+        description: "Ahora haga el papel del inventario: reciba el mensaje de la cola y, después de leerlo, bórrelo. La cola estoque debe terminar vacía."
+        success: "Recibir y borrar son dos pasos a propósito: si el consumidor muere a mitad del trabajo, el mensaje reaparece y otro lo intenta."
+        tips:
+          - title: "Recibir no elimina"
+            content: "receive-message entrega el mensaje y lo oculta por un tiempo, el visibility timeout. Si nadie lo borra en ese plazo, vuelve a la cola, porque SQS entiende que el procesamiento falló."
+          - title: "Borrar"
+            content: "La respuesta del receive-message trae un ReceiptHandle. Es el recibo que el delete-message pide en --receipt-handle."
+        errors:
+          - "La cola estoque todavía guarda mensajes. Visibles y en procesamiento: {output}"
+      - name: "Un aviso, dos destinos"
+        description: "Facturación también necesita enterarse de cada pedido pagado. Cree la cola nota-fiscal y el tópico pedido-pago, suscriba las colas estoque y nota-fiscal al tópico y publique un mensaje con el cuerpo {\"pedido\": 1002}. Tiene que llegar a las dos colas."
+        success: "Una publicación, dos entregas. Para avisar a un tercer sistema, basta una suscripción más, sin tocar el sitio. Fíjese en que SNS envuelve su texto en un sobre, en el campo Message."
+        tips:
+          - title: "Tópico"
+            content: "Una cola entrega cada mensaje a un solo consumidor. Un tópico de SNS copia el mensaje a todos los suscriptores, y el sitio publica una vez sin saber quién escucha."
+          - title: "Suscribir"
+            content: "aws sns subscribe pide --topic-arn, --protocol sqs y --notification-endpoint con el ARN de la cola. El ARN tiene la forma arn:aws:sqs:us-east-1:123456789012:NOMBRE."
+          - title: "Publicar"
+            content: "aws sns publish --topic-arn ARN --message TEXTO. El ARN del tópico aparece en la salida del create-topic."
+        errors:
+          - "El tópico pedido-pago debe tener las colas estoque y nota-fiscal como suscriptoras"
+          - "Publique en el tópico: el mensaje todavía no ha llegado a las dos colas (estoque y nota-fiscal: {output})"
+      - name: "El mensaje que traba la cola"
+        description: "El sitio publicó un evento defectuoso. Publique en el tópico el mensaje {\"cliente\": \"ana\"}, sin número de pedido, y ejecute el consumidor emissor-de-nota algunas veces para ver qué pasa. Después cree la cola nota-fiscal-dlq y haga que nota-fiscal le envíe todo mensaje recibido 3 veces sin éxito."
+        success: "La cola nota-fiscal ahora tiene un límite: en la cuarta entrega del mismo mensaje, SQS desiste y lo mueve a nota-fiscal-dlq."
+        tips:
+          - title: "Qué está pasando"
+            content: "El consumidor recibe, falla y no borra. El mensaje vuelve a la cola y se entrega de nuevo, para siempre. Lea el script con cat /usr/local/bin/emissor-de-nota."
+          - title: "Cola de mensajes fallidos (DLQ)"
+            content: "Es una cola común que recibe lo que superó el límite de intentos. La que apunta hacia ella es la cola de origen, en el atributo RedrivePolicy."
+          - title: "El atributo"
+            content: "RedrivePolicy es un JSON con deadLetterTargetArn y maxReceiveCount. Para no pelear con las comillas, guarde los atributos en un archivo y use aws sqs set-queue-attributes --attributes file://ARCHIVO."
+        errors:
+          - "La cola nota-fiscal todavía no apunta a nota-fiscal-dlq como cola de mensajes fallidos"
+          - "El límite de intentos (maxReceiveCount) debe ser 3, y está en {output}"
+          - "La cola nota-fiscal-dlq todavía no existe"
+      - name: "Destrabe la facturación"
+        description: "Ponga a trabajar el emissor-de-nota hasta que la cola nota-fiscal quede vacía: los pedidos válidos se convierten en factura, y el mensaje defectuoso tiene que terminar en nota-fiscal-dlq, donde alguien puede analizarlo después."
+        success: "El mensaje defectuoso dejó de estorbar y quedó guardado para su análisis, y los pedidos buenos se convirtieron en factura. En producción, una alarma en la cola de mensajes fallidos avisa al equipo."
+        tips:
+          - title: "Insista"
+            content: "Cada ejecución del emissor-de-nota es un intento. Ejecútelo varias veces y siga el conteo de intentos en el mensaje de error y las colas en el mapa."
+          - title: "En bucle"
+            content: "for i in $(seq 8); do emissor-de-nota; done repite el consumidor ocho veces."
+        errors:
+          - "El mensaje defectuoso todavía no ha llegado a nota-fiscal-dlq"
+          - "La cola nota-fiscal todavía tiene mensajes esperando al emissor-de-nota"
+    outputs:
+      "# mensagem": "# mensaje"
+      "# mensagens": "# mensajes"
+      ", fila de mensagens mortas": ", cola de mensajes fallidos"
+      ", após # tentativas vai para": ", tras # intentos envía a"
+      "# assinatura": "# suscripción"
+      "# assinaturas": "# suscripciones"
+      "a fila não existe": "la cola no existe"
+  i18n.fr: |
+    title: "Commande payée, et maintenant ?"
+    description: "Quand une commande est payée chez Giropops, le stock et la facturation doivent le savoir. Aujourd'hui, le site appelle les deux directement et se bloque dès que l'un tombe. Découplez avec des files d'attente et un topic, et donnez une destination aux messages que personne n'arrive à traiter."
+    groups:
+      filas: files d'attente
+      tópicos: topics
+      assinaturas: abonnements
+    tasks:
+      - name: "Créez la première file"
+        description: "Commencez par le stock. Créez la file d'attente estoque et envoyez-lui un message avec le corps {\"pedido\": 1001}."
+        success: "Le message est conservé dans la file, en attendant que quelqu'un vienne le chercher. Sur la carte, la file affiche un message."
+        tips:
+          - title: "À quoi sert la file ?"
+            content: "Celui qui envoie n'attend pas celui qui traite. Si le système de stock (estoque) tombe, le message reste conservé jusqu'à son retour, et le site continue de vendre."
+          - title: "Adresse de la file"
+            content: "aws sqs create-queue renvoie la QueueUrl. C'est par elle, et non par le nom, que les autres commandes trouvent la file : aws sqs send-message --queue-url URL --message-body TEXTE."
+        errors:
+          - "En attente de la file estoque avec au moins un message"
+      - name: "Consommez le message"
+        description: "Jouez maintenant le rôle du stock : recevez le message de la file et, après l'avoir lu, supprimez-le. À la fin, la file estoque doit être vide."
+        success: "Recevoir et supprimer sont deux étapes, et c'est voulu : si le consommateur meurt en plein travail, le message réapparaît et un autre essaie."
+        tips:
+          - title: "Recevoir ne supprime pas"
+            content: "receive-message remet le message et le masque pendant un certain temps, le délai de visibilité (visibility timeout). Si personne ne le supprime dans ce délai, il revient dans la file, car SQS considère que le traitement a échoué."
+          - title: "Supprimer"
+            content: "La réponse de receive-message contient un ReceiptHandle. C'est le reçu que delete-message attend dans --receipt-handle."
+        errors:
+          - "La file estoque contient encore des messages. Visibles et en traitement : {output}"
+      - name: "Une notification, deux destinations"
+        description: "La facturation doit elle aussi être informée de chaque commande payée. Créez la file nota-fiscal et le topic pedido-pago, abonnez les files estoque et nota-fiscal au topic et publiez un message avec le corps {\"pedido\": 1002}. Il doit arriver dans les deux files."
+        success: "Une publication, deux livraisons. Pour prévenir un troisième système, un abonnement de plus suffit, sans toucher au site. Notez que SNS place votre texte dans une enveloppe, dans le champ Message."
+        tips:
+          - title: "Topic"
+            content: "Une file remet chaque message à un seul consommateur. Un topic SNS copie le message vers tous les abonnés, et le site publie une seule fois sans savoir qui écoute."
+          - title: "Abonner"
+            content: "aws sns subscribe attend --topic-arn, --protocol sqs et --notification-endpoint avec l'ARN de la file. L'ARN a la forme arn:aws:sqs:us-east-1:123456789012:NOM."
+          - title: "Publier"
+            content: "aws sns publish --topic-arn ARN --message TEXTE. L'ARN du topic apparaît dans la sortie de create-topic."
+        errors:
+          - "Le topic pedido-pago doit avoir les files estoque et nota-fiscal comme abonnées"
+          - "Publiez dans le topic : le message n'est pas encore arrivé dans les deux files (estoque et nota-fiscal : {output})"
+      - name: "Le message qui bloque la file"
+        description: "Le site a publié un événement mal formé. Publiez dans le topic le message {\"cliente\": \"ana\"}, sans numéro de commande client, et lancez plusieurs fois le consommateur emissor-de-nota pour voir ce qui se passe. Créez ensuite la file nota-fiscal-dlq et faites en sorte que nota-fiscal lui envoie tout message reçu 3 fois sans succès."
+        success: "La file nota-fiscal a maintenant une limite : à la quatrième remise du même message, SQS abandonne et le déplace vers nota-fiscal-dlq."
+        tips:
+          - title: "Ce qui se passe"
+            content: "Le consommateur reçoit le message, échoue et ne le supprime pas. Le message revient dans la file et est remis de nouveau, indéfiniment. Lisez le script avec cat /usr/local/bin/emissor-de-nota."
+          - title: "File de lettres mortes (DLQ)"
+            content: "C'est une file ordinaire qui reçoit ce qui a dépassé la limite de tentatives. C'est la file d'origine qui pointe vers elle, dans l'attribut RedrivePolicy."
+          - title: "L'attribut"
+            content: "RedrivePolicy est un JSON avec deadLetterTargetArn et maxReceiveCount. Pour ne pas vous battre avec les guillemets, enregistrez les attributs dans un fichier et utilisez aws sqs set-queue-attributes --attributes file://FICHIER."
+        errors:
+          - "La file nota-fiscal ne pointe pas encore vers nota-fiscal-dlq comme file de lettres mortes"
+          - "La limite de tentatives (maxReceiveCount) doit être 3, et elle vaut {output}"
+          - "La file nota-fiscal-dlq n'existe pas encore"
+      - name: "Débloquez la facturation"
+        description: "Faites travailler emissor-de-nota jusqu'à ce que la file nota-fiscal soit vide : les commandes clients valides deviennent des factures, et le message invalide doit finir dans nota-fiscal-dlq, où quelqu'un pourra l'analyser plus tard."
+        success: "Le message invalide ne bloque plus le passage : il est conservé pour analyse, et les commandes clients valides sont devenues des factures. En production, une alarme sur la file de lettres mortes prévient l'équipe."
+        tips:
+          - title: "Insistez"
+            content: "Chaque exécution du consommateur emissor-de-nota est une tentative. Lancez-le plusieurs fois et suivez le compteur de tentatives dans le message d'erreur, ainsi que les files sur la carte."
+          - title: "En boucle"
+            content: "for i in $(seq 8); do emissor-de-nota; done relance le consommateur huit fois."
+        errors:
+          - "Le message invalide n'est pas encore arrivé dans nota-fiscal-dlq"
+          - "La file nota-fiscal contient encore des messages qui attendent emissor-de-nota"
+    outputs:
+      "# mensagem": "# message"
+      "# mensagens": "# messages"
+      ", fila de mensagens mortas": ", file de lettres mortes"
+      ", após # tentativas vai para": ", après # tentatives, envoi vers"
+      "# assinatura": "# abonnement"
+      "# assinaturas": "# abonnements"
+      "a fila não existe": "la file n'existe pas"
+      "falta": "manquant"
+  i18n.zh: |
+    title: "订单付款了，然后呢？"
+    description: "在 Giropops，订单付款之后，库存和开票两个系统都需要知道。现在网站直接调用这两个系统，只要其中一个挂了，网站就会卡住。用队列和主题把它们解耦，并给那些谁也处理不了的消息找一个去处。"
+    groups:
+      filas: 队列
+      tópicos: 主题
+      assinaturas: 订阅
+    tasks:
+      - name: "创建第一个队列"
+        description: "先从库存开始。创建队列 estoque，并向它发送一条消息，消息体为 {\"pedido\": 1001}。"
+        success: "消息已经保存在队列里，等着有人来取。在地图上，这个队列显示有一条消息。"
+        tips:
+          - title: "队列有什么用"
+            content: "发送方不用等处理方。如果库存系统（estoque）挂了，消息会一直保存到它恢复，网站可以照常卖货。"
+          - title: "队列的地址"
+            content: "aws sqs create-queue 会返回 QueueUrl。其他命令是通过它而不是队列名称来找到队列的：aws sqs send-message --queue-url URL --message-body 文本。"
+        errors:
+          - "等待队列 estoque 中至少有一条消息"
+      - name: "消费消息"
+        description: "现在由你来扮演库存系统：从队列接收消息，读完之后把它删除。队列 estoque 最后必须是空的。"
+        success: "接收和删除特意分成两步：如果消费者处理到一半挂了，消息会重新出现，由另一个消费者接着处理。"
+        tips:
+          - title: "接收并不会删除"
+            content: "receive-message 会返回消息，并把它隐藏一段时间，这段时间就是可见性超时（visibility timeout）。如果在此期间没有人删除它，消息就会回到队列，因为 SQS 认为处理失败了。"
+          - title: "删除"
+            content: "receive-message 的响应中有一个 ReceiptHandle。它就是 delete-message 在 --receipt-handle 中要求提供的回执。"
+        errors:
+          - "队列 estoque 中还有消息。可见的和处理中的数量：{output}"
+      - name: "一次通知，两个去向"
+        description: "开票系统也需要知道每一笔已付款的订单。创建队列 nota-fiscal 和主题 pedido-pago，让队列 estoque 和 nota-fiscal 订阅这个主题，然后发布一条消息，消息体为 {\"pedido\": 1002}。这条消息必须同时到达两个队列。"
+        success: "发布一次，投递两次。要通知第三个系统，只需要再加一个订阅，不用改动网站。注意 SNS 会把你的文本包在一个信封里，放在 Message 字段中。"
+        tips:
+          - title: "主题"
+            content: "队列把每条消息只交给一个消费者。SNS 主题则把消息复制给所有订阅者，网站只需要发布一次，不用关心谁在接收。"
+          - title: "订阅"
+            content: "aws sns subscribe 需要 --topic-arn、--protocol sqs，以及填写队列 ARN 的 --notification-endpoint。ARN 的形式是 arn:aws:sqs:us-east-1:123456789012:名称。"
+          - title: "发布"
+            content: "aws sns publish --topic-arn ARN --message 文本。主题的 ARN 会显示在 create-topic 的输出中。"
+        errors:
+          - "主题 pedido-pago 的订阅者中必须有队列 estoque 和 nota-fiscal"
+          - "向主题发布消息：消息还没有到达两个队列（estoque 和 nota-fiscal：{output}）"
+      - name: "卡住队列的消息"
+        description: "网站发布了一个有问题的事件。向主题发布消息 {\"cliente\": \"ana\"}，其中没有订单号，然后运行几次消费者 emissor-de-nota，看看会发生什么。接着创建队列 nota-fiscal-dlq，并让 nota-fiscal 把接收了 3 次仍未成功的消息转给它。"
+        success: "队列 nota-fiscal 现在有了上限：同一条消息第四次投递时，SQS 会放弃，并把它移到 nota-fiscal-dlq。"
+        tips:
+          - title: "发生了什么"
+            content: "消费者接收消息，处理失败，也不删除。消息回到队列后又被再次投递，如此无限循环。用 cat /usr/local/bin/emissor-de-nota 查看这个脚本。"
+          - title: "死信队列"
+            content: "死信队列就是一个普通的队列，用来接收超过尝试次数上限的消息。指向它的是源队列，写在源队列的 RedrivePolicy 属性里。"
+          - title: "属性"
+            content: "RedrivePolicy 是一段 JSON，包含 deadLetterTargetArn 和 maxReceiveCount。为了避免引号转义的麻烦，把属性写进一个文件，再使用 aws sqs set-queue-attributes --attributes file://文件。"
+        errors:
+          - "队列 nota-fiscal 还没有把 nota-fiscal-dlq 设为死信队列"
+          - "尝试次数上限（maxReceiveCount）必须是 3，现在是 {output}"
+          - "队列 nota-fiscal-dlq 还不存在"
+      - name: "让开票恢复正常"
+        description: "让 emissor-de-nota 一直运行到队列 nota-fiscal 清空：有效的订单都开出发票，有问题的那条消息必须进入 nota-fiscal-dlq，留待之后分析。"
+        success: "有问题的消息不再挡路，已经保存下来等待分析，正常的订单都开出了发票。在生产环境中，死信队列上的告警会通知团队。"
+        tips:
+          - title: "多试几次"
+            content: "emissor-de-nota 每运行一次就是一次尝试。多运行几次，留意错误信息中的尝试次数，以及地图上的队列。"
+          - title: "用循环"
+            content: "for i in $(seq 8); do emissor-de-nota; done 会让消费者重复运行八次。"
+        errors:
+          - "有问题的消息还没有进入 nota-fiscal-dlq"
+          - "队列 nota-fiscal 中还有消息在等 emissor-de-nota 处理"
+    outputs:
+      "# mensagem": "# 条消息"
+      "# mensagens": "# 条消息"
+      ", fila de mensagens mortas": "，死信队列"
+      ", após # tentativas vai para": "，尝试 # 次后转入"
+      "# assinatura": "# 个订阅"
+      "# assinaturas": "# 个订阅"
+      "a fila não existe": "队列不存在"
+      "falta": "缺少"

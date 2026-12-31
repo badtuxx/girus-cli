@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
+	"github.com/badtuxx/girus-cli/internal/browser"
 	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/doctor"
 	"github.com/badtuxx/girus-cli/internal/k8s"
@@ -45,10 +47,43 @@ func ensureBackend(ctx context.Context) error {
 		return nil
 	}
 	if exists, _ := checkClusterExists(); !exists {
-		return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en línea. Ejecute: girus create cluster"))
+		return errors.New(common.T("o Girus não está no ar. Rode: girus create cluster", "Girus no está en ejecución. Ejecute: girus create cluster"))
 	}
 	fmt.Println(common.T("Reconectando ao Girus...", "Reconectando con Girus..."))
 	return k8s.SetupPortForward("girus")
+}
+
+// webAnswers diz se a interface responde no endereço. Serve para trocar por outra nos
+// testes.
+var webAnswers = func(ctx context.Context, address string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return false
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode < http.StatusInternalServerError
+}
+
+// forwardPorts refaz os port-forwards do Girus. Serve para trocar por outra nos testes.
+var forwardPorts = func() error { return k8s.SetupPortForward("girus") }
+
+// ensureWeb garante que a interface responde antes de mandar alguém ao navegador. O
+// backend pode estar no ar com o port-forward da interface caído: sem isto, girus
+// open abriria uma página morta, e o código de girus open --codigo não teria onde
+// ser colado.
+func ensureWeb(ctx context.Context) error {
+	if !live.Local() || webAnswers(ctx, browser.Frontend) {
+		return nil
+	}
+	fmt.Println(common.T("Reconectando ao Girus...", "Reconectando con Girus..."))
+	return forwardPorts()
 }
 
 func ensureOnCallLab(ctx context.Context) error {
@@ -68,7 +103,7 @@ func ensureOnCallLab(ctx context.Context) error {
 			fmt.Printf(common.T("O laboratório %s está aberto e será encerrado. Continuar? [s/N] ", "El laboratorio %s está abierto y se cerrará. ¿Continuar? [s/N] "), color.YellowString(lab.TemplateID))
 			var answer string
 			_, _ = fmt.Scanln(&answer)
-			if answer = strings.ToLower(answer); answer != "s" && answer != "sim" && answer != "si" && answer != "sí" {
+			if !common.Yes(strings.ToLower(answer)) {
 				return errors.New(common.T("plantão cancelado, o laboratório continua aberto", "guardia cancelada, el laboratorio sigue abierto"))
 			}
 		}
@@ -94,8 +129,8 @@ func runOnCall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(common.T("O laboratório continua aberto. Volte com girus plantao ou acompanhe em http://localhost:8000.",
-		"El laboratorio sigue abierto. Vuelva con girus plantao o sígalo en http://localhost:8000."))
+	fmt.Println(common.T("O laboratório continua aberto. Volte com girus plantao ou acompanhe no navegador com girus open.",
+		"El laboratorio sigue abierto. Vuelva con girus plantao o sígalo en el navegador con girus open."))
 	return nil
 }
 
@@ -106,7 +141,7 @@ var onCallCmd = &cobra.Command{
 	Long: common.T(`Coloca você de plantão em uma loja que roda de verdade no cluster do Girus.
 Algo quebra sem aviso, o pager toca e você assume, investiga, conserta e escreve
 o post mortem. Quem diz se a loja voltou é a medição, não um botão.`,
-		`Lo pone de guardia en una tienda que corre de verdad en el clúster de Girus.
+		`Lo pone de guardia en una tienda que funciona de verdad en el clúster de Girus.
 Algo se rompe sin aviso, suena el pager y usted asume, investiga, corrige y escribe
 el post mortem. Quien dice si la tienda volvió es la medición, no un botón.`),
 	Args:          cobra.NoArgs,
@@ -146,7 +181,9 @@ var terminalCmd = &cobra.Command{
 
 func printChecks(checks []doctor.Check) {
 	for _, c := range checks {
-		if c.OK {
+		if c.OK && c.Note != "" {
+			fmt.Printf("  %s %s\n    %s\n", color.YellowString("●"), c.Name, c.Note)
+		} else if c.OK {
 			fmt.Printf("  %s %s\n", color.GreenString("●"), c.Name)
 		} else {
 			fmt.Printf("  %s %s\n    %s\n", color.RedString("●"), c.Name, color.YellowString(c.Fix))
@@ -156,9 +193,9 @@ func printChecks(checks []doctor.Check) {
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: common.T("Confere o ambiente e diz como resolver", "Verifica el entorno y dice cómo resolverlo"),
-	Long: common.T("Confere Docker, kind, kubectl, cluster, backend, interface e lab de plantão, nessa ordem, e diz como resolver o primeiro problema.",
-		"Verifica Docker, kind, kubectl, clúster, backend, interfaz y lab de guardia, en ese orden, y dice cómo resolver el primer problema."),
+	Short: common.T("Confere o ambiente e diz como resolver", "Verifica el entorno y dice cómo resolver lo que falle"),
+	Long: common.T("Confere Docker, kind, kubectl, cluster, backend, token do cluster, interface e lab de plantão, nessa ordem, e diz como resolver o primeiro problema.",
+		"Verifica Docker, kind, kubectl, clúster, backend, token del clúster, interfaz y laboratorio de guardia, en ese orden, y dice cómo resolver el primer problema."),
 	Args:          cobra.NoArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,

@@ -183,3 +183,329 @@ data:
           - command: "docker ps -a --format '{{.Names}}' | grep -cxE 'loja|pagamentos|arquivo-fiscal|catalogo-natal|worker-[123]'"
             expectedOutput: "7"
             errorMessage: "Dos 7 containers que deviam ficar, restam {output}. Para recriar o que falta, use ~/servidor/recriar.sh"
+  i18n.en: |
+    title: "You inherited this server"
+    description: "The person who looked after the Giropops container server went on vacation. Bring back what went down, limit what uses too much, shut down without losing an order and clean up without deleting what matters."
+    groups:
+      containers: containers
+    outputs:
+      "parado, código #": "stopped, code #"
+      "reinício": "restart"
+      "limite de # CPU": "limited to # CPU"
+      "CPU limitada": "CPU limited"
+      "nenhum": "none"
+    tasks:
+      - name: "Bring the store back up"
+        description: "The server rebooted yesterday, the loja container did not come back and nobody noticed. Bring the store back online without recreating the container, and make it come back on its own at the next reboot."
+        success: "The store is back and will always come back. With unless-stopped, it only stays down if someone stops it on purpose."
+        tips:
+          - title: "Stopped is not lost"
+            content: "docker ps -a also shows stopped containers. docker start starts a container that already exists, with the files and ports it had."
+          - title: "Restart policy"
+            content: "Every container has a restart policy. always and unless-stopped bring it back when Docker starts, and on-failure only reacts to errors."
+          - title: "Changing without recreating"
+            content: "docker update changes some options of an existing container, --restart among them."
+        errors:
+          - "The loja container is not running yet"
+          - "The store has no policy that brings it back when the server starts"
+      - name: "Rescue the change made by hand"
+        description: "Someone created a page directly inside the loja container, and it is not in any repository. Find out which file was added to /usr/share/nginx/html and copy it to the ~/resgate directory, with the same name."
+        success: "File saved. If someone had recreated the store before this, the coupon would have vanished without a trace."
+        tips:
+          - title: "What changed"
+            content: "docker diff CONTAINER compares the container with its image. A is a new file, C is a changed one and D is a deleted one."
+          - title: "Getting it out of the container"
+            content: "docker cp CONTAINER:/path DESTINATION copies to the server. The destination directory must exist."
+        errors:
+          - "The ~/resgate directory does not exist yet"
+          - "The file added to the store is not in ~/resgate yet, with its original name"
+      - name: "Find who is eating the CPU"
+        description: "The server is running hot and one of the three workers is to blame. Find out which one uses the most CPU and write the container name to ~/suspeito.txt."
+        success: "It is a loop that never rests. It takes a whole processor, and the neighbors pay for it."
+        tips:
+          - title: "Measuring"
+            content: "docker stats shows the CPU and memory of each container in real time. Leave with Ctrl+C, or use --no-stream for a single reading."
+          - title: "Seeing the process"
+            content: "docker top CONTAINER shows what is running inside it, to confirm your suspicion."
+        errors:
+          - "The container name is not written in ~/suspeito.txt yet"
+          - "{output} is not the one using the most CPU. Measure again"
+      - name: "Contain it without stopping it"
+        description: "The data team asked you not to stop the worker you found. Limit that container to at most a quarter of a CPU (0.25), while it keeps running."
+        success: "Usage dropped to around 25% and the work goes on. A container with no limit can use the whole machine."
+        tips:
+          - title: "CPU limit"
+            content: "The --cpus option accepts fractions: 0.5 is half a processor. The same docker update that changes the restart policy also changes limits."
+          - title: "Checking"
+            content: "Run docker stats again. A whole processor shows as 100%."
+        errors:
+          - "worker-2 must keep running"
+          - "Current CPU limit of worker-2: {output}. The maximum is 0.25"
+      - name: "Shut down without losing a payment"
+        description: "The pagamentos container has to stop for maintenance. Read its logs first, then stop it in a way that lets it finish with exit code 0, without being killed in the middle of its work."
+        success: "Clean exit. Code 137 means the process was killed by force, and in a payment system that is expensive."
+        tips:
+          - title: "What stop does"
+            content: "docker stop asks the process to exit and waits 10 seconds. If it does not exit, Docker kills the process and the exit code becomes 137."
+          - title: "More patience"
+            content: "docker stop accepts -t with the wait time in seconds. If you already stopped it and got 137, start it again with docker start and repeat."
+        errors:
+          - "The pagamentos container must be stopped, not removed (now: {output})"
+          - "It exited with code {output}: it was killed before it finished. Start it again and give it more time"
+      - name: "Clean up carefully"
+        description: "The Christmas campaign is over. Remove every container that has the campanha label set to natal (campanha=natal), running or stopped. The others must still exist, including the stopped ones, such as pagamentos and arquivo-fiscal."
+        success: "Only what had to go is gone. Label your containers and you can clean up without fear."
+        tips:
+          - title: "Names are misleading"
+            content: "One container with the campanha label does not have natal in its name, and one that has natal in its name does not carry the label. Labels are the reliable information: docker ps accepts --filter label=KEY=VALUE."
+          - title: "Prune is the wrong tool here"
+            content: "docker container prune with no filter deletes every stopped container. If something went away by mistake, ~/servidor/recriar.sh brings it back."
+          - title: "Using the list"
+            content: "With -q, docker ps shows only the IDs. Put the command inside $(...) to pass the list to docker rm."
+        errors:
+          - "Campaign containers that still exist: {output}"
+          - "Of the 7 containers that should stay, {output} are left. To recreate what is missing, use ~/servidor/recriar.sh"
+  i18n.es: |
+    title: "Usted heredó este servidor"
+    description: "Quien cuidaba el servidor de contenedores de Giropops se fue de vacaciones. Vuelva a levantar lo que se cayó, contenga lo que consume de más, apague sin perder pedidos y haga limpieza sin borrar lo que importa."
+    groups:
+      containers: contenedores
+    outputs:
+      "parado, código #": "detenido, código #"
+      "reinício": "reinicio"
+      "limite de # CPU": "límite de # CPU"
+      "nenhum": "ninguno"
+    tasks:
+      - name: "Vuelva a levantar la tienda"
+        description: "El servidor se reinició ayer, el contenedor loja no volvió y nadie se dio cuenta. Ponga la tienda en línea de nuevo, sin recrear el contenedor, y haga que vuelva sola en el próximo reinicio."
+        success: "La tienda volvió y va a volver siempre. Con unless-stopped, solo queda detenida si alguien la detiene a propósito."
+        tips:
+          - title: "Detenido no significa perdido"
+            content: "docker ps -a muestra también los detenidos. docker start inicia un contenedor que ya existe, con los archivos y los puertos que tenía."
+          - title: "Política de reinicio"
+            content: "Cada contenedor tiene una política de reinicio. always y unless-stopped lo vuelven a iniciar junto con Docker, y on-failure solo reacciona ante un error."
+          - title: "Cambiar sin recrear"
+            content: "docker update cambia algunas opciones de un contenedor ya creado, entre ellas --restart."
+        errors:
+          - "El contenedor loja todavía no está en ejecución"
+          - "La tienda no tiene una política que la vuelva a iniciar junto con el servidor"
+      - name: "Rescate el cambio hecho a mano"
+        description: "Alguien creó una página directamente dentro del contenedor loja, y no existe en ningún repositorio. Descubra qué archivo se agregó en /usr/share/nginx/html y cópielo al directorio ~/resgate, con el mismo nombre."
+        success: "Archivo a salvo. Si alguien hubiera recreado la tienda antes, el cupón habría desaparecido sin dejar rastro."
+        tips:
+          - title: "Qué cambió"
+            content: "docker diff CONTENEDOR compara el contenedor con la imagen. A es un archivo nuevo, C es uno modificado y D es uno borrado."
+          - title: "Sacar del contenedor"
+            content: "docker cp CONTENEDOR:/ruta DESTINO copia al servidor. El directorio de destino tiene que existir."
+        errors:
+          - "El directorio ~/resgate todavía no existe"
+          - "El archivo agregado a la tienda todavía no está en ~/resgate, con el nombre original"
+      - name: "Encuentre quién consume la CPU"
+        description: "El servidor está sobrecargado y uno de los tres workers es el culpable. Descubra cuál consume más CPU y escriba el nombre del contenedor en ~/suspeito.txt."
+        success: "Es un bucle que nunca descansa. Usa un procesador entero, y los que pagan son los vecinos."
+        tips:
+          - title: "Medir"
+            content: "docker stats muestra la CPU y la memoria de cada contenedor en tiempo real. Salga con Ctrl+C, o use --no-stream para una sola lectura."
+          - title: "Ver el proceso"
+            content: "docker top CONTENEDOR muestra lo que se está ejecutando adentro, para confirmar la sospecha."
+        errors:
+          - "Falta escribir el nombre del contenedor en ~/suspeito.txt"
+          - "{output} no es el que más CPU consume. Mida de nuevo"
+      - name: "Contenga sin apagar"
+        description: "El equipo de datos pidió que no se detenga el worker que usted encontró. Limite ese contenedor a un cuarto de CPU (0.25) como máximo, sin detenerlo."
+        success: "El consumo bajó a cerca del 25% y el trabajo continúa. Un contenedor sin límite puede usar la máquina entera."
+        tips:
+          - title: "Límite de CPU"
+            content: "La opción --cpus acepta fracciones: 0.5 es medio procesador. El mismo docker update que cambia la política de reinicio también cambia los límites."
+          - title: "Verificar"
+            content: "Ejecute docker stats de nuevo. Un procesador entero aparece como 100%."
+        errors:
+          - "El worker-2 debe seguir en ejecución"
+          - "Límite de CPU actual del worker-2: {output}. El máximo es 0.25"
+      - name: "Apague sin perder pagos"
+        description: "El contenedor pagamentos tiene que detenerse por mantenimiento. Lea sus logs antes y deténgalo de modo que termine con código de salida 0, sin que lo maten en medio del trabajo."
+        success: "Salida limpia. El código 137 significa que al proceso lo mataron a la fuerza, y en un sistema de pagos eso sale caro."
+        tips:
+          - title: "Qué hace el stop"
+            content: "docker stop le pide al proceso que salga y espera 10 segundos. Si no sale, Docker mata el proceso y el código de salida pasa a ser 137."
+          - title: "Más paciencia"
+            content: "docker stop acepta -t con el tiempo de espera en segundos. Si ya lo detuvo y salió con 137, inícielo de nuevo con docker start y repita."
+        errors:
+          - "El contenedor pagamentos debe estar detenido, no eliminado (ahora: {output})"
+          - "Salió con código {output}: lo mataron antes de terminar. Inícielo de nuevo y dele más tiempo"
+      - name: "Haga la limpieza con cuidado"
+        description: "La campaña de Navidad terminó. Elimine todos los contenedores que tengan el label campanha con el valor natal (campanha=natal), estén en ejecución o detenidos. Los demás deben seguir existiendo, incluso los detenidos, como pagamentos y arquivo-fiscal."
+        success: "Se fue solo lo que debía irse. Quien marca sus contenedores con labels hace limpieza sin miedo."
+        tips:
+          - title: "El nombre engaña"
+            content: "Un contenedor con el label campanha no tiene natal en el nombre, y uno que sí lo tiene no lleva ese label. Los labels son la información confiable: docker ps acepta --filter label=CLAVE=VALOR."
+          - title: "Prune no sirve aquí"
+            content: "docker container prune sin filtro borra todos los detenidos. Si algo se fue por error, ~/servidor/recriar.sh lo trae de vuelta."
+          - title: "Usar la lista"
+            content: "Con -q, docker ps muestra solo los IDs. Ponga el comando dentro de $(...) para pasarle la lista a docker rm."
+        errors:
+          - "Contenedores de la campaña que todavía existen: {output}"
+          - "De los 7 contenedores que debían quedar, quedan {output}. Para recrear lo que falta, use ~/servidor/recriar.sh"
+  i18n.fr: |
+    title: "Vous avez hérité de ce serveur"
+    description: "La personne qui s'occupait du serveur de conteneurs de Giropops est partie en vacances. Relancez ce qui est tombé, bridez ce qui consomme trop, arrêtez sans perdre de commande client et faites le ménage sans effacer ce qui compte."
+    groups:
+      containers: conteneurs
+    outputs:
+      "parado, código #": "arrêté, code #"
+      "reinício": "redémarrage"
+      "CPU limitada": "CPU limité"
+      "nenhum": "aucune"
+    tasks:
+      - name: "Relancez la boutique"
+        description: "Le serveur a redémarré hier, le conteneur loja n'est pas revenu et personne ne l'a remarqué. Remettez la boutique en ligne sans recréer le conteneur, et faites en sorte qu'elle revienne toute seule au prochain redémarrage."
+        success: "La boutique est revenue et reviendra toujours. Avec unless-stopped, elle ne reste arrêtée que si quelqu'un l'arrête volontairement."
+        tips:
+          - title: "Arrêté ne veut pas dire perdu"
+            content: "docker ps -a affiche aussi les conteneurs arrêtés. docker start relance un conteneur qui existe déjà, avec les fichiers et les ports qu'il avait."
+          - title: "Politique de redémarrage"
+            content: "Chaque conteneur a une politique de redémarrage. always et unless-stopped le relancent en même temps que Docker, et on-failure ne réagit qu'aux erreurs."
+          - title: "Modifier sans recréer"
+            content: "docker update modifie certaines options d'un conteneur existant, dont --restart."
+        errors:
+          - "Le conteneur loja ne tourne pas encore"
+          - "La boutique n'a pas de politique qui la relance en même temps que le serveur"
+      - name: "Sauvez la modification faite à la main"
+        description: "Quelqu'un a créé une page directement dans le conteneur loja, et elle n'existe dans aucun dépôt. Trouvez quel fichier a été ajouté dans /usr/share/nginx/html et copiez-le dans le répertoire ~/resgate, sous le même nom."
+        success: "Fichier sauvé. Si quelqu'un avait recréé la boutique avant, le coupon aurait disparu sans laisser de trace."
+        tips:
+          - title: "Ce qui a changé"
+            content: "docker diff CONTENEUR compare le conteneur à son image. A indique un fichier ajouté, C un fichier modifié et D un fichier supprimé."
+          - title: "Sortir du conteneur"
+            content: "docker cp CONTENEUR:/chemin DESTINATION copie vers le serveur. Le répertoire de destination doit exister."
+        errors:
+          - "Le répertoire ~/resgate n'existe pas encore"
+          - "Le fichier ajouté à la boutique n'est pas encore dans ~/resgate, sous son nom d'origine"
+      - name: "Trouvez qui consomme le CPU"
+        description: "Le serveur chauffe et l'un des trois workers est le coupable. Trouvez lequel consomme le plus de CPU et écrivez le nom du conteneur dans ~/suspeito.txt."
+        success: "C'est une boucle qui ne s'arrête jamais. Elle occupe un processeur entier, et ce sont les voisins qui paient."
+        tips:
+          - title: "Mesurer"
+            content: "docker stats affiche le CPU et la mémoire de chaque conteneur en temps réel. Quittez avec Ctrl+C, ou utilisez --no-stream pour un seul relevé."
+          - title: "Voir le processus"
+            content: "docker top CONTENEUR affiche ce qui tourne à l'intérieur, pour confirmer le soupçon."
+        errors:
+          - "Il reste à écrire le nom du conteneur dans ~/suspeito.txt"
+          - "{output} n'est pas celui qui consomme le plus de CPU. Mesurez à nouveau"
+      - name: "Bridez sans arrêter"
+        description: "L'équipe chargée des données a demandé de ne pas arrêter le worker que vous avez trouvé. Limitez ce conteneur à un quart de CPU (0.25) au maximum, sans l'arrêter."
+        success: "La consommation est tombée autour de 25 % et le travail continue. Un conteneur sans limite peut utiliser toute la machine."
+        tips:
+          - title: "Limite de CPU"
+            content: "L'option --cpus accepte les fractions : 0.5 correspond à un demi-processeur. Le même docker update qui change la politique de redémarrage change aussi les limites."
+          - title: "Vérifier"
+            content: "Relancez docker stats. Un processeur entier apparaît comme 100 %."
+        errors:
+          - "Le worker-2 doit continuer à tourner"
+          - "Limite de CPU actuelle du worker-2 : {output}. Le maximum est 0.25"
+      - name: "Arrêtez sans perdre de paiement"
+        description: "Le conteneur pagamentos doit s'arrêter pour maintenance. Lisez d'abord ses logs, puis arrêtez-le de manière à ce qu'il se termine avec le code de sortie 0, sans être tué en plein travail."
+        success: "Sortie propre. Le code 137 signifie que le processus a été tué de force, et dans un système de paiement cela coûte cher."
+        tips:
+          - title: "Ce que fait stop"
+            content: "docker stop demande au processus de s'arrêter et attend 10 secondes. S'il ne s'arrête pas, Docker tue le processus, et le code de sortie devient 137."
+          - title: "Plus de patience"
+            content: "docker stop accepte -t avec le délai d'attente en secondes. Si vous l'avez déjà arrêté et obtenu 137, relancez-le avec docker start et recommencez."
+        errors:
+          - "Le conteneur pagamentos doit être arrêté, pas supprimé (actuellement : {output})"
+          - "Il s'est terminé avec le code {output} : il a été tué avant d'avoir fini. Relancez-le et donnez-lui plus de temps"
+      - name: "Faites le ménage avec précaution"
+        description: "La campagne de Noël est terminée. Supprimez tous les conteneurs dont le label campanha vaut natal (campanha=natal), qu'ils tournent ou non. Les autres doivent continuer d'exister, y compris ceux qui sont arrêtés, comme pagamentos et arquivo-fiscal."
+        success: "Seul ce qui devait partir est parti. Quand les conteneurs portent des labels, on fait le ménage sans crainte."
+        tips:
+          - title: "Le nom est trompeur"
+            content: "Un conteneur qui porte le label campanha n'a pas natal dans son nom, et un autre qui a natal dans son nom ne porte pas ce label. Les labels sont l'information fiable : docker ps accepte --filter label=CLÉ=VALEUR."
+          - title: "Prune ne convient pas ici"
+            content: "docker container prune sans filtre supprime tous les conteneurs arrêtés. Si quelque chose a disparu par erreur, ~/servidor/recriar.sh le recrée."
+          - title: "Utiliser la liste"
+            content: "Avec -q, docker ps n'affiche que les identifiants. Placez la commande dans $(...) pour passer la liste à docker rm."
+        errors:
+          - "Conteneurs de la campagne qui existent encore : {output}"
+          - "Sur les 7 conteneurs qui devaient rester, il en reste {output}. Pour recréer ce qui manque, utilisez ~/servidor/recriar.sh"
+  i18n.zh: |
+    title: "你接手了这台服务器"
+    description: "负责 Giropops 容器服务器的同事休假去了。把挂掉的拉起来，把吃资源的限制住，停服务时不丢订单，做清理时不误删重要的东西。"
+    groups:
+      containers: 容器
+    outputs:
+      "parado, código #": "已停止，退出码 #"
+      "reinício": "重启策略"
+      "limite de # CPU": "CPU 限制 #"
+      "CPU limitada": "CPU 已限制"
+      "nenhum": "未设置"
+    tasks:
+      - name: "让商店重新上线"
+        description: "服务器昨天重启过，容器 loja 没有跟着起来，也没人发现。不要重建容器，让商店重新上线，并保证下次重启后它能自己起来。"
+        success: "商店回来了，以后也都会自己回来。用了 unless-stopped，只有人为停掉它，它才会保持停止。"
+        tips:
+          - title: "停了不等于没了"
+            content: "docker ps -a 会把已停止的容器也列出来。docker start 启动一个已有的容器，原来的文件和端口都还在。"
+          - title: "重启策略"
+            content: "每个容器都有重启策略。always 和 unless-stopped 会随 Docker 一起把容器拉起来，on-failure 只在出错时才重启。"
+          - title: "不重建也能改"
+            content: "docker update 可以修改现有容器的部分选项，其中就有 --restart。"
+        errors:
+          - "容器 loja 还没有运行"
+          - "商店还没有设置能随服务器一起启动的重启策略"
+      - name: "抢救手工做的改动"
+        description: "有人直接在容器 loja 里新建了一个页面，任何代码仓库里都没有它。找出 /usr/share/nginx/html 下新增的是哪个文件，把它按原名复制到 ~/resgate 目录。"
+        success: "文件保住了。要是有人在这之前重建了商店，这张优惠券就会消失得无影无踪。"
+        tips:
+          - title: "改了什么"
+            content: "docker diff 容器 会把容器和镜像做对比。A 表示新增的文件，C 表示有改动，D 表示已删除。"
+          - title: "从容器里取出来"
+            content: "docker cp 容器:/路径 目标 会把文件复制到服务器上。目标目录必须已经存在。"
+        errors:
+          - "目录 ~/resgate 还不存在"
+          - "商店里新增的那个文件还没有按原名放到 ~/resgate"
+      - name: "找出谁在吃 CPU"
+        description: "服务器负载很高，罪魁祸首是三个 worker 中的一个。找出哪个最耗 CPU，把容器名写进 ~/suspeito.txt。"
+        success: "是一个永不停歇的循环。它占满了一整个处理器，遭殃的是旁边的容器。"
+        tips:
+          - title: "测量"
+            content: "docker stats 实时显示每个容器的 CPU 和内存用量。按 Ctrl+C 退出，或者用 --no-stream 只读一次。"
+          - title: "查看进程"
+            content: "docker top 容器 会显示容器里正在运行的进程，用来确认你的怀疑。"
+        errors:
+          - "还没有把容器名写进 ~/suspeito.txt"
+          - "{output} 不是最耗 CPU 的那个。再测一次"
+      - name: "限制它，但不要停掉"
+        description: "数据团队要求不要停掉你找到的那个 worker。在它保持运行的情况下，把这个容器的 CPU 限制在最多四分之一个处理器（0.25）。"
+        success: "用量降到了 25% 左右，任务照常进行。不设限制的容器可以把整台机器吃光。"
+        tips:
+          - title: "CPU 限制"
+            content: "--cpus 选项可以填小数：0.5 就是半个处理器。能改重启策略的 docker update 也能改资源限制。"
+          - title: "确认"
+            content: "再运行一次 docker stats。一整个处理器显示为 100%。"
+        errors:
+          - "worker-2 必须保持运行"
+          - "worker-2 当前的 CPU 限制：{output}。最多 0.25"
+      - name: "停服务，不丢一笔支付"
+        description: "容器 pagamentos 需要停机维护。先看它的日志（logs），再用合适的方式停掉它，让它以退出码 0 结束，而不是干到一半被杀掉。"
+        success: "干净退出。退出码 137 说明进程是被强行杀掉的，在支付系统里，这样的代价很高。"
+        tips:
+          - title: "stop 做了什么"
+            content: "docker stop 先请进程退出，并等待 10 秒。进程不退出的话，Docker 就会杀掉它，退出码变成 137。"
+          - title: "多点耐心"
+            content: "docker stop 可以用 -t 指定等待的秒数。如果你已经停过并且退出码是 137，用 docker start 重新启动，再来一次。"
+        errors:
+          - "容器 pagamentos 应该处于停止状态，而不是被删除（当前：{output}）"
+          - "它的退出码是 {output}：还没收尾就被杀掉了。重新启动，多给它一点时间"
+      - name: "小心地做清理"
+        description: "圣诞促销活动结束了。删除所有带 label campanha=natal 的容器，不管是在运行还是已停止。其他容器必须保留，包括已停止的，比如 pagamentos 和 arquivo-fiscal。"
+        success: "该删的删了，不该删的都还在。给容器打好 label，清理起来就不用提心吊胆。"
+        tips:
+          - title: "名字会骗人"
+            content: "有一个带 campanha 这个 label 的容器，名字里没有 natal；另一个名字里有 natal，却没有这个 label。label 才是可靠的信息：docker ps 支持 --filter label=键=值。"
+          - title: "这里不能用 prune"
+            content: "不带过滤条件的 docker container prune 会删掉所有已停止的容器。万一误删了什么，~/servidor/recriar.sh 可以把它重新建出来。"
+          - title: "用上这份列表"
+            content: "加上 -q，docker ps 只显示 ID。把这条命令放进 $(...)，就能把列表传给 docker rm。"
+        errors:
+          - "活动相关的容器还剩 {output} 个"
+          - "应该保留的 7 个容器，现在还剩 {output} 个。要把缺的重新建出来，运行 ~/servidor/recriar.sh"

@@ -250,3 +250,311 @@ data:
           - command: "curl -s -m 3 localhost:8081 | grep -c 'Vitrine Giropops'"
             expectedOutput: "1"
             errorMessage: "A vitrine não aparece em localhost:8081"
+  i18n.en: |
+    title: "From the dev's folder to an image"
+    description: "The Giropops catalog API only runs on the machine of the person who wrote it. Package it into an image and improve it with each version: no junk, a fast build, no root and no leftover tools."
+    groups:
+      imagens: images
+      containers: containers
+    outputs:
+      "sem nginx": "no nginx"
+    tasks:
+      - name: "Package the API"
+        description: "Read ~/api/LEIAME.txt and write ~/api/Dockerfile starting from python:3.13-alpine. Build the loja-api:1.0 image and run a container named api on port 8080 that answers at /saude."
+        success: "The API now runs on any machine with Docker. LEIAME.txt turned into a file the computer executes."
+        tips:
+          - title: "From text to Dockerfile"
+            content: "FROM picks the base, WORKDIR sets the directory, COPY brings files in, RUN executes during the build and CMD says what runs when the container starts."
+          - title: "Build time or run time"
+            content: "Preparing the catalog happens once, at build time. The API runs every time the container starts."
+          - title: "Building"
+            content: "docker build -t NAME:TAG DIRECTORY. The directory is the context: only what is in it can be copied."
+        errors:
+          - "The loja-api:1.0 image does not exist yet"
+          - "Waiting for the api container running with loja-api:1.0 (now: {output})"
+          - "The API is not answering at localhost:8080/saude"
+      - name: "Leave the junk out"
+        description: "The ~/api directory has a 40 MB backup and a .env with a password, and none of that may go into the image. Create a .dockerignore that takes backup/ and .env out of the context, then build the loja-api:1.1 image."
+        success: "Compare the sizes on the map. The password stayed out too: whoever pulls an image can read everything in it."
+        tips:
+          - title: "What got in"
+            content: "docker run --rm loja-api:1.0 ls -la shows the contents of the application directory inside the image."
+          - title: ".dockerignore"
+            content: "It sits next to the Dockerfile, with one path per line. What is on the list never even reaches the build, even with COPY . ."
+        errors:
+          - "The loja-api:1.1 image does not exist yet"
+          - "The build context still carries {output} of the forbidden files. Check the .dockerignore"
+          - "The loja-api:1.1 image still has the backup or the .env. Build it again"
+      - name: "Stop waiting for the catalog"
+        description: "Any change to app.py rebuilds the catalog, which is slow. Reorder the Dockerfile and build loja-api:1.2. Then change VERSAO in app.py to 1.3 and build loja-api:1.3: the catalog must come from the cache."
+        success: "The code changed and the build took an instant. In a team that ships several times a day, the order of the lines adds up to hours."
+        tips:
+          - title: "How the cache works"
+            content: "Each instruction is a layer. If the files of a COPY change, that layer and everything after it are rebuilt."
+          - title: "What changes least goes first"
+            content: "The catalog depends only on preparar.py and produtos.csv. Copy those two, run the preparation and only then copy app.py."
+          - title: "How to tell"
+            content: "In the second build, the preparation line shows the word CACHED."
+        errors:
+          - "Images ready: {output} of 2 (loja-api:1.2 and loja-api:1.3)"
+          - "The loja-api:1.3 image must have VERSAO equal to 1.3 in app.py (now: {output})"
+          - "The catalog was rebuilt between 1.2 and 1.3. Fix the order, build 1.2, change app.py and build 1.3"
+      - name: "Drop root"
+        description: "The API runs as root inside the container. Create a regular user in the Dockerfile, make the loja-api:2.0 image use that user and replace the api container with a new one from that image, on the same port 8080."
+        success: "If someone breaks into the API, they find a user with no power. And the rule travels with the image, no matter who runs it."
+        tips:
+          - title: "Creating the user"
+            content: "On Alpine, adduser -D NAME creates a user with no password. That goes in a RUN."
+          - title: "Using the user"
+            content: "The USER instruction applies to everything after it and to the container. Keep it near the end, after the catalog is prepared."
+          - title: "Replacing the container"
+            content: "A container cannot change its image. Remove the old one and create another. docker exec api id shows which user it runs as."
+        errors:
+          - "The loja-api:2.0 image does not exist or still uses root"
+          - "Waiting for the api container running with loja-api:2.0 (now: {output})"
+          - "The api container still runs as root"
+          - "The API is not answering at localhost:8080/saude. See docker logs api"
+      - name: "Ship only the result"
+        description: "In ~/vitrine, python gerar.py reads produtos.csv and creates site/index.html. Build the vitrine:1.0 image, which generates the page during the build and serves it with nginx:1.28-alpine, with no Python and no gerar.py in the final image. Run a container named vitrine on port 8081."
+        success: "The tool stayed in the first stage, and the result went to production. A smaller image pulls faster and has less to keep up to date."
+        tips:
+          - title: "Two FROMs"
+            content: "A Dockerfile can have several stages. Each FROM starts a new one, and only the last becomes the image. Name the first one with AS."
+          - title: "Fetching from the previous stage"
+            content: "COPY --from=NAME SOURCE DESTINATION copies files from another stage. nginx serves what is in /usr/share/nginx/html."
+        errors:
+          - "The vitrine:1.0 image does not exist yet"
+          - "The final image is not as requested: {output}"
+          - "Waiting for the vitrine container running with vitrine:1.0 (now: {output})"
+          - "The storefront does not show up at localhost:8081"
+  i18n.es: |
+    title: "De la carpeta del dev a la imagen"
+    description: "La API de catálogo de Giropops solo funciona en la máquina de quien la escribió. Empaquétela en una imagen y mejórela en cada versión: sin basura, con un build rápido, sin root y sin herramientas de sobra."
+    groups:
+      imagens: imágenes
+      containers: contenedores
+    outputs:
+      "sem nginx": "sin nginx"
+    tasks:
+      - name: "Empaquete la API"
+        description: "Lea ~/api/LEIAME.txt y escriba ~/api/Dockerfile a partir de python:3.13-alpine. Construya la imagen loja-api:1.0 y ejecute un contenedor llamado api en el puerto 8080, que responda en /saude."
+        success: "La API ahora funciona en cualquier máquina con Docker. El LEIAME se convirtió en un archivo que la computadora ejecuta."
+        tips:
+          - title: "Del texto al Dockerfile"
+            content: "FROM elige la base, WORKDIR el directorio, COPY trae archivos, RUN ejecuta durante la construcción y CMD indica qué se ejecuta cuando el contenedor arranca."
+          - title: "Construcción o ejecución"
+            content: "Preparar el catálogo ocurre una sola vez, en la construcción. La API se ejecuta cada vez que el contenedor arranca."
+          - title: "Construir"
+            content: "docker build -t NOMBRE:TAG DIRECTORIO. El directorio es el contexto: solo se puede copiar lo que está en él."
+        errors:
+          - "La imagen loja-api:1.0 todavía no existe"
+          - "Esperando el contenedor api en ejecución con loja-api:1.0 (ahora: {output})"
+          - "La API no responde en localhost:8080/saude"
+      - name: "Deje la basura afuera"
+        description: "El directorio ~/api tiene un backup de 40 MB y un .env con una contraseña, y nada de eso puede ir a la imagen. Cree un .dockerignore que saque backup/ y .env del contexto y construya la imagen loja-api:1.1."
+        success: "Compare los tamaños en el mapa. La contraseña también quedó afuera: quien descarga una imagen puede leer todo lo que hay en ella."
+        tips:
+          - title: "Qué entró"
+            content: "docker run --rm loja-api:1.0 ls -la muestra el contenido del directorio de la aplicación dentro de la imagen."
+          - title: ".dockerignore"
+            content: "Va al lado del Dockerfile, con una ruta por línea. Lo que está en la lista ni siquiera llega al build, aunque use COPY . ."
+        errors:
+          - "La imagen loja-api:1.1 todavía no existe"
+          - "El contexto del build todavía lleva {output} de los archivos prohibidos. Revise el .dockerignore"
+          - "La imagen loja-api:1.1 todavía tiene el backup o el .env. Constrúyala de nuevo"
+      - name: "Deje de esperar el catálogo"
+        description: "Cualquier cambio en app.py vuelve a generar el catálogo, que es lento. Reorganice el Dockerfile y construya loja-api:1.2. Después cambie VERSAO en app.py a 1.3 y construya loja-api:1.3: el catálogo tiene que salir del caché."
+        success: "Cambió el código, y el build tardó un instante. En un equipo que publica varias veces al día, el orden de las líneas se convierte en horas."
+        tips:
+          - title: "Cómo funciona el caché"
+            content: "Cada instrucción es una capa. Si los archivos de un COPY cambian, esa capa y todo lo que viene después se vuelven a construir."
+          - title: "Lo que cambia menos va primero"
+            content: "El catálogo solo depende de preparar.py y produtos.csv. Copie esos dos, ejecute la preparación y solo después copie app.py."
+          - title: "Cómo saberlo"
+            content: "En el segundo build, la línea de la preparación aparece con la palabra CACHED."
+        errors:
+          - "Imágenes listas: {output} de 2 (loja-api:1.2 y loja-api:1.3)"
+          - "La imagen loja-api:1.3 debe tener VERSAO igual a 1.3 en app.py (ahora: {output})"
+          - "El catálogo se volvió a generar entre la 1.2 y la 1.3. Corrija el orden, construya la 1.2, cambie app.py y construya la 1.3"
+      - name: "Quite el root"
+        description: "La API se ejecuta como root dentro del contenedor. Cree un usuario común en el Dockerfile, haga que la imagen loja-api:2.0 use ese usuario y reemplace el contenedor api por uno nuevo, de esa imagen, en el mismo puerto 8080."
+        success: "Si alguien compromete la API, se encuentra con un usuario sin poder. Y la regla viaja con la imagen, sin depender de quién la ejecute."
+        tips:
+          - title: "Crear el usuario"
+            content: "En Alpine, adduser -D NOMBRE crea un usuario sin contraseña. Eso va en un RUN."
+          - title: "Usar el usuario"
+            content: "La instrucción USER vale para lo que viene después de ella y para el contenedor. Déjela cerca del final, después de preparar el catálogo."
+          - title: "Reemplazar el contenedor"
+            content: "Un contenedor no cambia de imagen. Elimine el anterior y cree otro. docker exec api id muestra con qué usuario se ejecuta."
+        errors:
+          - "La imagen loja-api:2.0 no existe o todavía usa root"
+          - "Esperando el contenedor api en ejecución con loja-api:2.0 (ahora: {output})"
+          - "El contenedor api todavía se ejecuta como root"
+          - "La API no responde en localhost:8080/saude. Revise docker logs api"
+      - name: "Lleve solo el resultado"
+        description: "En ~/vitrine, python gerar.py lee produtos.csv y crea site/index.html. Construya la imagen vitrine:1.0, que genera la página durante el build y la sirve con nginx:1.28-alpine, sin Python ni gerar.py en la imagen final. Ejecute un contenedor llamado vitrine en el puerto 8081."
+        success: "La herramienta quedó en la primera etapa, y el resultado fue a producción. Una imagen más pequeña se descarga más rápido y tiene menos que actualizar."
+        tips:
+          - title: "Dos FROM"
+            content: "Un Dockerfile puede tener varias etapas. Cada FROM empieza una nueva, y solo la última se convierte en la imagen. Dele nombre a la primera con AS."
+          - title: "Traer de la etapa anterior"
+            content: "COPY --from=NOMBRE ORIGEN DESTINO copia archivos de otra etapa. nginx sirve lo que está en /usr/share/nginx/html."
+        errors:
+          - "La imagen vitrine:1.0 todavía no existe"
+          - "La imagen final no está como se pidió: {output}"
+          - "Esperando el contenedor vitrine en ejecución con vitrine:1.0 (ahora: {output})"
+          - "La vitrina no aparece en localhost:8081"
+  i18n.fr: |
+    title: "Du dossier du dev à l'image"
+    description: "L'API de catalogue de Giropops ne tourne que sur la machine de la personne qui l'a écrite. Empaquetez-la dans une image et améliorez-la à chaque version : sans fichiers inutiles, avec un build rapide, sans root et sans outils superflus."
+    groups:
+      imagens: images
+      containers: conteneurs
+    outputs:
+      "sem nginx": "pas de nginx"
+    tasks:
+      - name: "Empaquetez l'API"
+        description: "Lisez ~/api/LEIAME.txt et écrivez ~/api/Dockerfile à partir de python:3.13-alpine. Construisez l'image loja-api:1.0 et lancez un conteneur nommé api sur le port 8080, qui réponde sur /saude."
+        success: "L'API tourne désormais sur n'importe quelle machine équipée de Docker. Le LEIAME est devenu un fichier que l'ordinateur exécute."
+        tips:
+          - title: "Du texte au Dockerfile"
+            content: "FROM choisit la base, WORKDIR le répertoire, COPY apporte les fichiers, RUN exécute pendant la construction et CMD indique ce qui tourne au démarrage du conteneur."
+          - title: "Construction ou exécution"
+            content: "La préparation du catalogue se fait une seule fois, à la construction. L'API tourne à chaque démarrage du conteneur."
+          - title: "Construire"
+            content: "docker build -t NOM:TAG RÉPERTOIRE. Le répertoire est le contexte : seul ce qu'il contient peut être copié."
+        errors:
+          - "L'image loja-api:1.0 n'existe pas encore"
+          - "En attente du conteneur api en marche avec loja-api:1.0 (actuellement : {output})"
+          - "L'API ne répond pas sur localhost:8080/saude"
+      - name: "Laissez l'inutile dehors"
+        description: "Le répertoire ~/api contient un backup de 40 Mo et un .env avec un mot de passe, et rien de cela ne doit aller dans l'image. Créez un .dockerignore qui retire backup/ et .env du contexte, puis construisez l'image loja-api:1.1."
+        success: "Comparez les tailles sur la carte. Le mot de passe est resté dehors lui aussi : quiconque télécharge une image peut lire tout ce qu'elle contient."
+        tips:
+          - title: "Ce qui est entré"
+            content: "docker run --rm loja-api:1.0 ls -la affiche le contenu du répertoire de l'application dans l'image."
+          - title: ".dockerignore"
+            content: "Il se place à côté du Dockerfile, avec un chemin par ligne. Ce qui figure dans la liste n'arrive même pas jusqu'au build, même avec COPY . ."
+        errors:
+          - "L'image loja-api:1.1 n'existe pas encore"
+          - "Le contexte du build embarque encore {output} des fichiers interdits. Vérifiez le .dockerignore"
+          - "L'image loja-api:1.1 contient encore le backup ou le .env. Reconstruisez-la"
+      - name: "Arrêtez d'attendre le catalogue"
+        description: "Le moindre changement dans app.py régénère le catalogue, ce qui est lent. Réorganisez le Dockerfile et construisez loja-api:1.2. Passez ensuite VERSAO à 1.3 dans app.py et construisez loja-api:1.3 : le catalogue doit venir du cache."
+        success: "Le code a changé, et le build n'a pris qu'un instant. Dans une équipe qui livre plusieurs fois par jour, l'ordre des lignes se compte en heures."
+        tips:
+          - title: "Comment fonctionne le cache"
+            content: "Chaque instruction est une couche. Si les fichiers d'un COPY changent, cette couche et tout ce qui suit sont reconstruits."
+          - title: "Ce qui change le moins passe en premier"
+            content: "Le catalogue ne dépend que de preparar.py et produtos.csv. Copiez ces deux fichiers, lancez la préparation, et seulement ensuite copiez app.py."
+          - title: "Comment le savoir"
+            content: "Au deuxième build, la ligne de la préparation apparaît avec le mot CACHED."
+        errors:
+          - "Images prêtes : {output} sur 2 (loja-api:1.2 et loja-api:1.3)"
+          - "L'image loja-api:1.3 doit avoir VERSAO égal à 1.3 dans app.py (actuellement : {output})"
+          - "Le catalogue a été régénéré entre la 1.2 et la 1.3. Corrigez l'ordre, construisez la 1.2, modifiez app.py et construisez la 1.3"
+      - name: "Retirez root"
+        description: "L'API tourne en root dans le conteneur. Créez un utilisateur ordinaire dans le Dockerfile, faites en sorte que l'image loja-api:2.0 l'utilise et remplacez le conteneur api par un nouveau, issu de cette image, sur le même port 8080."
+        success: "Si quelqu'un pirate l'API, il tombe sur un utilisateur sans pouvoir. Et la règle voyage avec l'image, quelle que soit la personne qui la lance."
+        tips:
+          - title: "Créer l'utilisateur"
+            content: "Sous Alpine, adduser -D NOM crée un utilisateur sans mot de passe. Cela se fait dans un RUN."
+          - title: "Utiliser l'utilisateur"
+            content: "L'instruction USER s'applique à ce qui la suit et au conteneur. Placez-la vers la fin, après la préparation du catalogue."
+          - title: "Remplacer le conteneur"
+            content: "Un conteneur ne change pas d'image. Supprimez l'ancien et créez-en un autre. docker exec api id indique sous quel utilisateur il tourne."
+        errors:
+          - "L'image loja-api:2.0 n'existe pas ou utilise encore root"
+          - "En attente du conteneur api en marche avec loja-api:2.0 (actuellement : {output})"
+          - "Le conteneur api tourne encore en root"
+          - "L'API ne répond pas sur localhost:8080/saude. Consultez docker logs api"
+      - name: "N'emportez que le résultat"
+        description: "Dans ~/vitrine, python gerar.py lit produtos.csv et crée site/index.html. Construisez l'image vitrine:1.0, qui génère la page pendant le build et la sert avec nginx:1.28-alpine, sans Python ni gerar.py dans l'image finale. Lancez un conteneur nommé vitrine sur le port 8081."
+        success: "L'outil est resté dans la première étape, et le résultat est parti en production. Une image plus petite se télécharge plus vite et contient moins de choses à mettre à jour."
+        tips:
+          - title: "Deux FROM"
+            content: "Un Dockerfile peut comporter plusieurs étapes. Chaque FROM en commence une nouvelle, et seule la dernière devient l'image. Nommez la première avec AS."
+          - title: "Récupérer depuis l'étape précédente"
+            content: "COPY --from=NOM SOURCE DESTINATION copie des fichiers depuis une autre étape. nginx sert ce qui se trouve dans /usr/share/nginx/html."
+        errors:
+          - "L'image vitrine:1.0 n'existe pas encore"
+          - "L'image finale n'est pas conforme à la demande : {output}"
+          - "En attente du conteneur vitrine en marche avec vitrine:1.0 (actuellement : {output})"
+          - "La vitrine n'apparaît pas sur localhost:8081"
+  i18n.zh: |
+    title: "从开发者的文件夹到镜像"
+    description: "Giropops 的商品目录 API 只能在作者自己的机器上跑。把它打包成镜像，再一版一版地改进：不带垃圾文件，构建要快，不用 root，也不留多余的工具。"
+    groups:
+      imagens: 镜像
+      containers: 容器
+    outputs:
+      "sem nginx": "没有 nginx"
+    tasks:
+      - name: "把 API 打包"
+        description: "阅读 ~/api/LEIAME.txt，基于 python:3.13-alpine 编写 ~/api/Dockerfile。构建镜像 loja-api:1.0，并运行一个名为 api 的容器，使用 8080 端口，能在 /saude 上响应。"
+        success: "现在，只要机器上有 Docker，这个 API 就能跑。LEIAME 里的说明变成了一个计算机可以执行的文件。"
+        tips:
+          - title: "从说明文字到 Dockerfile"
+            content: "FROM 选择基础镜像，WORKDIR 指定工作目录，COPY 把文件复制进来，RUN 在构建时执行，CMD 指定容器启动时运行什么。"
+          - title: "构建时还是运行时"
+            content: "准备商品目录只做一次，在构建时完成。API 则在每次容器启动时运行。"
+          - title: "构建"
+            content: "docker build -t 名称:标签 目录。这个目录就是构建上下文：只有里面的东西才能被复制。"
+        errors:
+          - "镜像 loja-api:1.0 还不存在"
+          - "等待容器 api 以 loja-api:1.0 运行（当前：{output}）"
+          - "API 在 localhost:8080/saude 上没有响应"
+      - name: "把垃圾挡在外面"
+        description: "目录 ~/api 里有一个 40 MB 的备份和一个存着密码的 .env，这些都不能进镜像。创建一个 .dockerignore，把 backup/ 和 .env 排除在构建上下文之外，然后构建镜像 loja-api:1.1。"
+        success: "在地图上对比一下镜像大小。密码也被挡在了外面：谁拉取了镜像，谁就能读到里面的一切。"
+        tips:
+          - title: "进去了什么"
+            content: "docker run --rm loja-api:1.0 ls -la 会列出镜像里应用目录的内容。"
+          - title: ".dockerignore"
+            content: "它放在 Dockerfile 旁边，每行一个路径。列表里的东西根本进不了构建上下文，即使写了 COPY . . 也一样。"
+        errors:
+          - "镜像 loja-api:1.1 还不存在"
+          - "构建上下文里还带着 {output} 个不该有的文件。检查一下 .dockerignore"
+          - "镜像 loja-api:1.1 里还有备份或 .env。重新构建"
+      - name: "别再等商品目录了"
+        description: "app.py 一有改动，商品目录就要重新生成，而这一步很慢。调整 Dockerfile 的顺序，构建 loja-api:1.2。然后把 app.py 里的 VERSAO 改成 1.3，再构建 loja-api:1.3：这一次商品目录必须来自缓存。"
+        success: "代码改了，构建却只花了一瞬间。对一个每天发布好几次的团队来说，几行指令的顺序，省下的就是好几个小时。"
+        tips:
+          - title: "缓存是怎么工作的"
+            content: "每条指令是一层。只要某条 COPY 涉及的文件变了，这一层和它后面的所有层都要重做。"
+          - title: "变得少的放前面"
+            content: "商品目录只依赖 preparar.py 和 produtos.csv。先复制这两个文件，执行准备步骤，最后再复制 app.py。"
+          - title: "怎么判断"
+            content: "第二次构建时，准备步骤那一行会带有 CACHED 字样。"
+        errors:
+          - "已就绪的镜像：{output}/2（loja-api:1.2 和 loja-api:1.3）"
+          - "镜像 loja-api:1.3 的 app.py 里，VERSAO 必须是 1.3（当前：{output}）"
+          - "从 1.2 到 1.3，商品目录被重新生成了。调整顺序，构建 1.2，修改 app.py，再构建 1.3"
+      - name: "去掉 root"
+        description: "API 在容器里以 root 身份运行。在 Dockerfile 里创建一个普通用户，让镜像 loja-api:2.0 使用这个用户，然后用这个镜像新建一个容器来替换 api，端口仍是 8080。"
+        success: "就算有人攻破了 API，拿到的也只是一个没有权限的用户。而且这条规则跟着镜像走，不取决于谁来运行它。"
+        tips:
+          - title: "创建用户"
+            content: "在 Alpine 上，adduser -D 用户名 会创建一个没有密码的用户。这一步写在 RUN 里。"
+          - title: "使用这个用户"
+            content: "USER 指令对它之后的指令和容器本身都生效。把它放在靠后的位置，在准备商品目录之后。"
+          - title: "替换容器"
+            content: "容器不能更换镜像。删掉旧的，再建一个新的。docker exec api id 可以看到它是以哪个用户运行的。"
+        errors:
+          - "镜像 loja-api:2.0 不存在，或者仍在使用 root"
+          - "等待容器 api 以 loja-api:2.0 运行（当前：{output}）"
+          - "容器 api 仍在以 root 身份运行"
+          - "API 在 localhost:8080/saude 上没有响应。看看 docker logs api"
+      - name: "只带走成品"
+        description: "在 ~/vitrine 里，python gerar.py 读取 produtos.csv 并生成 site/index.html。构建镜像 vitrine:1.0：在构建过程中生成页面，再用 nginx:1.28-alpine 提供服务，最终镜像里既没有 Python 也没有 gerar.py。运行一个名为 vitrine 的容器，使用 8081 端口。"
+        success: "工具留在了第一个阶段，成品进了生产环境。镜像越小，拉取越快，需要更新的东西也越少。"
+        tips:
+          - title: "两个 FROM"
+            content: "一个 Dockerfile 可以有多个阶段。每个 FROM 开启一个新阶段，只有最后一个阶段会成为镜像。用 AS 给第一个阶段起名字。"
+          - title: "从前一个阶段取文件"
+            content: "COPY --from=阶段名 源 目标 可以从另一个阶段复制文件。nginx 对外提供的是 /usr/share/nginx/html 里的内容。"
+        errors:
+          - "镜像 vitrine:1.0 还不存在"
+          - "最终镜像不符合要求：{output}"
+          - "等待容器 vitrine 以 vitrine:1.0 运行（当前：{output}）"
+          - "localhost:8081 上看不到商品橱窗页面"

@@ -231,3 +231,262 @@ data:
           - command: "cat ~/promo/*.tf 2>/dev/null | grep -A3 -E 'output +\"(bucket|tabela|fila_url)\"' | grep -cE 'value += +(aws_|module\\.|local\\.)'"
             expectedOutput: "3"
             errorMessage: "O valor das três saídas precisa vir de uma referência ao recurso, como aws_s3_bucket.NOME.bucket"
+  i18n.en: |
+    title: "Challenge: the sale goes live"
+    description: "Giropops has a flash sale this Friday, and the product team asked for the order infrastructure: a bucket for the receipts, a table and a queue. You get only the spec and build everything with Terraform, from an empty directory to handing over the addresses."
+    groups:
+      arquivos: files
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Start the project"
+        description: "Create the project in ~/promo, with the hashicorp/aws provider in the us-east-1 region and the option s3_use_path_style = true, which the cloud in this lab requires. Leave the project initialized."
+        success: "The project is up. From here on, each request from the product team becomes a block of code."
+        tips:
+          - title: "Structure"
+            content: "You need two blocks: terraform, with required_providers pointing to hashicorp/aws, and provider \"aws\", with the region and the S3 option. terraform init takes about 15 seconds."
+        errors:
+          - "The project in ~/promo has not been initialized with the hashicorp/aws provider yet"
+          - "The aws provider needs s3_use_path_style = true"
+      - name: "The receipts bucket"
+        description: "Create the bucket giropops-promo-comprovantes, with versioning enabled and the tag projeto set to promo."
+        success: "A payment receipt must never disappear. That is why versioning is on. The tag tells finance whose bill this is."
+        tips:
+          - title: "Two resources"
+            content: "Versioning is not an argument of the bucket. It is a separate resource, aws_s3_bucket_versioning, that points to the bucket."
+        errors:
+          - "The bucket giropops-promo-comprovantes must be created by the Terraform project in ~/promo"
+          - "The bucket still has no versioning"
+          - "The bucket needs the tag projeto with the value promo"
+      - name: "The orders table"
+        description: "Create the promo-pedidos table in DynamoDB, with cliente as the partition key and pedido as the sort key, both of type string, and on-demand billing."
+        success: "On-demand suits a sale: nobody knows how high the peak will be, and the table charges only for what is used."
+        tips:
+          - title: "Keys"
+            content: "hash_key and range_key take the key names, and each key needs an attribute block with name and type. On-demand billing is billing_mode set to PAY_PER_REQUEST."
+        errors:
+          - "The promo-pedidos table must be created by the Terraform project in ~/promo"
+          - "The table needs cliente as the partition key and pedido as the sort key"
+          - "The table needs on-demand billing and keys of type string"
+      - name: "The processing queue"
+        description: "Create the promo-pedidos queue in SQS. Each order takes up to one minute to process, so the visibility timeout is 60 seconds, and a message older than one day (86400 seconds) can be discarded."
+        success: "With a 60-second visibility timeout, an order that is being processed is not delivered to another consumer halfway through."
+        tips:
+          - title: "Arguments"
+            content: "visibility_timeout_seconds and message_retention_seconds. The provider waits for the queue to confirm the attributes, so creation takes about 25 seconds."
+        errors:
+          - "The promo-pedidos queue must be created by the Terraform project in ~/promo"
+          - "The queue needs a visibility timeout of 60 seconds and a retention of 86400. Now: {output}"
+      - name: "Hand over the addresses"
+        description: "The product team will configure the application with what you created. Publish three outputs: bucket, with the bucket name, tabela, with the table name, and fila_url, with the queue URL. The values must come from the resources, not be typed by hand."
+        success: "Delivered: bucket, table and queue described in three files that anyone on the team can read, review and recreate. On Friday, the sale runs on top of this."
+        tips:
+          - title: "Attributes"
+            content: "Each output is declared in an output block with a value. For bucket, use the bucket attribute of the resource; for tabela, use name; for fila_url, use url."
+        errors:
+          - "The outputs bucket and tabela must return giropops-promo-comprovantes and promo-pedidos. Now: {output}"
+          - "The output fila_url must return the URL of the promo-pedidos queue"
+          - "The value of the three outputs must come from a reference to the resource, such as aws_s3_bucket.NAME.bucket"
+    outputs:
+      "# linhas": "lines: #"
+      "provider instalado": "provider installed"
+      "versionamento": "versioning"
+      "ligado": "enabled"
+      "desligado": "disabled"
+      "chave": "key:"
+      "visibilidade #s, retenção #s": "visibility #s, retention #s"
+      ", fora do Terraform": ", outside Terraform"
+  i18n.es: |
+    title: "Desafío: la promoción sale al aire"
+    description: "El viernes hay promoción relámpago en Giropops, y el equipo de producto pidió la infraestructura de los pedidos: un bucket para los comprobantes, una tabla y una cola. Usted recibe solo la especificación y construye todo con Terraform, desde el directorio vacío hasta la entrega de las direcciones."
+    groups:
+      arquivos: archivos
+      state: state
+      nuvem: nube
+    tasks:
+      - name: "Inicie el proyecto"
+        description: "Cree el proyecto en ~/promo, con el provider hashicorp/aws en la región us-east-1 y la opción s3_use_path_style = true, que la nube de este lab exige. Deje el proyecto inicializado."
+        success: "Proyecto en pie. De aquí en adelante, cada solicitud del equipo de producto se convierte en un bloque de código."
+        tips:
+          - title: "Estructura"
+            content: "Son dos bloques: terraform, con required_providers apuntando a hashicorp/aws, y provider \"aws\", con la región y la opción de S3. El terraform init tarda unos 15 segundos."
+        errors:
+          - "El proyecto en ~/promo todavía no está inicializado con el provider hashicorp/aws"
+          - "El provider aws necesita s3_use_path_style = true"
+      - name: "El bucket de los comprobantes"
+        description: "Cree el bucket giropops-promo-comprovantes, con el versionado activado y el tag projeto igual a promo."
+        success: "Un comprobante de pago no puede desaparecer, y por eso el versionado. El tag le dirá a finanzas a quién le corresponde el gasto."
+        tips:
+          - title: "Dos recursos"
+            content: "El versionado no es un argumento del bucket. Es un recurso aparte, aws_s3_bucket_versioning, que apunta al bucket."
+        errors:
+          - "El bucket giropops-promo-comprovantes debe ser creado por el Terraform de ~/promo"
+          - "El bucket todavía no tiene versionado"
+          - "El bucket necesita el tag projeto con el valor promo"
+      - name: "La tabla de pedidos"
+        description: "Cree la tabla promo-pedidos en DynamoDB, con cliente como clave de partición y pedido como clave de ordenación, las dos de tipo texto, y facturación bajo demanda."
+        success: "Bajo demanda va bien con una promoción: nadie sabe qué tan alto será el pico, y la tabla cobra solo por lo que se use."
+        tips:
+          - title: "Claves"
+            content: "hash_key y range_key reciben los nombres de las claves, y cada clave necesita un bloque attribute con name y type. La facturación bajo demanda es billing_mode igual a PAY_PER_REQUEST."
+        errors:
+          - "La tabla promo-pedidos debe ser creada por el Terraform de ~/promo"
+          - "La tabla necesita cliente como clave de partición y pedido como clave de ordenación"
+          - "La tabla necesita facturación bajo demanda y claves de tipo texto"
+      - name: "La cola de procesamiento"
+        description: "Cree la cola promo-pedidos en SQS. Cada pedido tarda hasta un minuto en procesarse, así que el tiempo de visibilidad es de 60 segundos, y un mensaje con más de un día (86400 segundos) se puede descartar."
+        success: "Con 60 segundos de visibilidad, un pedido en procesamiento no se entrega a otro consumidor a mitad de camino."
+        tips:
+          - title: "Argumentos"
+            content: "visibility_timeout_seconds y message_retention_seconds. El provider espera a que la cola confirme los atributos, y por eso la creación tarda unos 25 segundos."
+        errors:
+          - "La cola promo-pedidos debe ser creada por el Terraform de ~/promo"
+          - "La cola necesita una visibilidad de 60 segundos y una retención de 86400. Ahora: {output}"
+      - name: "Entregue las direcciones"
+        description: "El equipo de producto va a configurar la aplicación con lo que usted creó. Publique tres outputs: bucket, con el nombre del bucket, tabela, con el nombre de la tabla, y fila_url, con la URL de la cola. Los valores tienen que venir de los recursos, no estar escritos a mano."
+        success: "Entrega hecha: bucket, tabla y cola descritos en tres archivos que cualquier persona del equipo puede leer, revisar y recrear. El viernes, la promoción corre sobre esto."
+        tips:
+          - title: "Atributos"
+            content: "Cada output se declara en un bloque output con value. Para bucket, use el atributo bucket del recurso; para tabela, use name; para fila_url, use url."
+        errors:
+          - "Los outputs bucket y tabela deben devolver giropops-promo-comprovantes y promo-pedidos. Ahora: {output}"
+          - "El output fila_url debe devolver la URL de la cola promo-pedidos"
+          - "El valor de los tres outputs debe venir de una referencia al recurso, como aws_s3_bucket.NOMBRE.bucket"
+    outputs:
+      "# linhas": "líneas: #"
+      "versionamento": "versionado"
+      "ligado": "activado"
+      "desligado": "desactivado"
+      "chave": "clave:"
+      "visibilidade #s, retenção #s": "visibilidad # s, retención # s"
+      ", fora do Terraform": ", fuera de Terraform"
+  i18n.fr: |
+    title: "Défi : la promo est lancée"
+    description: "Vendredi, Giropops lance une vente flash, et l'équipe produit a demandé l'infrastructure des commandes clients : un bucket pour les justificatifs, une table et une file d'attente. Vous ne recevez que la spécification et vous construisez tout avec Terraform, du répertoire vide jusqu'à la livraison des adresses."
+    groups:
+      arquivos: fichiers
+      state: state
+      nuvem: cloud
+    tasks:
+      - name: "Démarrez le projet"
+        description: "Créez le projet dans ~/promo, avec le provider hashicorp/aws dans la région us-east-1 et l'option s3_use_path_style = true, exigée par le cloud de ce lab. À la fin, le projet doit être initialisé."
+        success: "Le projet est en place. Désormais, chaque demande de l'équipe produit devient un bloc de code."
+        tips:
+          - title: "Structure"
+            content: "Il faut deux blocs : terraform, avec required_providers qui pointe vers hashicorp/aws, et provider \"aws\", avec la région et l'option S3. terraform init prend environ 15 secondes."
+        errors:
+          - "Le projet dans ~/promo n'a pas encore été initialisé avec le provider hashicorp/aws"
+          - "Le provider aws doit contenir s3_use_path_style = true"
+      - name: "Le bucket des justificatifs"
+        description: "Créez le bucket giropops-promo-comprovantes, avec le versioning activé et le tag projeto égal à promo."
+        success: "Un justificatif de paiement ne doit jamais disparaître, d'où le versioning. Le tag indiquera au service financier à qui imputer les coûts."
+        tips:
+          - title: "Deux ressources"
+            content: "Le versioning n'est pas un argument du bucket. C'est une ressource à part, aws_s3_bucket_versioning, qui pointe vers le bucket."
+        errors:
+          - "Le bucket giropops-promo-comprovantes doit être créé par le projet Terraform de ~/promo"
+          - "Le bucket n'a pas encore de versioning"
+          - "Le bucket doit porter le tag projeto avec la valeur promo"
+      - name: "La table des commandes clients"
+        description: "Créez la table promo-pedidos dans DynamoDB, avec cliente comme clé de partition et pedido comme clé de tri, toutes deux de type chaîne, et la facturation à la demande."
+        success: "La facturation à la demande convient à une promo : personne ne connaît la hauteur du pic, et la table ne facture que ce qui est utilisé."
+        tips:
+          - title: "Clés"
+            content: "hash_key et range_key reçoivent les noms des clés, et chaque clé a besoin d'un bloc attribute avec name et type. La facturation à la demande, c'est billing_mode égal à PAY_PER_REQUEST."
+        errors:
+          - "La table promo-pedidos doit être créée par le projet Terraform de ~/promo"
+          - "La table doit avoir cliente comme clé de partition et pedido comme clé de tri"
+          - "La table doit être en facturation à la demande, avec des clés de type chaîne"
+      - name: "La file de traitement"
+        description: "Créez la file d'attente promo-pedidos dans SQS. Chaque commande client met jusqu'à une minute à être traitée : le délai de visibilité est donc de 60 secondes, et un message de plus d'un jour (86400 secondes) peut être supprimé."
+        success: "Avec 60 secondes de visibilité, une commande client déjà prise en charge n'est pas remise à un autre consommateur en plein traitement."
+        tips:
+          - title: "Arguments"
+            content: "visibility_timeout_seconds et message_retention_seconds. Le provider attend que la file confirme les attributs, c'est pourquoi la création prend environ 25 secondes."
+        errors:
+          - "La file promo-pedidos doit être créée par le projet Terraform de ~/promo"
+          - "La file doit avoir une visibilité de 60 secondes et une rétention de 86400. Actuellement : {output}"
+      - name: "Livrez les adresses"
+        description: "L'équipe produit va configurer l'application avec ce que vous avez créé. Publiez trois outputs : bucket, avec le nom du bucket, tabela, avec le nom de la table, et fila_url, avec l'URL de la file. Les valeurs doivent venir des ressources, pas être écrites à la main."
+        success: "Livraison faite : bucket, table et file décrits dans trois fichiers que n'importe qui dans l'équipe peut lire, relire et recréer. Vendredi, la promo tournera là-dessus."
+        tips:
+          - title: "Attributs"
+            content: "Chaque output est un bloc output avec value. Pour bucket, utilisez l'attribut bucket de la ressource ; pour tabela, utilisez name ; pour fila_url, utilisez url."
+        errors:
+          - "Les outputs bucket et tabela doivent renvoyer giropops-promo-comprovantes et promo-pedidos. Actuellement : {output}"
+          - "L'output fila_url doit renvoyer l'URL de la file promo-pedidos"
+          - "La valeur des trois outputs doit venir d'une référence à la ressource, comme aws_s3_bucket.NOM.bucket"
+    outputs:
+      "# linhas": "lignes : #"
+      "provider instalado": "provider installé"
+      "versionamento": "versioning"
+      "ligado": "activé"
+      "desligado": "désactivé"
+      "chave": "clé :"
+      "visibilidade #s, retenção #s": "visibilité # s, rétention # s"
+      ", fora do Terraform": ", en dehors de Terraform"
+  i18n.zh: |
+    title: "挑战：促销上线"
+    description: "周五 Giropops 要做限时促销，产品团队要一套订单基础设施：一个存放付款凭证的存储桶、一张表和一个队列。你只拿到需求说明，要用 Terraform 从空目录开始把一切搭好，最后交付各个地址。"
+    groups:
+      arquivos: 文件
+      state: 状态文件
+      nuvem: 云端
+    tasks:
+      - name: "创建项目"
+        description: "在 ~/promo 中创建项目，使用 hashicorp/aws provider，区域为 us-east-1，并设置 s3_use_path_style = true，这是本实验的云环境要求的。最后让项目处于已初始化的状态。"
+        success: "项目搭好了。从现在起，产品团队的每个需求都会变成一个代码块。"
+        tips:
+          - title: "结构"
+            content: "需要两个块：terraform 块，其中 required_providers 指向 hashicorp/aws；以及 provider \"aws\" 块，写上区域和 S3 的选项。terraform init 大约需要 15 秒。"
+        errors:
+          - "~/promo 中的项目还没有用 hashicorp/aws provider 初始化"
+          - "aws provider 需要设置 s3_use_path_style = true"
+      - name: "存放凭证的存储桶"
+        description: "创建存储桶（bucket）giropops-promo-comprovantes，开启版本控制，并加上标签 projeto，值为 promo。"
+        success: "付款凭证不能丢，所以要开版本控制。有了标签，财务就知道这笔费用该算在谁头上。"
+        tips:
+          - title: "两个资源"
+            content: "版本控制不是存储桶的参数，而是一个单独的资源 aws_s3_bucket_versioning，它指向这个存储桶。"
+        errors:
+          - "存储桶 giropops-promo-comprovantes 必须由 ~/promo 中的 Terraform 创建"
+          - "存储桶还没有开启版本控制"
+          - "存储桶需要标签 projeto，值为 promo"
+      - name: "订单表"
+        description: "在 DynamoDB 中创建表 promo-pedidos，分区键为 cliente，排序键为 pedido，两者都是字符串类型，并采用按需计费。"
+        success: "按需计费很适合促销：没人知道峰值有多高，而这张表只按实际用量收费。"
+        tips:
+          - title: "键"
+            content: "hash_key 和 range_key 填键的名称，每个键还需要一个 attribute 块，写明 name 和 type。按需计费就是把 billing_mode 设为 PAY_PER_REQUEST。"
+        errors:
+          - "表 promo-pedidos 必须由 ~/promo 中的 Terraform 创建"
+          - "这张表需要以 cliente 为分区键、pedido 为排序键"
+          - "这张表需要采用按需计费，键必须是字符串类型"
+      - name: "处理队列"
+        description: "在 SQS 中创建队列 promo-pedidos。每个订单最多需要一分钟来处理，所以可见性超时设为 60 秒；超过一天（86400 秒）的消息可以丢弃。"
+        success: "可见性超时为 60 秒，处理中的订单就不会中途被投递给另一个消费者。"
+        tips:
+          - title: "参数"
+            content: "用 visibility_timeout_seconds 和 message_retention_seconds。provider 会等队列确认这些属性，所以创建大约需要 25 秒。"
+        errors:
+          - "队列 promo-pedidos 必须由 ~/promo 中的 Terraform 创建"
+          - "队列需要 60 秒的可见性超时和 86400 秒的保留时间。当前：{output}"
+      - name: "交付地址"
+        description: "产品团队要用你创建的资源来配置应用。发布三个 output：bucket 是存储桶的名称，tabela 是表名，fila_url 是队列的 URL。这些值必须取自资源，不能手写。"
+        success: "交付完成：存储桶、表和队列都写在三个文件里，团队里任何人都能阅读、评审和重建。周五的促销就跑在这上面。"
+        tips:
+          - title: "属性"
+            content: "每个输出都是一个带 value 的 output 块。bucket 用资源的 bucket 属性，tabela 用 name，fila_url 用 url。"
+        errors:
+          - "output bucket 和 tabela 的值应分别为 giropops-promo-comprovantes 和 promo-pedidos。当前：{output}"
+          - "output fila_url 的值应为队列 promo-pedidos 的 URL"
+          - "三个 output 的值都必须来自对资源的引用，例如 aws_s3_bucket.名称.bucket"
+    outputs:
+      "# linhas": "# 行"
+      "provider instalado": "provider 已安装"
+      "versionamento ": "版本控制"
+      "ligado": "已开启"
+      "desligado": "未开启"
+      "chave ": "键："
+      "visibilidade #s, retenção #s": "可见性超时 # 秒，保留 # 秒"
+      ", fora do Terraform": "，不受 Terraform 管理"

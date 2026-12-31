@@ -25,11 +25,11 @@ var (
 
 var stopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: common.T("Parar o ambiente do GIRUS", "Detener el entorno de GIRUS"),
-	Long:  common.T("Parar o ambiente do GIRUS CLI, removendo todos os recursos criados pelo GIRUS CLI.", "Detener el entorno del GIRUS CLI eliminando todos los recursos creados por el GIRUS CLI."),
+	Short: common.T("Parar o ambiente do GIRUS", "Detiene el entorno de GIRUS"),
+	Long:  common.T("Parar o ambiente do GIRUS CLI, removendo todos os recursos criados pelo GIRUS CLI.", "Detiene el entorno de GIRUS CLI y elimina todos los recursos creados por GIRUS CLI."),
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Printf(common.T("%s Você está prestes a parar o %s e o %s no cluster %s.\n",
-			"%s Está a punto de detener %s y %s en el cluster %s.\n"),
+			"%s Está a punto de detener %s y %s en el clúster %s.\n"),
 			yellow(common.T("AVISO:", "AVISO:")), magenta("frontend"), magenta("backend"), magenta(clusterName))
 		fmt.Print(common.T("Deseja continuar? [s/N]: ", "¿Desea continuar? [s/N]: "))
 
@@ -37,7 +37,7 @@ var stopCmd = &cobra.Command{
 		confirmStr, _ := reader.ReadString('\n')
 		confirm := strings.TrimSpace(strings.ToLower(confirmStr))
 
-		if confirm != "s" && confirm != "sim" && confirm != "y" && confirm != "yes" {
+		if !common.Yes(confirm) {
 			fmt.Println(common.T("Operação cancelada pelo usuário.", "Operación cancelada por el usuario."))
 			return
 		}
@@ -47,7 +47,7 @@ var stopCmd = &cobra.Command{
 		// Criando um client para interagir com o cluster do Kubernetes
 		client, err := k8s.NewKubernetesClient()
 		if err != nil {
-			fmt.Printf("%s %s: %v\n", red(common.T("ERRO:", "ERROR:")), common.T("Erro ao criar cliente Kubernetes", "Error al crear cliente de Kubernetes"), err)
+			fmt.Printf(common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao criar cliente Kubernetes", "Error al crear el cliente de Kubernetes"), err)
 			return
 		}
 
@@ -55,7 +55,7 @@ var stopCmd = &cobra.Command{
 		// Pega todos os pods do namespace do girus
 		pods, err := client.ListRunningPods(ctx, "girus")
 		if err != nil {
-			fmt.Printf("%s %s: %v\n", red(common.T("ERRO:", "ERROR:")), common.T("Erro ao tentar pegar a lista de pods", "Error al obtener la lista de pods"), err)
+			fmt.Printf(common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao tentar pegar a lista de pods", "Error al obtener la lista de pods"), err)
 			return
 		}
 
@@ -74,10 +74,10 @@ var stopCmd = &cobra.Command{
 		if isRunning, _ := client.IsPodRunning(ctx, "girus", backendPod); isRunning {
 			err := deleteDeployment(client, ctx, backendDeploymentName)
 			if err != nil {
-				fmt.Printf("falha ao tentar parar o deploy do backend do GIRUS: %v\n", err)
+				fmt.Printf(common.Tr("falha ao tentar parar o deploy do backend do GIRUS: %v\n"), err)
 				return
 			}
-			fmt.Println("✅ Backend parado com sucesso.")
+			fmt.Println(common.Tr("✅ Backend parado com sucesso."))
 
 		} else {
 			fmt.Println("⚠️ " + common.T("O backend não está em execução.", "El backend no está en ejecución."))
@@ -87,7 +87,7 @@ var stopCmd = &cobra.Command{
 		if isRunning, _ := client.IsPodRunning(ctx, "girus", frontendPod); isRunning {
 			err := deleteDeployment(client, ctx, frontendDeploymentName)
 			if err != nil {
-				fmt.Printf("%s %s: %v\n", red(common.T("ERRO:", "ERROR:")), common.T("falha ao tentar parar o deploy do frontend do GIRUS", "fallo al intentar detener el deploy del frontend de GIRUS"), err)
+				fmt.Printf(common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("falha ao tentar parar o deploy do frontend do GIRUS", "fallo al intentar detener el deployment del frontend de GIRUS"), err)
 				return
 			}
 			fmt.Println("✅ " + common.T("Frontend parado com sucesso.", "Frontend detenido con éxito."))
@@ -100,7 +100,7 @@ var stopCmd = &cobra.Command{
 func deleteDeployment(client *k8s.KubernetesClient, ctx context.Context, deploymentName string) error {
 	err := client.StopDeployAndWait(ctx, "girus", deploymentName)
 	if err != nil {
-		_, err := fmt.Fprintf(os.Stderr, "%s %s: %v\n", red(common.T("ERRO:", "ERROR:")), common.T("Erro ao tentar parar o deploy", "Error al intentar detener el deploy"), err)
+		_, err := fmt.Fprintf(os.Stderr, common.Tr("%s %s: %v\n"), red(common.T("ERRO:", "ERROR:")), common.T("Erro ao tentar parar o deploy", "Error al intentar detener el deployment"), err)
 		if err != nil {
 			return err
 		}
@@ -113,7 +113,7 @@ func deleteDeployment(client *k8s.KubernetesClient, ctx context.Context, deploym
 		confirmStr, _ := reader.ReadString('\n')
 		confirm := strings.TrimSpace(strings.ToLower(confirmStr))
 
-		if confirm != "s" && confirm != "sim" && confirm != "y" && confirm != "yes" {
+		if !common.Yes(confirm) {
 			fmt.Println(common.T("Operação cancelada pelo usuário.", "Operación cancelada por el usuario."))
 			return err
 		}

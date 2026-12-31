@@ -268,3 +268,326 @@ data:
           - command: "curl -s -m 2 localhost:9090/api/v1/alerts | jq -r '[.data.alerts[] | select(.labels.alertname == \"LojaErrosAltos\" and .labels.severidade == \"aviso\") | .labels.pagamento] | unique | join(\",\")'"
             expectedOutput: "boleto"
             errorMessage: "O alerta LojaErrosAltos, com severidade aviso, deveria existir só para a forma de pagamento com mais de 20% de erros (hoje: {output})"
+  i18n.en: |
+    title: "Who tells you when the store goes down"
+    description: "The last time the Giropops store went down, a customer was the one who reported it. Fix the alert rule that was left half done, take the store down to see the alert really fire, and connect the Alertmanager so the notification reaches the on-call."
+    groups:
+      processos: processes
+      alertas: alerts
+      avisos: notifications
+    outputs:
+      "plantão": "on-call"
+      "respondendo em": "answering at"
+      "fora do ar": "down"
+      "escutando em": "listening on"
+      "parado": "stopped"
+      "ainda não iniciado": "not started yet"
+      "recebendo avisos em": "receiving notifications at"
+      "regra com erro": "rule has an error"
+      "disparado": "firing"
+      "pendente": "pending"
+      "inativo": "inactive"
+      "espera de #s": "#s wait"
+      "resolvido": "resolved"
+      "às": "at"
+    tasks:
+      - name: "The rule nobody finished"
+        description: "Someone started the LojaForaDoAr alert rule in ~/prometheus/regras/loja.yml and gave up: Prometheus refuses to load the file. Use promtool to find the errors, fix the rule so it fires when the store goes 10 seconds without answering, and make Prometheus reload."
+        success: "The rule is loaded and inactive, because the store is answering. The for field prevents false alarms: the condition must hold for 10 seconds before it becomes an alert."
+        tips:
+          - title: "Validating rules"
+            content: "promtool check rules FILE shows one error at a time. Fix it and run again until it passes."
+          - title: "The two errors"
+            content: "Durations in Prometheus are written as 10s, 5m or 1h. And in PromQL the equality comparison uses two equals signs."
+          - title: "Reloading"
+            content: "pkill -HUP prometheus makes Prometheus reread the configuration and the rule files in the regras directory. If the file still has an error, it keeps what it had and complains in the log."
+        errors:
+          - "The ~/prometheus/regras/loja.yml file does not pass promtool check rules yet"
+          - "Prometheus has not loaded the LojaForaDoAr rule yet"
+      - name: "Take the store down"
+        description: "A rule that has never fired is a rule nobody trusts. End the loja process, which runs the ~/loja/app.py file, and follow the LojaForaDoAr alert until it is firing."
+        success: "The alert stayed pending for 10 seconds and then fired. But it is sitting inside Prometheus: nobody was notified."
+        tips:
+          - title: "Ending a process"
+            content: "pkill -f TEXT ends the processes that have the text in their command line. ps aux shows what is running."
+          - title: "The three states"
+            content: "An alert starts inactive, becomes pending when the condition is true and only goes to firing after the for time has passed."
+          - title: "Following it"
+            content: "Pending and firing alerts show up in the ALERTS series: promtool query instant http://localhost:9090 ALERTS."
+        errors:
+          - "The LojaForaDoAr alert is not firing yet"
+      - name: "Get the notification to the on-call"
+        description: "The Alertmanager is the one that delivers notifications. Its configuration is ready in ~/alertmanager/alertmanager.yml and sends everything to the on-call, which records what it receives in ~/plantao/avisos.log. Start the Alertmanager in the background, storing the data in ~/alertmanager/data, and configure Prometheus to send alerts to localhost:9093."
+        success: "Prometheus decides that an alert exists, and the Alertmanager decides who is notified, grouping alerts and avoiding repetition. The on-call received the notification that the store is down."
+        tips:
+          - title: "Starting"
+            content: "The binary is called alertmanager and accepts --config.file and --storage.path. Use nohup and & as you would with Prometheus. amtool check-config validates the file first."
+          - title: "Connecting the two"
+            content: "In prometheus.yml, the alerting block has an alertmanagers list, and each item has static_configs with targets, just like a scrape job."
+          - title: "Checking"
+            content: "amtool alert query --alertmanager.url=http://localhost:9093 lists the alerts the Alertmanager has received."
+        errors:
+          - "The Alertmanager has not received the LojaForaDoAr alert from Prometheus yet"
+          - "The on-call has not received the notification yet: ~/plantao/avisos.log does not have the alert"
+      - name: "Bring the store back"
+        description: "Incident handled. Start the loja process again, in the background, and confirm the on-call also received the notification that the alert was resolved."
+        success: "The on-call received the start and the end of the incident without anyone looking at a screen. A good alert tells you when to start acting and when to stop."
+        tips:
+          - title: "Starting"
+            content: "The loja store is a Python program: python3 ~/loja/app.py. Use nohup and & so it keeps running."
+          - title: "Resolved"
+            content: "When the condition stops being true, Prometheus tells the Alertmanager, and it sends a notification with status resolved."
+        errors:
+          - "The store is not answering at localhost:8000 yet"
+          - "The resolved notification has not arrived in ~/plantao/avisos.log yet"
+      - name: "Alert on what the customer feels"
+        description: "A store that is up is not the same as a store that works. Add the LojaErrosAltos rule to the same file: it fires for each payment method (the pagamento label) where more than 20% of the orders (pedidos) in the last minute ended with status erro, after 10 seconds in that condition, with the severidade label equal to aviso. The alert must exist for the payment method that is over the limit today, and only for that one."
+        success: "The alert showed up only for boleto, which loses almost a third of its orders. Alerting on the symptom the customer feels catches problems a simple up would never see."
+        tips:
+          - title: "The metric"
+            content: "The store exposes loja_pedidos_total with the labels pagamento and status. The expression is a division between two rates, grouped by pagamento, compared with 0.2."
+        errors:
+          - "Prometheus has not loaded the LojaErrosAltos rule yet"
+          - "The LojaErrosAltos alert, with severidade aviso, should exist only for the payment method with more than 20% errors (today: {output})"
+  i18n.es: |
+    title: "Quién avisa cuando la tienda se cae"
+    description: "En la última caída de la tienda de Giropops, quien avisó fue un cliente. Arregle la regla de alerta que quedó a medias, tumbe la tienda para ver la alerta dispararse de verdad y conecte el Alertmanager para que el aviso llegue a la guardia."
+    groups:
+      processos: procesos
+      alertas: alertas
+      avisos: avisos
+    outputs:
+      "plantão": "guardia"
+      "respondendo em": "respondiendo en"
+      "fora do ar": "caída"
+      "escutando em": "escuchando en"
+      "parado": "detenido"
+      "ainda não iniciado": "todavía no iniciado"
+      "recebendo avisos em": "recibiendo avisos en"
+      "regra com erro": "regla con error"
+      "disparado": "disparada"
+      "pendente": "pendiente"
+      "inativo": "inactiva"
+      "resolvido": "resuelta"
+      "às": "a las"
+    tasks:
+      - name: "La regla que nadie terminó"
+        description: "Alguien empezó la regla de alerta LojaForaDoAr en ~/prometheus/regras/loja.yml y la abandonó: Prometheus se niega a cargar el archivo. Use promtool para encontrar los errores, corrija la regla para que se dispare cuando la tienda pase 10 segundos sin responder y haga que Prometheus recargue."
+        success: "La regla está cargada e inactiva, porque la tienda responde. El campo for evita falsas alarmas: la condición tiene que durar 10 segundos antes de convertirse en alerta."
+        tips:
+          - title: "Validar reglas"
+            content: "promtool check rules ARCHIVO muestra un error a la vez. Corrija y ejecute de nuevo hasta que pase."
+          - title: "Los dos errores"
+            content: "Las duraciones en Prometheus se escriben como 10s, 5m o 1h. Y en PromQL la comparación de igualdad usa dos signos de igual."
+          - title: "Recargar"
+            content: "pkill -HUP prometheus hace que Prometheus relea la configuración y las reglas del directorio regras. Si el archivo todavía tiene un error, conserva lo que tenía y se queja en el log."
+        errors:
+          - "El archivo ~/prometheus/regras/loja.yml todavía no pasa el promtool check rules"
+          - "Prometheus todavía no cargó la regla LojaForaDoAr"
+      - name: "Tumbe la tienda"
+        description: "Una regla que nunca se disparó es una regla en la que nadie confía. Termine el proceso loja, que ejecuta el archivo ~/loja/app.py, y siga la alerta LojaForaDoAr hasta que quede disparada."
+        success: "La alerta estuvo pendiente 10 segundos y se disparó. Pero se quedó dentro de Prometheus: nadie recibió el aviso."
+        tips:
+          - title: "Terminar"
+            content: "pkill -f TEXTO termina los procesos que tienen ese texto en la línea de comandos. ps aux muestra lo que está en ejecución."
+          - title: "Los tres estados"
+            content: "Una alerta empieza inactiva, pasa a pendiente (pending) cuando la condición es verdadera y solo queda disparada (firing) después de cumplirse el tiempo del for."
+          - title: "Seguirla"
+            content: "Las alertas pendientes y disparadas aparecen en la serie ALERTS: promtool query instant http://localhost:9090 ALERTS."
+        errors:
+          - "La alerta LojaForaDoAr todavía no está disparada"
+      - name: "Haga que el aviso llegue a la guardia"
+        description: "Quien entrega los avisos es el Alertmanager. Su configuración está lista en ~/alertmanager/alertmanager.yml y manda todo a la guardia, que anota lo que recibe en ~/plantao/avisos.log. Inicie el Alertmanager en segundo plano, guardando los datos en ~/alertmanager/data, y configure Prometheus para enviar las alertas a localhost:9093."
+        success: "Prometheus decide que existe una alerta, y el Alertmanager decide quién se entera, agrupando y evitando repeticiones. La guardia recibió el aviso de la tienda caída."
+        tips:
+          - title: "Iniciar"
+            content: "El binario se llama alertmanager y acepta --config.file y --storage.path. Use nohup y & como lo haría con Prometheus. El amtool check-config valida el archivo antes."
+          - title: "Conectar los dos"
+            content: "En prometheus.yml, el bloque alerting tiene una lista alertmanagers, y cada elemento tiene static_configs con targets, igual que un job de scrape."
+          - title: "Verificar"
+            content: "amtool alert query --alertmanager.url=http://localhost:9093 lista las alertas que el Alertmanager recibió."
+        errors:
+          - "El Alertmanager todavía no recibió la alerta LojaForaDoAr de Prometheus"
+          - "La guardia todavía no recibió el aviso: ~/plantao/avisos.log no tiene la alerta"
+      - name: "Vuelva a poner la tienda en línea"
+        description: "Incidente atendido. Inicie el proceso loja de nuevo, en segundo plano, y confirme que la guardia recibió también el aviso de que la alerta fue resuelta."
+        success: "La guardia recibió el inicio y el fin del incidente sin que nadie mirara una pantalla. Una buena alerta dice cuándo empezar a actuar y cuándo parar."
+        tips:
+          - title: "Iniciar"
+            content: "La tienda loja es un programa Python: python3 ~/loja/app.py. Use nohup y & para que siga en ejecución."
+          - title: "Resuelto"
+            content: "Cuando la condición deja de ser verdadera, Prometheus le avisa al Alertmanager, y este envía una notificación con status resolved."
+        errors:
+          - "La tienda todavía no responde en localhost:8000"
+          - "El aviso de resuelto todavía no llegó a ~/plantao/avisos.log"
+      - name: "Alerta para lo que siente el cliente"
+        description: "Tienda en línea no quiere decir tienda funcionando. Agregue al mismo archivo la regla LojaErrosAltos: se dispara para cada forma de pago (el label pagamento) en la que más del 20% de los pedidos del último minuto terminaron con status erro, después de 10 segundos en esa condición, con el label severidade igual a aviso. La alerta tiene que existir para la forma de pago que hoy supera el límite, y solo para ella."
+        success: "La alerta apareció solo para el boleto, que pierde casi un tercio de sus pedidos. Alertar sobre el síntoma que siente el cliente detecta problemas que un simple up nunca vería."
+        tips:
+          - title: "La métrica"
+            content: "La tienda publica loja_pedidos_total con los labels pagamento y status. La expresión es una división entre dos tasas, agrupadas por pagamento, comparada con 0.2."
+        errors:
+          - "Prometheus todavía no cargó la regla LojaErrosAltos"
+          - "La alerta LojaErrosAltos, con severidade aviso, debería existir solo para la forma de pago con más del 20% de errores (hoy: {output})"
+  i18n.fr: |
+    title: "Qui prévient quand la boutique tombe"
+    description: "Lors de la dernière panne de la boutique de Giropops, c'est un client qui a donné l'alerte. Réparez la règle d'alerte restée à moitié écrite, faites tomber la boutique pour voir l'alerte se déclencher pour de bon et branchez l'Alertmanager pour que la notification arrive à l'astreinte."
+    groups:
+      processos: processus
+      alertas: alertes
+      avisos: notifications
+    outputs:
+      "plantão": "astreinte"
+      "respondendo em": "répond sur"
+      "fora do ar": "hors ligne"
+      "escutando em": "en écoute sur"
+      "parado": "arrêté"
+      "ainda não iniciado": "pas encore démarré"
+      "recebendo avisos em": "reçoit les notifications sur"
+      "regra com erro": "règle en erreur"
+      "disparado": "déclenchée"
+      "pendente": "en attente"
+      "inativo": "inactive"
+      "espera de #s": "délai de # s"
+      "resolvido": "résolue"
+      "às": "à"
+    tasks:
+      - name: "La règle que personne n'a terminée"
+        description: "Quelqu'un a commencé la règle d'alerte LojaForaDoAr dans ~/prometheus/regras/loja.yml puis a abandonné : Prometheus refuse de charger le fichier. Utilisez promtool pour trouver les erreurs, corrigez la règle pour qu'elle se déclenche quand la boutique reste 10 secondes sans répondre, et faites recharger Prometheus."
+        success: "La règle est chargée et inactive, parce que la boutique répond. Le champ for évite les fausses alertes : la condition doit durer 10 secondes avant de devenir une alerte."
+        tips:
+          - title: "Valider les règles"
+            content: "promtool check rules FICHIER affiche une erreur à la fois. Corrigez et relancez jusqu'à ce que la vérification passe."
+          - title: "Les deux erreurs"
+            content: "Dans Prometheus, les durées s'écrivent 10s, 5m ou 1h. Et en PromQL, la comparaison d'égalité utilise deux signes égal."
+          - title: "Recharger"
+            content: "pkill -HUP prometheus fait relire à Prometheus la configuration et les règles du répertoire regras. Si le fichier contient encore une erreur, il garde ce qu'il avait et se plaint dans le log."
+        errors:
+          - "Le fichier ~/prometheus/regras/loja.yml ne passe pas encore promtool check rules"
+          - "Prometheus n'a pas encore chargé la règle LojaForaDoAr"
+      - name: "Faites tomber la boutique"
+        description: "Une règle qui ne s'est jamais déclenchée est une règle à laquelle personne ne fait confiance. Arrêtez le processus loja, qui exécute le fichier ~/loja/app.py, et suivez l'alerte LojaForaDoAr jusqu'à ce qu'elle soit déclenchée."
+        success: "L'alerte est restée en attente 10 secondes, puis s'est déclenchée. Seulement, elle reste enfermée dans Prometheus : personne n'a été prévenu."
+        tips:
+          - title: "Arrêter"
+            content: "pkill -f TEXTE arrête les processus dont la ligne de commande contient ce texte. ps aux affiche ce qui tourne."
+          - title: "Les trois états"
+            content: "Une alerte commence inactive, passe en attente (pending) quand la condition est vraie et ne devient déclenchée (firing) qu'une fois le délai du for écoulé."
+          - title: "Suivre l'alerte"
+            content: "Les alertes en attente et déclenchées apparaissent dans la série ALERTS : promtool query instant http://localhost:9090 ALERTS."
+        errors:
+          - "L'alerte LojaForaDoAr n'est pas encore déclenchée"
+      - name: "Faites parvenir la notification à l'astreinte"
+        description: "C'est l'Alertmanager qui envoie les notifications. Sa configuration est prête dans ~/alertmanager/alertmanager.yml et envoie tout à l'astreinte, qui note ce qu'elle reçoit dans ~/plantao/avisos.log. Démarrez l'Alertmanager en arrière-plan, en stockant les données dans ~/alertmanager/data, et configurez Prometheus pour qu'il envoie les alertes à localhost:9093."
+        success: "Prometheus décide qu'une alerte existe, et l'Alertmanager décide qui est mis au courant, en regroupant et en évitant les répétitions. L'astreinte a reçu la notification de la boutique hors ligne."
+        tips:
+          - title: "Démarrer"
+            content: "Le binaire s'appelle alertmanager et accepte --config.file et --storage.path. Utilisez nohup et & comme vous le feriez avec Prometheus. amtool check-config valide d'abord le fichier."
+          - title: "Relier les deux"
+            content: "Dans prometheus.yml, le bloc alerting contient une liste alertmanagers, et chaque entrée a des static_configs avec des targets, exactement comme un job de scrape."
+          - title: "Vérifier"
+            content: "amtool alert query --alertmanager.url=http://localhost:9093 liste les alertes que l'Alertmanager a reçues."
+        errors:
+          - "L'Alertmanager n'a pas encore reçu l'alerte LojaForaDoAr de Prometheus"
+          - "L'astreinte n'a pas encore reçu la notification : ~/plantao/avisos.log ne contient pas l'alerte"
+      - name: "Remettez la boutique en ligne"
+        description: "Incident traité. Redémarrez le processus loja, en arrière-plan, et vérifiez que l'astreinte a aussi reçu la notification indiquant que l'alerte est résolue."
+        success: "L'astreinte a reçu le début et la fin de l'incident sans que personne ne regarde un écran. Une bonne alerte dit quand commencer à agir et quand s'arrêter."
+        tips:
+          - title: "Démarrer"
+            content: "La boutique loja est un programme Python : python3 ~/loja/app.py. Utilisez nohup et & pour qu'elle continue de tourner."
+          - title: "Résolu"
+            content: "Quand la condition cesse d'être vraie, Prometheus prévient l'Alertmanager, qui envoie une notification avec le status resolved."
+        errors:
+          - "La boutique ne répond pas encore sur localhost:8000"
+          - "La notification de résolution n'est pas encore arrivée dans ~/plantao/avisos.log"
+      - name: "Une alerte sur ce que ressent le client"
+        description: "Une boutique en ligne n'est pas forcément une boutique qui fonctionne. Ajoutez au même fichier la règle LojaErrosAltos : elle se déclenche pour chaque moyen de paiement (le label pagamento) pour lequel plus de 20 % des commandes clients (pedidos) de la dernière minute se sont terminées avec le status erro, après 10 secondes dans cet état, avec le label severidade égal à aviso. L'alerte doit exister pour le moyen de paiement qui dépasse aujourd'hui la limite, et seulement pour lui."
+        success: "L'alerte n'est apparue que pour le boleto, qui perd presque un tiers de ses commandes. Alerter sur le symptôme que ressent le client permet de repérer des problèmes qu'un simple up ne verrait jamais."
+        tips:
+          - title: "La métrique"
+            content: "La boutique publie loja_pedidos_total avec les labels pagamento et status. L'expression est une division entre deux taux, regroupés par pagamento, comparée à 0.2."
+        errors:
+          - "Prometheus n'a pas encore chargé la règle LojaErrosAltos"
+          - "L'alerte LojaErrosAltos, avec severidade aviso, ne devrait exister que pour le moyen de paiement avec plus de 20 % d'erreurs (aujourd'hui : {output})"
+  i18n.zh: |
+    title: "商店挂了，谁来通知"
+    description: "Giropops 的商店上次宕机，是客户先发现并告知的。把那条只写了一半的告警规则修好，亲手把商店停掉，看告警真正触发，再接上 Alertmanager，让通知送到值班人员手里。"
+    groups:
+      processos: 进程
+      alertas: 告警
+      avisos: 通知
+    outputs:
+      "plantão": "值班"
+      "respondendo em": "正在响应，地址"
+      "fora do ar": "已宕机"
+      "escutando em": "正在监听"
+      "parado": "已停止"
+      "ainda não iniciado": "尚未启动"
+      "recebendo avisos em": "正在接收通知，地址"
+      "regra com erro": "规则有错误"
+      "disparado": "已触发"
+      "pendente": "等待中"
+      "inativo": "未激活"
+      ", espera de #s": "，等待时间 # 秒"
+      "resolvido": "已恢复"
+      " às ": "于 "
+    tasks:
+      - name: "没人写完的规则"
+        description: "有人在 ~/prometheus/regras/loja.yml 里开始写告警规则 LojaForaDoAr，写到一半就放弃了：Prometheus 拒绝加载这个文件。用 promtool 找出错误，把规则改成商店连续 10 秒没有响应时触发，然后让 Prometheus 重新加载。"
+        success: "规则已经加载，处于未激活状态，因为商店有响应。for 字段用来避免误报：条件必须持续 10 秒，才会变成告警。"
+        tips:
+          - title: "校验规则"
+            content: "promtool check rules 文件 一次只报一个错误。改一个，再运行一次，直到通过为止。"
+          - title: "两个错误"
+            content: "Prometheus 里的时长写成 10s、5m 或 1h 这样的形式。而在 PromQL 里，相等比较要用两个等号。"
+          - title: "重新加载"
+            content: "pkill -HUP prometheus 会让 Prometheus 重新读取配置和 regras 目录下的规则。如果文件里还有错误，它会保留原有的内容，并在日志里报错。"
+        errors:
+          - "文件 ~/prometheus/regras/loja.yml 还没有通过 promtool check rules"
+          - "Prometheus 还没有加载规则 LojaForaDoAr"
+      - name: "把商店停掉"
+        description: "从没触发过的规则，没人会信任。结束商店的进程（它运行的是 ~/loja/app.py 这个文件），然后跟踪告警 LojaForaDoAr，直到它变为已触发（firing）状态。"
+        success: "告警等待了 10 秒，然后触发了。只是它还停留在 Prometheus 内部：没有任何人收到通知。"
+        tips:
+          - title: "结束进程"
+            content: "pkill -f 文本 会结束命令行里包含这段文本的进程。ps aux 可以查看正在运行的进程。"
+          - title: "三种状态"
+            content: "告警一开始是未激活（inactive）；条件成立时变为等待中（pending）；只有持续满 for 指定的时间，才会变为已触发（firing）。"
+          - title: "跟踪告警"
+            content: "等待中和已触发的告警都会出现在 ALERTS 这条时间序列里：promtool query instant http://localhost:9090 ALERTS。"
+        errors:
+          - "告警 LojaForaDoAr 还没有触发"
+      - name: "让通知送达值班人员"
+        description: "负责发送通知的是 Alertmanager。它的配置已经写好，放在 ~/alertmanager/alertmanager.yml 里，会把所有通知发给值班人员，收到的内容都会记在 ~/plantao/avisos.log 里。在后台启动 Alertmanager，把数据存放在 ~/alertmanager/data，并配置 Prometheus 把告警发送到 localhost:9093。"
+        success: "Prometheus 决定是否存在告警，Alertmanager 决定通知谁，并负责分组和去重。值班人员收到了商店宕机的通知。"
+        tips:
+          - title: "启动"
+            content: "可执行文件叫 alertmanager，支持 --config.file 和 --storage.path 两个选项。像启动 Prometheus 时那样使用 nohup 和 &。启动之前，可以先用 amtool check-config 校验配置文件。"
+          - title: "把两者连起来"
+            content: "在 prometheus.yml 里，alerting 这一块下面有一个 alertmanagers 列表，每一项都有 static_configs 和 targets，写法和抓取用的 job 一样。"
+          - title: "确认"
+            content: "amtool alert query --alertmanager.url=http://localhost:9093 会列出 Alertmanager 收到的告警。"
+        errors:
+          - "Alertmanager 还没有从 Prometheus 收到告警 LojaForaDoAr"
+          - "值班人员还没有收到通知：~/plantao/avisos.log 里没有这条告警"
+      - name: "让商店恢复运行"
+        description: "故障已经处理。在后台重新启动商店进程 loja，并确认值班人员也收到了告警已恢复的通知。"
+        success: "不用任何人盯着屏幕，值班人员就收到了故障开始和结束的通知。好的告警会告诉你什么时候该行动，什么时候可以停手。"
+        tips:
+          - title: "启动"
+            content: "商店是一个 Python 程序：python3 ~/loja/app.py。用 nohup 和 & 让它持续运行。"
+          - title: "已恢复"
+            content: "条件不再成立时，Prometheus 会通知 Alertmanager，Alertmanager 再发出一条 status 为 resolved 的通知。"
+        errors:
+          - "商店在 localhost:8000 上还没有响应"
+          - "告警已恢复的通知还没有出现在 ~/plantao/avisos.log 里"
+      - name: "针对客户感受到的问题告警"
+        description: "商店在运行，不代表商店工作正常。在同一个文件里添加规则 LojaErrosAltos：对每一种支付方式（label pagamento），如果最近一分钟内有超过 20% 的订单（pedidos）以 status erro 结束，并且这种情况持续了 10 秒，就触发告警，同时带上 label severidade，值为 aviso。目前超出阈值的那种支付方式必须有这条告警，而且只有它有。"
+        success: "告警只针对 boleto 出现了，它丢掉了将近三分之一的订单。针对客户感受到的症状告警，能发现单靠一个 up 永远看不到的问题。"
+        tips:
+          - title: "指标"
+            content: "商店暴露的指标 loja_pedidos_total 带有 pagamento 和 status 两个 label。表达式是两个速率相除，按 pagamento 分组，再和 0.2 比较。"
+        errors:
+          - "Prometheus 还没有加载规则 LojaErrosAltos"
+          - "带 severidade aviso 的告警 LojaErrosAltos 应该只出现在错误超过 20% 的那种支付方式上（当前：{output}）"

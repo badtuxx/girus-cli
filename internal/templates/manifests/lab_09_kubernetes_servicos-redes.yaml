@@ -263,3 +263,275 @@ data:
           - command: "kubectl -n lab-redes get deploy estoque -o jsonpath='{.spec.template.spec.containers[0].ports[0].containerPort}' 2>/dev/null"
             expectedOutput: "8080"
             errorMessage: "O Deployment estoque foi alterado: o conserto é no Service"
+  i18n.en: |
+    title: "Who answers when someone calls"
+    description: "The Giropops pods are up, but nobody can talk to them. Create Services, use the cluster DNS, publish outside the cluster and find out why two Services do not deliver traffic."
+    groups:
+      services: services
+      pods: pods
+    tasks:
+      - name: "Give the catalog a fixed address"
+        description: "The catalogo Deployment has two pods, and each one has an IP that changes every time the pod is recreated. Create a Service named catalogo, on port 80, that delivers traffic to these pods."
+        success: "The Service got a fixed IP and two endpoints, one for each pod. If a pod is replaced, the list updates by itself."
+        tips:
+          - title: "Service"
+            content: "A Service is a stable address in front of a group of pods. It picks the pods by their labels, not by name."
+          - title: "Creating"
+            content: "kubectl expose deploy NAME --port=PORT creates a Service with the same name and the same selector as the Deployment."
+          - title: "Testing"
+            content: "The cliente pod is in the cluster for this: kubectl exec cliente -- wget -qO- -T 2 http://catalogo."
+        errors:
+          - "Waiting for a Service named catalogo on port 80"
+          - "The cliente pod does not get the catalog page at http://catalogo yet"
+      - name: "Find the full name"
+        description: "The short name catalogo only works from inside the same namespace. From the cliente pod, find the full name the cluster DNS gives the Service and save it to ~/dns.txt."
+        success: "With the full name, a pod in any namespace can find the catalog. The IP behind the name belongs to the Service, not to the pods."
+        tips:
+          - title: "Cluster DNS"
+            content: "Every Service gets a record in the internal DNS. Inside a pod, nslookup NAME queries that DNS. In the output, look for the line that starts with Name."
+          - title: "Format"
+            content: "The full name has the form SERVICE.NAMESPACE.svc.cluster.local."
+        errors:
+          - "Waiting for the full name of the catalogo Service in ~/dns.txt"
+      - name: "Payments is down"
+        description: "The payments team swears the pod is healthy, and it is. Even so, http://pagamentos does not answer. Find out why the pagamentos Service does not deliver traffic and fix it."
+        success: "The selector was looking for app=pagamento, without the s. A Service with no endpoints is almost always a selector that does not match the labels."
+        tips:
+          - title: "Follow the path"
+            content: "The request reaches the Service, and the Service passes it on to the endpoints. See how many endpoints it has in kubectl describe svc pagamentos."
+          - title: "Who picks the endpoints"
+            content: "Compare the Selector of the Service with the labels of the pod, in kubectl get pods --show-labels. A single different letter is enough."
+        errors:
+          - "The cliente pod still cannot open http://pagamentos"
+      - name: "Publish the catalog outside the cluster"
+        description: "The catalogo Service only exists inside the cluster. Create another Service, named catalogo-externo, of type NodePort, that leads to the same pods on port 80."
+        success: "The page came through the node IP, without going through the cluster DNS. NodePort is the base that LoadBalancer and Ingress are built on."
+        tips:
+          - title: "Types"
+            content: "ClusterIP is the default and only works inside the cluster. NodePort also opens a high port on every node, reachable from outside."
+          - title: "Creating"
+            content: "kubectl expose accepts --name and --type."
+          - title: "Testing"
+            content: "kubectl get svc shows the chosen port, after the colon. The node IP shows up in kubectl get nodes -o wide."
+        errors:
+          - "Waiting for a Service named catalogo-externo of type NodePort"
+          - "The catalogo-externo Service has {output} endpoints, and it should point to the 2 catalog pods"
+      - name: "It has an endpoint and does not answer"
+        description: "The estoque Service has an endpoint, the pod is ready, and http://estoque still refuses the connection. Find the cause and fix it, without touching the Deployment."
+        success: "The targetPort pointed to port 80, and estoque listens on 8080. Having endpoints is not enough: their port must be right too."
+        tips:
+          - title: "Where to look"
+            content: "The Service receives on one port and delivers on another. The second one must be the port the process really listens on, and the pod log tells you which one it is."
+        errors:
+          - "The cliente pod still cannot open http://estoque"
+          - "The estoque Deployment was changed: the fix is in the Service"
+    outputs:
+      "porta # para #": "port # to #"
+      "# endpoints": "endpoints: #"
+      "sem IP": "no IP"
+      "pronto": "ready"
+      "encerrando": "terminating"
+  i18n.es: |
+    title: "Quién atiende cuando alguien llama"
+    description: "Los pods de Giropops están en pie, pero nadie logra hablar con ellos. Cree Services, use el DNS del clúster, publique hacia afuera y descubra por qué dos Services no entregan el tráfico."
+    groups:
+      services: services
+      pods: pods
+    tasks:
+      - name: "Dele una dirección fija al catálogo"
+        description: "El Deployment catalogo tiene dos pods, y cada uno tiene una IP que cambia cada vez que se recrea. Cree un Service llamado catalogo, en el puerto 80, que entregue el tráfico a esos pods."
+        success: "El Service obtuvo una IP fija y dos endpoints, uno por cada pod. Si se reemplaza un pod, la lista se actualiza sola."
+        tips:
+          - title: "Service"
+            content: "El Service es una dirección estable delante de un grupo de pods. Elige los pods por sus labels, no por el nombre."
+          - title: "Crear"
+            content: "kubectl expose deploy NOMBRE --port=PUERTO crea un Service con el mismo nombre y el mismo selector que el Deployment."
+          - title: "Probar"
+            content: "El pod cliente está en el clúster para eso: kubectl exec cliente -- wget -qO- -T 2 http://catalogo."
+        errors:
+          - "Se espera un Service llamado catalogo en el puerto 80"
+          - "El pod cliente todavía no recibe la página del catálogo en http://catalogo"
+      - name: "Descubra el nombre completo"
+        description: "El nombre corto catalogo solo funciona para quien está en el mismo namespace. Descubra, desde el pod cliente, el nombre completo que el DNS del clúster le da al Service y guárdelo en ~/dns.txt."
+        success: "Con el nombre completo, un pod de cualquier namespace encuentra el catálogo. La IP detrás del nombre es la del Service, no la de los pods."
+        tips:
+          - title: "DNS del clúster"
+            content: "Todo Service recibe un registro en el DNS interno. Dentro de un pod, nslookup NOMBRE consulta ese DNS. En la salida, busque la línea que empieza con Name."
+          - title: "Formato"
+            content: "El nombre completo tiene la forma SERVICE.NAMESPACE.svc.cluster.local."
+        errors:
+          - "Se espera el nombre completo del Service catalogo en ~/dns.txt"
+      - name: "Pagos fuera de línea"
+        description: "El equipo de pagos jura que el pod está sano, y lo está. Aun así, http://pagamentos no responde. Descubra por qué el Service pagamentos no entrega el tráfico y arréglelo."
+        success: "El selector buscaba app=pagamento, sin la s. Un Service sin endpoints es casi siempre un selector que no coincide con los labels."
+        tips:
+          - title: "Siga el camino"
+            content: "La solicitud llega al Service, y el Service la pasa a los endpoints. Vea cuántos endpoints tiene con kubectl describe svc pagamentos."
+          - title: "Quién elige los endpoints"
+            content: "Compare el Selector del Service con los labels del pod, en kubectl get pods --show-labels. Basta una letra de diferencia."
+        errors:
+          - "El pod cliente todavía no logra abrir http://pagamentos"
+      - name: "Publique el catálogo hacia afuera"
+        description: "El Service catalogo solo existe dentro del clúster. Cree otro Service, llamado catalogo-externo, de tipo NodePort, que lleve a los mismos pods por el puerto 80."
+        success: "La página llegó por la IP del nodo, sin pasar por el DNS del clúster. NodePort es la base sobre la que se construyen LoadBalancer e Ingress."
+        tips:
+          - title: "Tipos"
+            content: "ClusterIP es el tipo por defecto y solo sirve dentro del clúster. NodePort abre además un puerto alto en cada nodo, accesible desde afuera."
+          - title: "Crear"
+            content: "kubectl expose acepta --name y --type."
+          - title: "Probar"
+            content: "kubectl get svc muestra el puerto elegido, después de los dos puntos. La IP del nodo aparece en kubectl get nodes -o wide."
+        errors:
+          - "Se espera un Service llamado catalogo-externo de tipo NodePort"
+          - "El Service catalogo-externo tiene {output} endpoints, y debería apuntar a los 2 pods del catálogo"
+      - name: "Tiene endpoint y no responde"
+        description: "El Service estoque tiene endpoint, el pod está listo, y aun así http://estoque rechaza la conexión. Encuentre la causa y arréglela, sin tocar el Deployment."
+        success: "El targetPort apuntaba al puerto 80, y estoque escucha en el 8080. Tener endpoints no basta: el puerto también tiene que ser el correcto."
+        tips:
+          - title: "Dónde mirar"
+            content: "El Service recibe en un puerto y entrega en otro. El segundo debe ser el puerto donde el proceso escucha de verdad, y el log del pod dice cuál es."
+        errors:
+          - "El pod cliente todavía no logra abrir http://estoque"
+          - "El Deployment estoque fue modificado: el arreglo va en el Service"
+    outputs:
+      "porta # para #": "puerto # a #"
+      "# endpoints": "endpoints: #"
+      "sem IP": "sin IP"
+      "pronto": "listo"
+      "encerrando": "terminando"
+  i18n.fr: |
+    title: "Qui répond quand quelqu'un appelle"
+    description: "Les pods de Giropops tournent, mais personne n'arrive à leur parler. Créez des Services, utilisez le DNS du cluster, publiez vers l'extérieur et trouvez pourquoi deux Services n'acheminent pas le trafic."
+    groups:
+      services: services
+      pods: pods
+    tasks:
+      - name: "Donnez une adresse fixe au catalogue"
+        description: "Le Deployment catalogo a deux pods, et chacun a une IP qui change à chaque recréation. Créez un Service nommé catalogo, sur le port 80, qui achemine le trafic vers ces pods."
+        success: "Le Service a reçu une IP fixe et deux endpoints, un par pod. Si un pod est remplacé, la liste se met à jour toute seule."
+        tips:
+          - title: "Service"
+            content: "Le Service est une adresse stable devant un groupe de pods. Il choisit les pods par leurs labels, pas par leur nom."
+          - title: "Créer"
+            content: "kubectl expose deploy NOM --port=PORT crée un Service avec le même nom et le même selector que le Deployment."
+          - title: "Tester"
+            content: "Le pod cliente est dans le cluster pour ça : kubectl exec cliente -- wget -qO- -T 2 http://catalogo."
+        errors:
+          - "En attente d'un Service nommé catalogo sur le port 80"
+          - "Le pod cliente ne reçoit pas encore la page du catalogue sur http://catalogo"
+      - name: "Trouvez le nom complet"
+        description: "Le nom court catalogo ne fonctionne que pour ceux qui sont dans le même namespace. Depuis le pod cliente, trouvez le nom complet que le DNS du cluster donne au Service et enregistrez-le dans ~/dns.txt."
+        success: "Avec le nom complet, un pod de n'importe quel namespace trouve le catalogue. L'IP derrière le nom est celle du Service, pas celle des pods."
+        tips:
+          - title: "DNS du cluster"
+            content: "Chaque Service reçoit un enregistrement dans le DNS interne. Dans un pod, nslookup NOM interroge ce DNS. Dans la sortie, cherchez la ligne qui commence par Name."
+          - title: "Format"
+            content: "Le nom complet a la forme SERVICE.NAMESPACE.svc.cluster.local."
+        errors:
+          - "En attente du nom complet du Service catalogo dans ~/dns.txt"
+      - name: "Paiements en panne"
+        description: "L'équipe des paiements jure que le pod est en bonne santé, et c'est vrai. Pourtant, http://pagamentos ne répond pas. Trouvez pourquoi le Service pagamentos n'achemine pas le trafic et réparez-le."
+        success: "Le selector cherchait app=pagamento, sans le s. Un Service sans endpoints, c'est presque toujours un selector qui ne correspond pas aux labels."
+        tips:
+          - title: "Suivez le chemin"
+            content: "La requête arrive au Service, et le Service la transmet aux endpoints. Regardez combien d'endpoints il a avec kubectl describe svc pagamentos."
+          - title: "Qui choisit les endpoints"
+            content: "Comparez le Selector du Service avec les labels du pod, dans kubectl get pods --show-labels. Une lettre de différence suffit."
+        errors:
+          - "Le pod cliente n'arrive pas encore à ouvrir http://pagamentos"
+      - name: "Publiez le catalogue vers l'extérieur"
+        description: "Le Service catalogo n'existe qu'à l'intérieur du cluster. Créez un autre Service, nommé catalogo-externo, de type NodePort, qui mène aux mêmes pods par le port 80."
+        success: "La page est arrivée par l'IP du nœud, sans passer par le DNS du cluster. NodePort est la base sur laquelle LoadBalancer et Ingress sont construits."
+        tips:
+          - title: "Types"
+            content: "ClusterIP est le type par défaut et ne fonctionne qu'à l'intérieur du cluster. NodePort ouvre en plus un port élevé sur chaque nœud, accessible de l'extérieur."
+          - title: "Créer"
+            content: "kubectl expose accepte --name et --type."
+          - title: "Tester"
+            content: "kubectl get svc affiche le port choisi, après les deux-points. L'IP du nœud apparaît dans kubectl get nodes -o wide."
+        errors:
+          - "En attente d'un Service nommé catalogo-externo de type NodePort"
+          - "Le Service catalogo-externo a {output} endpoints, et il devrait viser les 2 pods du catalogue"
+      - name: "Il a un endpoint et ne répond pas"
+        description: "Le Service estoque a un endpoint, le pod est prêt, et pourtant http://estoque refuse la connexion. Trouvez la cause et corrigez-la, sans toucher au Deployment."
+        success: "Le targetPort visait le port 80, et estoque écoute sur le 8080. Avoir des endpoints ne suffit pas : leur port doit aussi être le bon."
+        tips:
+          - title: "Où regarder"
+            content: "Le Service reçoit sur un port et transmet sur un autre. Le second doit être le port sur lequel le processus écoute vraiment, et le log du pod dit lequel."
+        errors:
+          - "Le pod cliente n'arrive pas encore à ouvrir http://estoque"
+          - "Le Deployment estoque a été modifié : la correction se fait dans le Service"
+    outputs:
+      "porta # para #": "port # vers #"
+      "# endpoints": "endpoints : #"
+      "sem IP": "sans IP"
+      "pronto": "prêt"
+      "encerrando": "en cours d'arrêt"
+  i18n.zh: |
+    title: "有人呼叫时，谁来应答"
+    description: "Giropops 的 pod 都在运行，却没有人能连上它们。创建 Service，使用集群 DNS，把服务发布到集群外，并找出为什么有两个 Service 不转发流量。"
+    groups:
+      services: services
+      pods: pods
+    tasks:
+      - name: "给商品目录一个固定地址"
+        description: "Deployment catalogo 有两个 pod，每个 pod 的 IP 在重建后都会变。创建一个名为 catalogo 的 Service，端口为 80，把流量转发给这些 pod。"
+        success: "Service 得到了一个固定 IP 和两个 endpoints，每个 pod 对应一个。如果某个 pod 被替换，列表会自动更新。"
+        tips:
+          - title: "Service"
+            content: "Service 是一组 pod 前面的稳定地址。它按 label 选择 pod，而不是按名称。"
+          - title: "创建"
+            content: "kubectl expose deploy NAME --port=PORT 会创建一个 Service，名称和 selector 都与 Deployment 相同。"
+          - title: "测试"
+            content: "集群里的 pod cliente 就是用来做这个的：kubectl exec cliente -- wget -qO- -T 2 http://catalogo。"
+        errors:
+          - "等待一个名为 catalogo、端口为 80 的 Service"
+          - "pod cliente 还不能从 http://catalogo 拿到商品目录页面"
+      - name: "找出完整名称"
+        description: "短名称 catalogo 只对同一个 namespace 里的访问者有效。从 pod cliente 里查出集群 DNS（cluster DNS）为这个 Service 提供的完整名称，并写入 ~/dns.txt。"
+        success: "有了完整名称，任何 namespace 里的 pod 都能找到商品目录。名称背后的 IP 是 Service 的，不是 pod 的。"
+        tips:
+          - title: "集群 DNS"
+            content: "每个 Service 都会在内部 DNS 里得到一条记录。在 pod 里，nslookup NAME 会查询这个 DNS。在输出中找以 Name 开头的那一行。"
+          - title: "格式"
+            content: "完整名称的形式是 SERVICE.NAMESPACE.svc.cluster.local。"
+        errors:
+          - "~/dns.txt 里还没有 Service catalogo 的完整名称"
+      - name: "支付服务挂了"
+        description: "支付团队保证 pod 是健康的，事实也确实如此。但 http://pagamentos 就是没有响应。找出 Service pagamentos 为什么不转发流量，并修好它。"
+        success: "selector 找的是 app=pagamento，少了一个 s。Service 没有 endpoints，几乎总是因为 selector 和 label 对不上。"
+        tips:
+          - title: "顺着路径查"
+            content: "请求先到 Service，Service 再转给 endpoints。用 kubectl describe svc pagamentos 看看它有多少个 endpoints。"
+          - title: "谁来选 endpoints"
+            content: "用 kubectl get pods --show-labels 对比 Service 的 Selector 和 pod 的 label。只差一个字母就够了。"
+        errors:
+          - "pod cliente 还打不开 http://pagamentos"
+      - name: "把商品目录发布到集群外"
+        description: "Service catalogo 只存在于集群内部。再创建一个名为 catalogo-externo 的 Service，类型为 NodePort，通过 80 端口通向同一批 pod。"
+        success: "页面是通过节点 IP 拿到的，没有经过集群 DNS。NodePort 是 LoadBalancer 和 Ingress 的基础。"
+        tips:
+          - title: "类型"
+            content: "ClusterIP 是默认类型，只在集群内部有效。NodePort 还会在每个节点上打开一个高位端口，可以从外部访问。"
+          - title: "创建"
+            content: "kubectl expose 支持 --name 和 --type 选项。"
+          - title: "测试"
+            content: "kubectl get svc 会显示选中的端口，在冒号后面。节点 IP 可以在 kubectl get nodes -o wide 中看到。"
+        errors:
+          - "等待一个名为 catalogo-externo、类型为 NodePort 的 Service"
+          - "Service catalogo-externo 有 {output} 个 endpoints，它应该指向商品目录的 2 个 pod"
+      - name: "有 endpoint 却不响应"
+        description: "Service estoque 有 endpoint，pod 也已就绪，但 http://estoque 还是拒绝连接。找出原因并修复，不要改动 Deployment。"
+        success: "targetPort 指向 80 端口，而 estoque 监听的是 8080。有 endpoints 还不够：端口也得对。"
+        tips:
+          - title: "看哪里"
+            content: "Service 在一个端口上接收，再转发到另一个端口。后者必须是进程真正监听的端口，pod 的日志会告诉你是哪一个。"
+        errors:
+          - "pod cliente 还打不开 http://estoque"
+          - "Deployment estoque 被改动了：要修的是 Service"
+    outputs:
+      "porta # para #": "端口 # 转发到 #"
+      "# endpoints": "# 个 endpoints"
+      "sem IP": "无 IP"
+      "pronto": "就绪"
+      "encerrando": "正在终止"

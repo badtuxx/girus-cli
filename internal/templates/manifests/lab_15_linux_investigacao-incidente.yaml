@@ -240,3 +240,331 @@ data:
           - command: "curl -s -m 3 127.0.0.1:8080/saude | head -1"
             expectedOutput: "ok"
             errorMessage: "/saude ainda não responde ok. Resposta: {output}"
+  i18n.en: |
+    title: "Three in the morning: the server is sick"
+    description: "High CPU, a full disk and the checkout down, all on the same server. Investigate each symptom down to its cause, without rebooting the machine and without taking down what works."
+    groups:
+      processos: processes
+      recursos: resources
+      serviços: services
+    outputs:
+      "carga": "load"
+      "porta 8080": "port 8080"
+      "esta versao foi desativada": "this version has been deactivated"
+      "banco inacessivel em": "database unreachable at"
+      "# no último minuto": "# over the last minute"
+      "PID #, #% de CPU": "PID #, #% CPU"
+      "ninguém responde": "nobody answers"
+      "#% usado": "#% used"
+      "código #": "code #"
+      "livres": "free"
+      "parado": "not running"
+    tasks:
+      - name: "Unmask the CPU process"
+        description: "A process is using almost half a CPU and looks like it belongs to the kernel. Find out which program is behind it and write the full path of the executable to ~/suspeito.txt."
+        success: "An executable hidden in /var/tmp, with a kernel name. It is the favorite disguise of cryptocurrency miners."
+        tips:
+          - title: "Too good to be the kernel"
+            content: "Kernel threads show up in square brackets, have PID 2 as their parent and zero memory. Compare that with the columns of ps -ef and ps aux."
+          - title: "The name lies, /proc does not"
+            content: "A process can change its own name. But /proc/PID/exe is a link to the file that is really running."
+        errors:
+          - "Waiting for the path of the executable in ~/suspeito.txt"
+          - "The path in ~/suspeito.txt is not the path of the program that is using the CPU"
+      - name: "Remove it and do not let it come back"
+        description: "Stop the program and delete its directory. If you only stop it, it comes back within a minute: find the scheduled job that starts it and remove that too."
+        success: "Scheduled job, process and files: all three have to go. In a real case, you would still have to find out how it got in and change the passwords."
+        tips:
+          - title: "Who starts it"
+            content: "cron runs jobs every minute. crontab -l only shows yours: the system has others in /etc/crontab and /etc/cron.d."
+          - title: "Follow the trail"
+            content: "grep -r TEXT DIRECTORY searches inside every file. You already know part of the program's path."
+          - title: "The order"
+            content: "Remove the scheduled job first, then stop the process and delete the files."
+        errors:
+          - "There is still a scheduled job that brings the program back"
+          - "The program is still running"
+          - "The program's files are still on the disk"
+      - name: "The space nobody is using"
+        description: "df shows /var/log/giropops almost full, and ls shows one tiny file. Find out what is holding the space and free it, until usage is below 50%. At the end, /opt/giropops/coletor must be running."
+        success: "Someone deleted the log while the process was still writing to it. The right way is to empty the file or use logrotate, which notifies the process."
+        tips:
+          - title: "Deleted, but not released"
+            content: "A deleted file only frees space when the last process holding it open closes it."
+          - title: "Who is holding it"
+            content: "lsof +L1 lists open files that no longer have a name in any directory. The SIZE/OFF column shows the size."
+          - title: "Restarting a service by hand"
+            content: "Stop the process and start it again, detached from the terminal: setsid PROGRAM >/dev/null 2>&1 &"
+        errors:
+          - "The log disk is at {output}% usage. It must be below 50%"
+          - "Exactly one coletor process must be running. Processes now: {output}"
+      - name: "Someone is on my port"
+        description: "The checkout 2.4 program (/opt/giropops/checkout) does not start, and whoever answers on port 8080 returns an error. Find out who is holding the port, stop it and leave checkout 2.4 running on it, in the background."
+        success: "The old version was never stopped in the last deploy. A port in use is almost always a forgotten process."
+        tips:
+          - title: "Try it and read"
+            content: "Run the program in the foreground. The message says what was missing."
+          - title: "The owner of the port"
+            content: "ss -tlnp lists the listening ports and the process on each one. lsof -i :8080 shows it too."
+          - title: "In the background"
+            content: "setsid /opt/giropops/checkout >/tmp/checkout.log 2>&1 & starts it and keeps the messages in a file."
+        errors:
+          - "checkout 2.4 is not answering on port 8080 yet. Response: {output}"
+      - name: "The last cause"
+        description: "The checkout is up, but it is still not selling: http://localhost:8080/saude answers 503. Find out why, fix the configuration in /etc/giropops and make /saude answer ok. The database, banco, is working: do not touch it."
+        success: "Four different causes on the same server, and none of them would have been solved by rebooting the machine. You followed the evidence, one piece at a time."
+        tips:
+          - title: "Start with the message"
+            content: "curl localhost:8080/saude says who the checkout tried to talk to, and at which address."
+          - title: "Check the other side"
+            content: "If banco is running, which port is it listening on? ss -tlnp answers that."
+          - title: "When the configuration takes effect"
+            content: "This program reads the file only at startup. After fixing it, stop the program and start it again."
+        errors:
+          - "banco stopped or changed port. Start it again with setsid /opt/giropops/banco &"
+          - "/saude does not answer ok yet. Response: {output}"
+  i18n.es: |
+    title: "Tres de la mañana: el servidor está enfermo"
+    description: "CPU alta, disco lleno y el checkout caído, todo en el mismo servidor. Investigue cada síntoma hasta la causa, sin reiniciar la máquina y sin tumbar lo que funciona."
+    groups:
+      processos: procesos
+      recursos: recursos
+      serviços: servicios
+    outputs:
+      "porta 8080": "puerto 8080"
+      "esta versao foi desativada": "esta versión fue desactivada"
+      "banco inacessivel em": "base de datos inaccesible en"
+      "# no último minuto": "# en el último minuto"
+      "ninguém responde": "nadie responde"
+      "livres": "libres"
+      "parado": "detenido"
+    tasks:
+      - name: "Desenmascare el proceso de la CPU"
+        description: "Un proceso usa casi la mitad de una CPU y parece ser del kernel. Descubra qué programa está detrás de él y escriba en ~/suspeito.txt la ruta completa del ejecutable."
+        success: "Un ejecutable escondido en /var/tmp, con nombre de kernel. Es el disfraz preferido de los mineros de criptomonedas."
+        tips:
+          - title: "Demasiado bueno para ser kernel"
+            content: "Los hilos del kernel aparecen entre corchetes, tienen el PID 2 como padre y memoria cero. Compare eso con las columnas de ps -ef y de ps aux."
+          - title: "El nombre miente, /proc no"
+            content: "Un proceso puede cambiar su propio nombre. Pero /proc/PID/exe es un enlace al archivo que se está ejecutando de verdad."
+        errors:
+          - "Esperando la ruta del ejecutable en ~/suspeito.txt"
+          - "La ruta en ~/suspeito.txt no es la del programa que usa la CPU"
+      - name: "Elimínelo y no deje que vuelva"
+        description: "Termine el programa y borre su directorio. Si solo lo termina, vuelve en menos de un minuto: descubra la tarea programada que lo inicia y quítela también."
+        success: "Tarea programada, proceso y archivos: los tres tienen que salir. En un caso real, todavía faltaría descubrir cómo entró y cambiar las contraseñas."
+        tips:
+          - title: "Quién lo inicia"
+            content: "cron ejecuta tareas cada minuto. crontab -l solo muestra las suyas: el sistema tiene otras en /etc/crontab y /etc/cron.d."
+          - title: "Siga el rastro"
+            content: "grep -r TEXTO DIRECTORIO busca dentro de todos los archivos. Usted ya conoce un tramo de la ruta del programa."
+          - title: "El orden"
+            content: "Quite primero la tarea programada, después termine el proceso y borre los archivos."
+        errors:
+          - "Todavía hay una tarea programada que trae el programa de vuelta"
+          - "El programa todavía está en ejecución"
+          - "Los archivos del programa todavía están en el disco"
+      - name: "El espacio que nadie ocupa"
+        description: "df muestra /var/log/giropops casi lleno, y ls muestra un archivo minúsculo. Descubra qué retiene el espacio y libérelo, hasta que el uso quede por debajo del 50%. Al final, /opt/giropops/coletor debe estar en ejecución."
+        success: "Alguien borró el log con el proceso todavía escribiendo en él. Lo correcto es vaciar el archivo o usar logrotate, que avisa al proceso."
+        tips:
+          - title: "Borrado, pero no liberado"
+            content: "Un archivo borrado solo libera espacio cuando el último proceso que lo mantiene abierto lo cierra."
+          - title: "Quién lo retiene"
+            content: "lsof +L1 lista archivos abiertos que ya no tienen nombre en ningún directorio. La columna SIZE/OFF muestra el tamaño."
+          - title: "Reiniciar un servicio a mano"
+            content: "Termine el proceso e inícielo de nuevo, desconectado de la terminal: setsid PROGRAMA >/dev/null 2>&1 &"
+        errors:
+          - "El disco de los logs está al {output}% de uso. Debe quedar por debajo del 50%"
+          - "coletor debe estar en ejecución, una sola vez. Procesos ahora: {output}"
+      - name: "Alguien está en mi puerto"
+        description: "El checkout 2.4 (/opt/giropops/checkout) no arranca, y quien responde en el puerto 8080 devuelve error. Descubra quién ocupa el puerto, termínelo y deje el checkout 2.4 en ejecución en ese puerto, en segundo plano."
+        success: "La versión antigua nunca se terminó en el último deploy. Un puerto ocupado casi siempre es un proceso olvidado."
+        tips:
+          - title: "Intente y lea"
+            content: "Ejecute el programa en primer plano. El mensaje dice qué faltó."
+          - title: "El dueño del puerto"
+            content: "ss -tlnp lista los puertos en escucha y el proceso de cada uno. lsof -i :8080 también lo muestra."
+          - title: "En segundo plano"
+            content: "setsid /opt/giropops/checkout >/tmp/checkout.log 2>&1 & lo inicia y guarda los mensajes en un archivo."
+        errors:
+          - "En el puerto 8080 todavía no responde el checkout 2.4. Respuesta: {output}"
+      - name: "La última causa"
+        description: "El checkout está en línea, pero todavía no vende: http://localhost:8080/saude responde 503. Descubra el motivo, corrija la configuración en /etc/giropops y haga que /saude responda ok. La base de datos, banco, está funcionando: no la toque."
+        success: "Cuatro causas distintas en el mismo servidor, y ninguna se resolvía reiniciando la máquina. Usted siguió las evidencias, una a la vez."
+        tips:
+          - title: "Empiece por el mensaje"
+            content: "curl localhost:8080/saude dice con quién intentó hablar el checkout, y en qué dirección."
+          - title: "Revise el otro lado"
+            content: "Si banco está en ejecución, ¿en qué puerto escucha? ss -tlnp lo responde."
+          - title: "Cuándo se aplica la configuración"
+            content: "Este programa lee el archivo solo al iniciar. Después de corregir, termínelo e inícielo de nuevo."
+        errors:
+          - "banco se detuvo o cambió de puerto. Inícielo de nuevo con setsid /opt/giropops/banco &"
+          - "/saude todavía no responde ok. Respuesta: {output}"
+  i18n.fr: |
+    title: "Trois heures du matin : le serveur est malade"
+    description: "CPU élevé, disque plein et checkout hors service, le tout sur le même serveur. Remontez de chaque symptôme jusqu'à sa cause, sans redémarrer la machine et sans faire tomber ce qui fonctionne."
+    groups:
+      processos: processus
+      recursos: ressources
+      serviços: services
+    outputs:
+      "carga": "charge"
+      "porta 8080": "port 8080"
+      "esta versao foi desativada": "cette version a été désactivée"
+      "banco inacessivel em": "base de données inaccessible sur"
+      "# no último minuto": "# sur la dernière minute"
+      "PID #, #% de CPU": "PID #, # % de CPU"
+      "ninguém responde": "personne ne répond"
+      "#% usado": "# % utilisé"
+      "código #": "code #"
+      "livres": "libres"
+      "parado": "à l'arrêt"
+    tasks:
+      - name: "Démasquez le processus qui prend le CPU"
+        description: "Un processus utilise presque la moitié d'un CPU et semble appartenir au noyau. Trouvez quel programme se cache derrière lui et écrivez dans ~/suspeito.txt le chemin complet de l'exécutable."
+        success: "Un exécutable caché dans /var/tmp, avec un nom de noyau. C'est le déguisement préféré des mineurs de cryptomonnaie."
+        tips:
+          - title: "Trop beau pour être le noyau"
+            content: "Les threads du noyau apparaissent entre crochets, ont le PID 2 comme parent et une mémoire à zéro. Comparez cela avec les colonnes de ps -ef et de ps aux."
+          - title: "Le nom ment, /proc non"
+            content: "Un processus peut changer son propre nom. Mais /proc/PID/exe est un lien vers le fichier qui tourne réellement."
+        errors:
+          - "En attente du chemin de l'exécutable dans ~/suspeito.txt"
+          - "Le chemin dans ~/suspeito.txt n'est pas celui du programme qui utilise le CPU"
+      - name: "Éliminez-le et empêchez-le de revenir"
+        description: "Arrêtez le programme et supprimez son répertoire. Si vous vous contentez de l'arrêter, il revient en moins d'une minute : trouvez la tâche planifiée qui le lance et supprimez-la aussi."
+        success: "Tâche planifiée, processus et fichiers : les trois doivent disparaître. Dans un cas réel, il resterait à découvrir comment il est entré et à changer les mots de passe."
+        tips:
+          - title: "Qui le lance"
+            content: "cron exécute des tâches toutes les minutes. crontab -l ne montre que les vôtres : le système en a d'autres dans /etc/crontab et /etc/cron.d."
+          - title: "Suivez la piste"
+            content: "grep -r TEXTE RÉPERTOIRE cherche dans tous les fichiers. Vous connaissez déjà une partie du chemin du programme."
+          - title: "L'ordre"
+            content: "Supprimez d'abord la tâche planifiée, puis arrêtez le processus et supprimez les fichiers."
+        errors:
+          - "Il reste une tâche planifiée qui fait revenir le programme"
+          - "Le programme tourne encore"
+          - "Les fichiers du programme sont encore sur le disque"
+      - name: "L'espace que personne n'occupe"
+        description: "df montre /var/log/giropops presque plein, et ls montre un fichier minuscule. Trouvez ce qui retient l'espace et libérez-le, jusqu'à ce que l'utilisation passe sous 50 %. À la fin, /opt/giropops/coletor doit tourner."
+        success: "Quelqu'un a supprimé le log alors que le processus y écrivait encore. La bonne méthode est de vider le fichier ou d'utiliser logrotate, qui prévient le processus."
+        tips:
+          - title: "Supprimé, mais pas libéré"
+            content: "Un fichier supprimé ne libère de l'espace que lorsque le dernier processus qui le garde ouvert le ferme."
+          - title: "Qui le retient"
+            content: "lsof +L1 liste les fichiers ouverts qui n'ont plus de nom dans aucun répertoire. La colonne SIZE/OFF indique la taille."
+          - title: "Redémarrer un service à la main"
+            content: "Arrêtez le processus et relancez-le, détaché du terminal : setsid PROGRAMME >/dev/null 2>&1 &"
+        errors:
+          - "Le disque des logs est à {output} % d'utilisation. Il doit passer sous 50 %"
+          - "coletor doit tourner, une seule fois. Processus actuellement : {output}"
+      - name: "Quelqu'un occupe mon port"
+        description: "Le checkout 2.4 (/opt/giropops/checkout) ne démarre pas, et celui qui répond sur le port 8080 renvoie une erreur. Trouvez qui occupe le port, arrêtez-le et laissez le checkout 2.4 tourner dessus, en arrière-plan."
+        success: "L'ancienne version n'a jamais été arrêtée lors du dernier déploiement. Un port occupé, c'est presque toujours un processus oublié."
+        tips:
+          - title: "Essayez et lisez"
+            content: "Lancez le programme au premier plan. Le message dit ce qui a manqué."
+          - title: "Le propriétaire du port"
+            content: "ss -tlnp liste les ports en écoute et le processus de chacun. lsof -i :8080 le montre aussi."
+          - title: "En arrière-plan"
+            content: "setsid /opt/giropops/checkout >/tmp/checkout.log 2>&1 & le lance et garde les messages dans un fichier."
+        errors:
+          - "Sur le port 8080, ce n'est pas encore le checkout 2.4 qui répond. Réponse : {output}"
+      - name: "La dernière cause"
+        description: "Le checkout est en ligne, mais il ne vend toujours pas : http://localhost:8080/saude répond 503. Trouvez pourquoi, corrigez la configuration dans /etc/giropops et faites répondre ok à /saude. La base de données, banco, fonctionne : n'y touchez pas."
+        success: "Quatre causes différentes sur le même serveur, et aucune ne se réglait en redémarrant la machine. Vous avez suivi les indices, un par un."
+        tips:
+          - title: "Commencez par le message"
+            content: "curl localhost:8080/saude dit à qui le checkout a essayé de parler, et à quelle adresse."
+          - title: "Vérifiez l'autre côté"
+            content: "Si banco tourne, sur quel port écoute-t-il ? ss -tlnp répond."
+          - title: "Quand la configuration s'applique"
+            content: "Ce programme ne lit le fichier qu'au démarrage. Après la correction, arrêtez-le et relancez-le."
+        errors:
+          - "banco s'est arrêté ou a changé de port. Relancez-le avec setsid /opt/giropops/banco &"
+          - "/saude ne répond pas encore ok. Réponse : {output}"
+  i18n.zh: |
+    title: "凌晨三点：服务器病了"
+    description: "CPU 飙高，磁盘写满，checkout 也挂了，全都发生在同一台服务器上。顺着每个症状查到原因，不要重启机器，也不要影响还在正常工作的服务。"
+    groups:
+      processos: 进程
+      recursos: 资源
+      serviços: 服务
+    outputs:
+      "carga": "负载"
+      "porta 8080": "端口 8080"
+      "esta versao foi desativada": "此版本已停用"
+      "banco inacessivel em": "数据库无法访问，地址"
+      "# no último minuto": "最近一分钟 #"
+      "PID #, #% de CPU": "PID #，CPU #%"
+      "ninguém responde": "无人应答"
+      "#% usado, ": "已用 #%，"
+      "código #": "状态码 #"
+      "livres": "可用"
+      "parado": "未运行"
+    tasks:
+      - name: "揭开占用 CPU 的进程的真面目"
+        description: "有个进程占用了将近半个 CPU，看起来像是内核的进程。找出它背后到底是哪个程序，把可执行文件的完整路径写入 ~/suspeito.txt。"
+        success: "一个藏在 /var/tmp 里的可执行文件，起了个内核的名字。这是挖矿程序最爱用的伪装。"
+        tips:
+          - title: "太像内核，反而可疑"
+            content: "内核线程显示在方括号里，父进程是 PID 2，内存为零。拿这些特征和 ps -ef、ps aux 的各列对比一下。"
+          - title: "名字会说谎，/proc 不会"
+            content: "进程可以修改自己的名字。但 /proc/PID/exe 是一个链接，指向真正在运行的文件。"
+        errors:
+          - "等待你把可执行文件的路径写入 ~/suspeito.txt"
+          - "~/suspeito.txt 中的路径不是占用 CPU 的那个程序的路径"
+      - name: "清除它，并且不让它回来"
+        description: "结束这个程序，并删除它的目录。如果只是结束它，不到一分钟它就会回来：找出启动它的定时任务，一并删除。"
+        success: "定时任务、进程和文件：三样都得清掉。在真实场景中，还要查清它是怎么进来的，并更换密码。"
+        tips:
+          - title: "谁在启动它"
+            content: "cron 每分钟都会运行任务。crontab -l 只显示你自己的任务：系统还有别的任务，在 /etc/crontab 和 /etc/cron.d 里。"
+          - title: "顺着痕迹找"
+            content: "grep -r 文本 目录 会在所有文件里搜索。你已经知道这个程序路径的一部分了。"
+          - title: "顺序"
+            content: "先删除定时任务，再结束进程，最后删除文件。"
+        errors:
+          - "还有定时任务会把这个程序带回来"
+          - "这个程序还在运行"
+          - "这个程序的文件还在磁盘上"
+      - name: "没有人占用的空间"
+        description: "df 显示 /var/log/giropops 快满了，而 ls 只显示一个很小的文件。找出是什么占着空间并把它释放出来，直到使用率低于 50%。最后，/opt/giropops/coletor 必须在运行。"
+        success: "有人在进程还在写入的时候删掉了日志。正确的做法是清空文件，或者使用 logrotate，它会通知进程。"
+        tips:
+          - title: "删了，但没有释放"
+            content: "被删除的文件，要等最后一个打开它的进程把它关闭，才会释放空间。"
+          - title: "谁在占着它"
+            content: "lsof +L1 列出已经打开、但在任何目录中都没有名字的文件。SIZE/OFF 列显示大小。"
+          - title: "手动重启服务"
+            content: "结束进程，再以脱离终端的方式重新启动：setsid 程序 >/dev/null 2>&1 &"
+        errors:
+          - "日志磁盘的使用率是 {output}%。需要低于 50%"
+          - "coletor 必须在运行，而且只能有一个。现在的进程数：{output}"
+      - name: "有人占了我的端口"
+        description: "checkout 2.4（/opt/giropops/checkout）启动不了，而在 8080 端口上应答的程序返回的是错误。找出是谁占用了这个端口，结束它，然后让 checkout 2.4 在这个端口上以后台方式运行。"
+        success: "上次部署时，旧版本一直没有被结束。端口被占用，几乎总是因为有个被遗忘的进程。"
+        tips:
+          - title: "试一下，读报错"
+            content: "在前台运行这个程序。报错信息会告诉你缺了什么。"
+          - title: "端口的主人"
+            content: "ss -tlnp 列出正在监听的端口以及各自的进程。lsof -i :8080 也能看到。"
+          - title: "放到后台"
+            content: "setsid /opt/giropops/checkout >/tmp/checkout.log 2>&1 & 启动它，并把消息保存到文件里。"
+        errors:
+          - "在 8080 端口上应答的还不是 checkout 2.4。响应：{output}"
+      - name: "最后一个原因"
+        description: "checkout 已经上线，但还是卖不了东西：http://localhost:8080/saude 返回 503。找出原因，修正 /etc/giropops 中的配置，让 /saude 返回 ok。数据库 banco 运行正常，不要动它。"
+        success: "同一台服务器上有四个不同的原因，没有一个能靠重启机器解决。你顺着证据，一个一个地查了下去。"
+        tips:
+          - title: "从报错信息入手"
+            content: "curl localhost:8080/saude 会告诉你 checkout 试图和谁通信，用的是哪个地址。"
+          - title: "检查另一头"
+            content: "如果 banco 在运行，它监听的是哪个端口？ss -tlnp 会告诉你。"
+          - title: "配置什么时候生效"
+            content: "这个程序只在启动时读取配置文件。改好之后，结束它再重新启动。"
+        errors:
+          - "banco 停了，或者换了端口。用 setsid /opt/giropops/banco & 重新启动"
+          - "/saude 还没有返回 ok。响应：{output}"

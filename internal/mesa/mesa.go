@@ -29,13 +29,13 @@ const (
 
 var (
 	// ErrLoggedOut indica que não há conta ligada, ou que o token deixou de valer
-	ErrLoggedOut = errors.New("nenhuma conta da MESA ligada")
+	ErrLoggedOut = errors.New(common.Tr("nenhuma conta da MESA ligada"))
 	// ErrDenied indica que o aluno negou o pedido na MESA
-	ErrDenied = errors.New("pedido negado na MESA")
+	ErrDenied = errors.New(common.Tr("pedido negado na MESA"))
 	// ErrExpired indica que o código venceu antes de ser confirmado
-	ErrExpired = errors.New("o código venceu")
+	ErrExpired = errors.New(common.Tr("o código venceu"))
 	// ErrUnavailable indica que o login ainda não está disponível na MESA
-	ErrUnavailable = errors.New("o login pelo girus ainda não está disponível na MESA")
+	ErrUnavailable = errors.New(common.Tr("o login pelo girus ainda não está disponível na MESA"))
 
 	// O token nunca segue um redirecionamento: a resposta 3xx é tratada como erro,
 	// e o cabeçalho Authorization não chega a outro endereço nem a HTTP.
@@ -95,7 +95,7 @@ func BaseURL() (string, error) {
 		return defaultURL, nil
 	}
 	if !trusted(raw) {
-		return "", fmt.Errorf("GIRUS_MESA_URL precisa ser um endereço https: %q", raw)
+		return "", fmt.Errorf(common.Tr("GIRUS_MESA_URL precisa ser um endereço https: %q"), raw)
 	}
 	return raw, nil
 }
@@ -160,7 +160,7 @@ func call(ctx context.Context, method, base, path, token string, body, into any)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return 0, "", errors.New("não foi possível falar com a MESA. Confira a conexão com a internet")
+		return 0, "", errors.New(common.Tr("não foi possível falar com a MESA. Confira a conexão com a internet"))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -174,7 +174,7 @@ func call(ctx context.Context, method, base, path, token string, body, into any)
 	}
 	if into != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, into); err != nil {
-			return resp.StatusCode, "", errors.New("a MESA respondeu em um formato inesperado")
+			return resp.StatusCode, "", errors.New(common.Tr("a MESA respondeu em um formato inesperado"))
 		}
 	}
 	return resp.StatusCode, "", nil
@@ -187,11 +187,11 @@ func unexpected(status int, code string) error {
 	case status == http.StatusNotFound:
 		return ErrUnavailable
 	case code == "practice_limit":
-		return errors.New("o seu perfil chegou ao limite de laboratórios registrados")
+		return errors.New(common.Tr("o seu perfil chegou ao limite de laboratórios registrados"))
 	case status == http.StatusTooManyRequests:
-		return errors.New("muitas tentativas. Espere um minuto e tente de novo")
+		return errors.New(common.Tr("muitas tentativas. Espere um minuto e tente de novo"))
 	}
-	return fmt.Errorf("a MESA recusou o pedido (HTTP %d %s)", status, code)
+	return fmt.Errorf(common.Tr("a MESA recusou o pedido (HTTP %d %s)"), status, code)
 }
 
 // Start pede um código de login
@@ -212,7 +212,7 @@ func Start(ctx context.Context, version string) (string, Device, error) {
 	// O código vai para a tela e os endereços para o navegador: só o formato esperado,
 	// e só endereços da mesma MESA que respondeu
 	if device.DeviceCode == "" || !userCode.MatchString(device.UserCode) || !sameSite(base, device.VerificationURI) || (device.CompleteURI != "" && !sameSite(base, device.CompleteURI)) {
-		return "", Device{}, errors.New("a MESA respondeu com um pedido de login inválido")
+		return "", Device{}, errors.New(common.Tr("a MESA respondeu com um pedido de login inválido"))
 	}
 	if device.Interval < 1 || device.Interval > 60 {
 		device.Interval = 5
@@ -273,7 +273,7 @@ func (s *Session) Me(ctx context.Context) (Profile, error) {
 		profile.Nick = profile.Name
 	}
 	if profile.Nick == "" {
-		profile.Nick = "Aluno da LINUXtips"
+		profile.Nick = common.Tr("Aluno da LINUXtips")
 	}
 	if profile.ProfileURL != "" && !sameSite(s.URL, profile.ProfileURL) {
 		profile.ProfileURL = ""

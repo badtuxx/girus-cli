@@ -2,12 +2,17 @@ package helpers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/schollz/progressbar/v3"
 )
 
@@ -34,7 +39,7 @@ func OpenBrowser(url string) error {
 
 	// Só páginas web: nada de file:, de esquemas de aplicativos nem de opções
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
-		return fmt.Errorf("endereço que não é http nem https: %q", url)
+		return fmt.Errorf(common.Tr("endereço que não é http nem https: %q"), url)
 	}
 
 	switch runtime.GOOS {
@@ -46,10 +51,49 @@ func OpenBrowser(url string) error {
 		// Sem passar pelo cmd, que expandiria %VARIAVEL% e interpretaria & no endereço
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	default:
-		return fmt.Errorf("não foi possível abrir o navegador (sistema operacional não suportado)")
+		return errors.New(common.Tr("não foi possível abrir o navegador (sistema operacional não suportado)"))
 	}
 
 	return cmd.Start()
+}
+
+// OpenLocalPage abre no navegador uma página HTML gravada nesta máquina. É separada
+// de OpenBrowser de propósito: aquela só aceita endereços web, e esta só aceita o
+// caminho completo de um arquivo .html comum, nunca um endereço ou um atalho.
+func OpenLocalPage(path string) error {
+	address, err := localPageAddress(path)
+	if err != nil {
+		return err
+	}
+
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "linux":
+		cmd = exec.Command("xdg-open", address)
+	case "darwin":
+		cmd = exec.Command("open", address)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", address)
+	default:
+		return errors.New(common.Tr("não foi possível abrir o navegador (sistema operacional não suportado)"))
+	}
+	return cmd.Start()
+}
+
+// localPageAddress confere o caminho de uma página local e devolve o endereço file:
+// dela. Só confere: não abre nada.
+func localPageAddress(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Ext(path) != ".html" {
+		return "", fmt.Errorf(common.Tr("caminho que não é o de uma página local: %q"), path)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf(common.Tr("a página local não existe ou não é um arquivo comum: %q"), path)
+	}
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed // C:/pasta vira /C:/pasta
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String(), nil
 }
 
 // checkPortForwardNeeded verifica se o port-forward para o backend precisa ser reconfigurado

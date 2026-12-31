@@ -34,3 +34,12 @@ func TestPortForwardCommandUsesAddress(t *testing.T) {
 		t.Errorf("comando inesperado: %s", cmd)
 	}
 }
+
+// O port-forward vai sempre para o cluster do Girus: com outro contexto atual no
+// kubectl, ele abriria as portas para o cluster errado.
+func TestPortForwardCommandIsPinnedToTheGirusCluster(t *testing.T) {
+	cmd := portForwardCommand("girus", "girus-frontend", "8000:80", "localhost")
+	if !strings.HasPrefix(cmd, "kubectl --context "+Context+" port-forward ") {
+		t.Errorf("comando sem o contexto do Girus: %s", cmd)
+	}
+}
