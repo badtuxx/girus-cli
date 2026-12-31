@@ -207,20 +207,20 @@ Você confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo
 Depois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:
 vão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
 Como foi cada tarefa e os comandos digitados só vão se você marcar isso na página de
-confirmação. Veja o que vale com girus privacy.`,
+confirmação. Veja o que vale com girus mesa privacy.`,
 		`Conecta el Girus de esta máquina a su cuenta en MESA, la plataforma de formación de LINUXtips.
 
 Usted confirma el acceso en el navegador, ya en su cuenta: la contraseña nunca pasa por la terminal.
 Después del login, los laboratorios que concluya aquí entran en su perfil como práctica:
 se envían el nombre del laboratorio, la tecnología, cuándo terminó, la duración y cuántas tareas y pistas.
 Cómo fue cada tarea y los comandos escritos solo se envían si usted lo marca en la página de
-confirmación. Vea lo que se aplica con girus privacy.`),
+confirmación. Vea lo que se aplica con girus mesa privacy.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := cmd.Context()
 		if session, err := mesa.Load(); err == nil {
-			fmt.Printf(common.T("Você já está ligado como %s. Para trocar de conta, rode girus logout antes.\n", "Ya está conectado como %s. Para cambiar de cuenta, ejecute girus logout antes.\n"), account(session.Profile))
+			fmt.Printf(common.T("Você já está ligado como %s. Para trocar de conta, rode girus mesa logout antes.\n", "Ya está conectado como %s. Para cambiar de cuenta, ejecute girus mesa logout antes.\n"), account(session.Profile))
 			return nil
 		}
 		// Um token de outro endereço da MESA não fica para trás, valendo sem ninguém ver
@@ -254,7 +254,7 @@ confirmación. Vea lo que se aplica con girus privacy.`),
 		case errors.Is(err, mesa.ErrDenied):
 			return errors.New(common.T("o pedido foi negado na MESA. Nada foi ligado", "la solicitud fue rechazada en MESA. No se conectó nada"))
 		case errors.Is(err, mesa.ErrExpired):
-			return errors.New(common.T("o código venceu. Rode girus login de novo", "el código venció. Ejecute girus login de nuevo"))
+			return errors.New(common.T("o código venceu. Rode girus mesa login de novo", "el código venció. Ejecute girus mesa login de nuevo"))
 		case err != nil:
 			return err
 		}
@@ -270,7 +270,7 @@ confirmación. Vea lo que se aplica con girus privacy.`),
 				return err
 			}
 			publish(ctx, &session.Profile)
-			fmt.Println(common.T("Para enviar seus laboratórios, confirme a conta rodando: girus sync", "Para enviar sus laboratorios, confirme la cuenta ejecutando: girus sync"))
+			fmt.Println(common.T("Para enviar seus laboratórios, confirme a conta rodando: girus mesa sync", "Para enviar sus laboratorios, confirme la cuenta ejecutando: girus mesa sync"))
 			return nil
 		}
 		// Quem viu o código na tela pode ter confirmado com a conta dele: o aluno confere
@@ -342,7 +342,7 @@ var whoamiCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		session, err := mesa.Load()
 		if errors.Is(err, mesa.ErrLoggedOut) {
-			fmt.Println(common.T("Nenhuma conta ligada. Aluno da LINUXtips? Rode: girus login", "Ninguna cuenta conectada. ¿Alumno de LINUXtips? Ejecute: girus login"))
+			fmt.Println(common.T("Nenhuma conta ligada. Aluno da LINUXtips? Rode: girus mesa login", "Ninguna cuenta conectada. ¿Alumno de LINUXtips? Ejecute: girus mesa login"))
 			return nil
 		}
 		if err != nil {
@@ -352,7 +352,7 @@ var whoamiCmd = &cobra.Command{
 		if errors.Is(err, mesa.ErrLoggedOut) {
 			_ = mesa.Forget()
 			publish(cmd.Context(), nil)
-			return errors.New(common.T("o acesso foi revogado na MESA. Rode girus login de novo", "el acceso fue revocado en MESA. Ejecute girus login de nuevo"))
+			return errors.New(common.T("o acesso foi revogado na MESA. Rode girus mesa login de novo", "el acceso fue revocado en MESA. Ejecute girus mesa login de nuevo"))
 		}
 		if err != nil {
 			return err
@@ -376,7 +376,7 @@ var syncCmd = &cobra.Command{
 		ctx := cmd.Context()
 		session, err := mesa.Load()
 		if errors.Is(err, mesa.ErrLoggedOut) {
-			return errors.New(common.T("nenhuma conta ligada. Rode: girus login", "ninguna cuenta conectada. Ejecute: girus login"))
+			return errors.New(common.T("nenhuma conta ligada. Rode: girus mesa login", "ninguna cuenta conectada. Ejecute: girus mesa login"))
 		}
 		if err != nil {
 			return err
@@ -387,7 +387,7 @@ var syncCmd = &cobra.Command{
 		if errors.Is(err, mesa.ErrLoggedOut) {
 			_ = mesa.Forget()
 			publish(ctx, nil)
-			return errors.New(common.T("o acesso foi revogado na MESA. Rode girus login de novo", "el acceso fue revocado en MESA. Ejecute girus login de nuevo"))
+			return errors.New(common.T("o acesso foi revogado na MESA. Rode girus mesa login de novo", "el acceso fue revocado en MESA. Ejecute girus mesa login de nuevo"))
 		}
 		if err != nil {
 			return err
@@ -435,7 +435,7 @@ tempo, dicas, onde parou) e, à parte, os comandos digitados. Só vai o que acon
 depois da autorização. O mascaramento é uma rede de proteção, não uma garantia.
 
 --comandos off faz este computador nunca enviar comandos, qualquer que seja a
-autorização da conta. Para parar tudo, use girus logout.`,
+autorização da conta. Para parar tudo, use girus mesa logout.`,
 		`Muestra lo que este Girus guarda en esta máquina y lo que envía a MESA.
 
 En esta máquina, con o sin login: los comandos escritos en los últimos intentos en los
@@ -449,7 +449,7 @@ tiempo, pistas, dónde se detuvo) y, aparte, los comandos escritos. Solo se env�
 ocurrió después de la autorización. El enmascaramiento es una red de protección, no una garantía.
 
 --comandos off hace que este equipo nunca envíe comandos, sea cual sea la
-autorización de la cuenta. Para detener todo, use girus logout.`),
+autorización de la cuenta. Para detener todo, use girus mesa logout.`),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -499,7 +499,7 @@ autorización de la cuenta. Para detener todo, use girus logout.`),
 		}
 		fmt.Println(common.T("Comandos digitados, mascarados:    ", "Comandos escritos, enmascarados:    ") + commands)
 		if !session.Confirmed {
-			fmt.Println(common.T("\nA conta ainda não foi confirmada: nada é enviado até você rodar girus sync.", "\nLa cuenta aún no fue confirmada: no se envía nada hasta que ejecute girus sync."))
+			fmt.Println(common.T("\nA conta ainda não foi confirmada: nada é enviado até você rodar girus mesa sync.", "\nLa cuenta aún no fue confirmada: no se envía nada hasta que ejecute girus mesa sync."))
 		}
 		if session.Profile.SettingsURL != "" {
 			fmt.Println(common.T("\nPara mudar na conta: ", "\nPara cambiar en la cuenta: ") + session.Profile.SettingsURL)
@@ -511,5 +511,8 @@ autorización de la cuenta. Para detener todo, use girus logout.`),
 func init() {
 	privacyCmd.Flags().StringVar(&privacyCommands, "comandos", "", common.T("off: este computador nunca envia comandos; on: volta a valer a autorização da conta", "off: este equipo nunca envía comandos; on: vuelve a aplicarse la autorización de la cuenta"))
 	privacyCmd.Flags().BoolVar(&privacyErase, "apagar", false, common.T("Apaga as passagens e os comandos guardados neste Girus", "Borra los intentos y comandos guardados en este Girus"))
-	rootCmd.AddCommand(loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd)
+	mesaCmd.AddCommand(loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd)
+	for _, target := range []*cobra.Command{loginCmd, logoutCmd, whoamiCmd, syncCmd, privacyCmd} {
+		rootCmd.AddCommand(movedToMesa(target))
+	}
 }

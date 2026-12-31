@@ -1,19 +1,21 @@
 # Login da MESA no girus-cli
 
-`girus login` liga o Girus da máquina do aluno à conta dele na MESA. O fluxo é o de autorização de dispositivo do OAuth 2.0 (RFC 8628): a senha nunca passa pelo terminal.
+`girus mesa login` liga o Girus da máquina do aluno à conta dele na MESA. O fluxo é o de autorização de dispositivo do OAuth 2.0 (RFC 8628): a senha nunca passa pelo terminal.
 
 ## O que o aluno vê
-1. `girus login` mostra um código curto e o endereço exato que vai abrir, e abre a página de confirmação da MESA.
+1. `girus mesa login` mostra um código curto e o endereço exato que vai abrir, e abre a página de confirmação da MESA.
 2. Na MESA, já com a sessão dele, o aluno confere o código e autoriza.
 3. O terminal mostra a conta que foi ligada e pergunta se é a do aluno. Se não for, o acesso é revogado na hora e nada é enviado.
 4. A partir daí, os labs concluídos entram no perfil como prática.
 
-Quem vê o código na tela do aluno pode confirmá-lo com a própria conta. Por isso o terminal avisa para não mostrar o código em tela compartilhada, e nada sai da máquina antes do passo 3. Sem terminal para perguntar, a conta fica ligada, mas sem envio, até o aluno rodar `girus sync`.
+Quem vê o código na tela do aluno pode confirmá-lo com a própria conta. Por isso o terminal avisa para não mostrar o código em tela compartilhada, e nada sai da máquina antes do passo 3. Sem terminal para perguntar, a conta fica ligada, mas sem envio, até o aluno rodar `girus mesa sync`.
 
-`girus logout` revoga o token na MESA e apaga a cópia local. `girus whoami` mostra a conta ligada.
+Os comandos da conta ficam em `girus mesa`. Os nomes antigos, na raiz (`girus login`, `girus sync` e os outros), rodam o mesmo código e avisam do nome novo na saída de erro.
+
+`girus mesa logout` revoga o token na MESA e apaga a cópia local. `girus mesa whoami` mostra a conta ligada.
 
 ## O que fica na máquina
-Com ou sem login, o Girus guarda no cluster do aluno as últimas 20 passagens pelos labs: tempo, dicas e comandos por tarefa. Os comandos são mascarados antes de serem gravados, e um comando digitado com um espaço na frente não é registrado. `girus privacy --apagar` apaga tudo.
+Com ou sem login, o Girus guarda no cluster do aluno as últimas 20 passagens pelos labs: tempo, dicas e comandos por tarefa. Os comandos são mascarados antes de serem gravados, e um comando digitado com um espaço na frente não é registrado. `girus mesa privacy --apagar` apaga tudo.
 
 ## O que é enviado
 Nada sai da máquina antes do login. Depois dele, há três níveis, e os dois últimos começam desligados:
@@ -28,7 +30,9 @@ Além do tempo e das dicas, "como foi cada tarefa" leva o título do lab e o nom
 
 As duas autorizações são dadas na MESA, na página de confirmação do login, em caixas separadas que começam desmarcadas. Elas valem para a conta, ficam registradas no servidor e mudam a qualquer momento na página do Girus. Cada uma vale só para o que acontecer depois dela: uma passagem que começou antes da autorização não é enviada, mesmo que tenha terminado depois, e o servidor recusa se for.
 
-O terminal não amplia nada, só restringe: `girus privacy` mostra o que vale, e `girus privacy --comandos off` faz aquele computador nunca enviar comandos, qualquer que seja a autorização da conta. Antes de cada envio pedido com `girus sync`, o terminal lê a autorização atual na MESA; sem resposta, não envia. Gravações da sessão nunca saem da máquina.
+O terminal não amplia nada, só restringe: `girus mesa privacy` mostra o que vale, e `girus mesa privacy --comandos off` faz aquele computador nunca enviar comandos, qualquer que seja a autorização da conta. Antes de cada envio pedido com `girus mesa sync`, o terminal lê a autorização atual na MESA; sem resposta, não envia. Gravações da sessão nunca saem da máquina.
+
+Os ensaios de projeto (`girus mesa verify`) também não saem: o código vai para um pod do cluster do aluno, e o resultado fica no cluster e em `~/.girus/projetos`. Eles não dependem de login.
 
 O mascaramento troca por `***` o que parece segredo ou dado pessoal: valores de variáveis e opções com nome de senha, token ou chave, inclusive dentro de JSON; usuário e senha em `-u` e em endereços; cabeçalhos de autorização e cookies; senhas na linha de comando de ferramentas conhecidas; texto entregue por pipe a um login; chaves de formato conhecido; e-mails, CPF, nome no `git config` e pasta pessoal; e sequências longas com cara de chave. Ele roda três vezes: ao gravar no cluster, antes de sair da máquina e ao chegar na MESA. As três implementações passam pelos mesmos casos, em `internal/mesa/testdata/redact_vectors.json`.
 
@@ -39,7 +43,7 @@ O mascaramento troca por `***` o que parece segredo ou dado pessoal: valores de 
 - Fica em `~/.girus/mesa.json`, com permissão 0600. Nunca vai para o cluster nem para o navegador.
 - Só é enviado ao endereço que o emitiu, por HTTPS, e nunca segue um redirecionamento.
 - Revogável pelo aluno, no terminal ou na MESA.
-- Vale por 90 dias depois do último uso. Cai também quando o aluno troca a senha, pede a exclusão da conta ou revoga todos os dispositivos. Nesses casos a API responde 401 e o terminal pede um novo `girus login`.
+- Vale por 90 dias depois do último uso. Cai também quando o aluno troca a senha, pede a exclusão da conta ou revoga todos os dispositivos. Nesses casos a API responde 401 e o terminal pede um novo `girus mesa login`.
 - A cada login a conta recebe um e-mail com o nome do dispositivo ligado.
 - Os endereços que a MESA devolve para o navegador abrir precisam ser da mesma MESA que respondeu. Com `GIRUS_MESA_URL` apontando para outro lugar, o terminal avisa que o login não usa o endereço oficial.
 

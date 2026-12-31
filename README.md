@@ -55,17 +55,34 @@ O plantão exige um cluster criado com a versão 1.0. Para usar um backend em ou
 
 Quem é aluno da LINUXtips pode ligar o Girus à conta na MESA:
 
-- **`girus login`**: mostra um código para confirmar no navegador, já na sua conta. A senha nunca passa pelo terminal.
-- **`girus whoami`**: mostra a conta ligada.
-- **`girus sync`**: envia os laboratórios concluídos para o seu perfil. O painel do `girus` já faz isso ao abrir.
-- **`girus privacy`**: mostra o que este Girus guarda e compartilha. Com `--apagar`, apaga os comandos guardados nesta máquina; com `--comandos off`, este computador nunca envia comandos.
-- **`girus logout`**: revoga o acesso e apaga a conta desta máquina.
+- **`girus mesa login`**: mostra um código para confirmar no navegador, já na sua conta. A senha nunca passa pelo terminal.
+- **`girus mesa whoami`**: mostra a conta ligada.
+- **`girus mesa sync`**: envia os laboratórios concluídos para o seu perfil. O painel do `girus` já faz isso ao abrir.
+- **`girus mesa privacy`**: mostra o que este Girus guarda e compartilha. Com `--apagar`, apaga os comandos guardados nesta máquina; com `--comandos off`, este computador nunca envia comandos.
+- **`girus mesa logout`**: revoga o acesso e apaga a conta desta máquina.
+
+Os nomes antigos, sem o `mesa` (`girus login`, `girus logout`, `girus whoami`, `girus sync` e `girus privacy`), continuam funcionando e avisam do nome novo.
 
 Depois do login, e depois de você confirmar no terminal que a conta ligada é a sua, vão para a MESA o nome e o título do laboratório concluído, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.
 
 Como foi cada tarefa (nome da tarefa, tempo, dicas e onde você parou) e os comandos digitados só vão se você marcar isso na página de confirmação do login, em caixas que começam desmarcadas, e só vale para o que acontecer depois. Você muda de ideia quando quiser, na sua conta.
 
 Os comandos passam por um mascaramento de senhas, tokens e dados pessoais antes de serem guardados e de novo antes de saírem. Ele é uma rede de proteção, não uma garantia: uma senha digitada solta, sem nada em volta que a identifique, passa. Um comando digitado com um espaço na frente não é registrado. Os detalhes estão em [docs/login-mesa.md](docs/login-mesa.md).
+
+### Projetos dos treinamentos
+
+Os projetos dos treinamentos têm checks por capítulo. O Girus roda os mesmos checks na sua máquina, com o código que está no seu disco, sem login e sem precisar de commit:
+
+- **`girus mesa install -f pacote.yaml`**: confere e instala o pacote de um projeto. Instalar de novo atualiza.
+- **`girus mesa projects`**: lista os projetos e capítulos instalados.
+- **`girus mesa verify`**: rodado na pasta do capítulo, manda o código para um pod do seu cluster e mostra cada check conforme ele termina. A pasta precisa ter o nome do capítulo (`fase-3-cap-01`); fora dela, diga qual é: `girus mesa verify fase-3-cap-01 --path pasta`. Com `--verbose`, mostra o log inteiro. Ctrl+C cancela.
+- **`girus mesa history`**: mostra os ensaios anteriores.
+
+O resultado é um ensaio: **quem aprova o capítulo é a MESA**, e nada do projeto é enviado para lá. O `verify` sai com código 1 quando o capítulo não passa.
+
+Vai para o pod o que está na pasta do capítulo e nos caminhos extras que o pacote pede, até 50 MiB, menos o que o `.gitignore` exclui, a pasta `.git` e os links que apontam para fora. Uma cópia de cada resultado fica em `~/.girus/projetos`, em arquivos que só você lê.
+
+Os scripts de um pacote rodam no seu cluster, alguns em container privilegiado. Instale só pacotes de fontes em que você confia.
 
 ### Laboratórios de terceiros
 

@@ -180,6 +180,24 @@ type Lab struct {
 // attempt é com o que uma chamada foi assinada: o token e o desafio
 type attempt struct{ token, nonce string }
 
+// APIError é uma recusa do backend. Reason e RunID só vêm quando o backend os manda,
+// como ao pedir uma execução de projeto com outra em andamento.
+type APIError struct {
+	Status  int    `json:"-"`
+	Message string `json:"error"`
+	Reason  string `json:"reason"`
+	RunID   string `json:"runId"`
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+// Call faz uma chamada assinada à API do Girus, no idioma do terminal. É para os
+// pacotes que têm as suas próprias rotas; o erro de uma recusa é um *APIError.
+func Call(ctx context.Context, method, path string, body, into any) error {
+	_, err := call(ctx, method, localized(path), body, into)
+	return err
+}
+
 func call(ctx context.Context, method, path string, body, into any) (int, error) {
 	status, _, err := callSigned(ctx, method, path, body, into)
 	return status, err
@@ -241,15 +259,17 @@ func send(ctx context.Context, method, path string, payload []byte, token string
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		var failure struct {
-			Error string `json:"error"`
-			Auth  string `json:"auth"`
+			APIError
+			Auth string `json:"auth"`
 		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&failure)
-		if failure.Error == "" {
-			failure.Error = resp.Status
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+		_ = json.Unmarshal(common.CleanJSON(raw), &failure)
+		if failure.Message == "" {
+			failure.Message = resp.Status
 		}
+		failure.Status = resp.StatusCode
 		refused = resp.StatusCode == http.StatusUnauthorized && failure.Auth == "required"
-		return resp.StatusCode, nonce, refused, errors.New(failure.Error)
+		return resp.StatusCode, nonce, refused, &failure.APIError
 	}
 	if into == nil {
 		return resp.StatusCode, nonce, false, nil
