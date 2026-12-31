@@ -65,6 +65,36 @@ var (
 	hexOnly = regexp.MustCompile(`^[0-9a-fA-F]+$`)
 )
 
+// secretFile diz se o destino de um redirecionamento tem nome de arquivo de segredo:
+// o miolo de um nome de segredo em qualquer parte do caminho (/run/secrets/db,
+// token.txt, ~/.aws/credentials), ou um arquivo que costuma guardar credencial
+// (.env, .netrc, .pgpass, .my.cnf, .npmrc, .pypirc, chave privada). Chave pública
+// (.pub) não entra.
+var secretFileName = regexp.MustCompile(`(?i)(?:` + secretName + `|\.env$|\.env\.[a-z0-9_-]+$|\.netrc|\.pgpass|\.my\.cnf|\.npmrc|\.pypirc|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:pem|key|pfx|p12|kdbx)$)`)
+
+func secretFile(path string) bool {
+	return !strings.HasSuffix(strings.ToLower(path), ".pub") && secretFileName.MatchString(path)
+}
+
+// keyValue casa um argumento no formato nome=valor
+var keyValue = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*=`)
+
+// word é um argumento do echo ou do printf: entre aspas, ou sem espaço nem operador
+const word = `(?:` + quoted + `|[^\s|>&;]+)`
+
+// maskWritten mascara o texto do echo ou do printf quando o destino (o último grupo)
+// tem nome de arquivo de segredo. Referência sozinha ($VAR) e o que já foi mascarado
+// ficam como estão.
+func maskWritten(g []string, _ string) string {
+	if !secretFile(unquote(g[4])) {
+		return g[0]
+	}
+	if settled(g[2]) && !strings.ContainsAny(g[2], " \t\n\f\r") {
+		return g[0]
+	}
+	return g[1] + redactMask + g[3] + g[4]
+}
+
 // labUsers são os usuários dos próprios laboratórios: não identificam ninguém
 var labUsers = map[string]bool{"aluno": true, "estudante": true, "girus": true, "root": true, "ubuntu": true, "user": true, "usuario": true}
 
@@ -176,6 +206,28 @@ var redactRules = []func(string) string{
 	replace(`(\bhtpasswd\s+-[a-zA-Z]*b[a-zA-Z]*\s+\S+\s+\S+\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 	replace(`(?i)(\baws\s+configure\s+set\s+\S*(?:secret|session_token)\S*\s+)(`+quoted+`|`+subst+`|\S+)`, maskLast),
 
+	// vault login <token>: o token é o argumento solto. Com -method o que vem depois
+	// são parâmetros nome=valor (username=fulano), e password= e token= são da regra 7.
+	replace(`(\bvault\s+login((?:\s+-\S+)*)\s+)(`+quoted+`|`+subst+`|[^\s|&;<>-]\S*)`, func(g []string, _ string) string {
+		value := unquote(g[3])
+		if settled(g[3]) || strings.Contains(g[2], "-method") || keyValue.MatchString(value) || strings.Contains(value, "://") {
+			return g[0]
+		}
+		return g[1] + redactMask
+	}),
+	// useradd e usermod: -p leva a senha (ou o hash dela)
+	within(`\b(?:useradd|usermod)\b[^|;&]*`,
+		replace(`(\s-p\s+)(`+quoted+`|`+subst+`|[^\s-]\S*)`, maskLast)),
+	// ferramentas do Samba: usuário%senha em -U e --user. Só o usuário fica como está.
+	within(`\b(?:smbclient|rpcclient|smbget|smbcacls)\b[^|;&]*`,
+		replace(`(\s(?:--user(?:=|\s+)|-U\s*))(`+quoted+`|\S+)`, func(g []string, _ string) string {
+			user, password, found := strings.Cut(unquote(g[2]), "%")
+			if !found || password == "" || strings.HasPrefix(password, redactMask) || indirect(password) {
+				return g[0]
+			}
+			return g[1] + user + "%" + redactMask
+		})),
+
 	// 6. texto entregue por pipe a quem consome segredo: echo "senha" | docker login --password-stdin
 	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+quoted+`|[^\s|]+)(\s*\|[^|]*(?:\b(?:password-stdin|chpasswd|base64|htpasswd|passwd|secret|openssl)\b|\bsudo\s+-S))`, func(g []string, _ string) string {
 		if settled(g[2]) {
@@ -183,6 +235,13 @@ var redactRules = []func(string) string{
 		}
 		return g[1] + redactMask + g[3]
 	}),
+
+	// texto gravado em arquivo com nome de segredo, por redirecionamento ou por tee:
+	// printf 'senha' > /run/secrets/db, echo abc | sudo tee .env. O critério é o nome
+	// do destino (secretFile): echo ola > arquivo.txt fica como está, e o que tem
+	// cara de segredo no texto continua com as outras regras.
+	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+word+`(?:\s+`+word+`)*)(\s*>>?\s*)(`+quoted+`|[^\s|>&;]+)`, maskWritten),
+	replace(`(\b(?:echo|printf)(?:\s+-[a-zA-Z]+)*\s+)(`+word+`(?:\s+`+word+`)*)(\s*\|\s*(?:sudo\s+)?tee(?:\s+-[a-zA-Z-]+)*\s+)(`+quoted+`|[^\s|>&;]+)`, maskWritten),
 
 	// 7. nome que indica segredo, com = ou : antes do valor: SENHA=x, "password": "x"
 	replace(`(?i)(^|[\s'"{,;&?(=])([A-Za-z0-9_.-]*(?:`+secretName+`)[A-Za-z0-9_.-]*)("?\s*[=:]\s*)(`+quoted+`|`+subst+`|[^\s'"&,;})]+)`, func(g []string, _ string) string {
