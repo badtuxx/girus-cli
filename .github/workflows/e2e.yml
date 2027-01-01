@@ -92,9 +92,8 @@ jobs:
           set -euo pipefail
           echo s | girus stop
           girus start
-          kubectl --context kind-girus -n girus rollout status deploy/girus-backend --timeout=180s
-          kubectl --context kind-girus -n girus rollout status deploy/girus-frontend --timeout=180s
-          # Uma tentativa só: o primeiro comando depois do start precisa refazer o acesso
+          # Sem esperar por fora: é o start que só volta com o Girus respondendo, e o
+          # primeiro comando depois dele, em uma tentativa só, precisa refazer o acesso
           girus list labs | tail -n 3
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/health)" = 200
           # O backend que o start recria continua exigindo o token

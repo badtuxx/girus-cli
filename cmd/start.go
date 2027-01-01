@@ -3,7 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/badtuxx/girus-cli/internal/common"
 	"github.com/badtuxx/girus-cli/internal/k8s"
@@ -75,7 +78,28 @@ var startCmd = &cobra.Command{
 			fmt.Printf(common.Tr("%s %s: %v\n"), color.New().SprintFunc()(common.T("ERRO", "ERROR")), common.T("Erro ao tentar iniciar o frontend", "Error al intentar iniciar el frontend"), err)
 			return
 		}
+		if err := waitUntilStarted(os.Stdout); err != nil {
+			os.Exit(1)
+		}
 	},
+}
+
+// waitForGirus espera o backend e o frontend ficarem prontos e a API responder.
+// É variável para o teste trocar a espera de verdade.
+var waitForGirus = func() error { return k8s.WaitForPodsReady("girus", 5*time.Minute) }
+
+// waitUntilStarted só devolve o terminal quando o Girus responde. Criar os
+// deployments leva menos de um segundo e os pods, bem mais: sem a espera, o
+// comando seguinte ao start encontrava o backend fora do ar.
+func waitUntilStarted(out io.Writer) error {
+	if err := waitForGirus(); err != nil {
+		fmt.Fprintf(out, "%s %v\n", yellow(common.T("AVISO:", "AVISO:")), err)
+		fmt.Fprintln(out, common.Tr("Recomenda-se verificar o estado dos pods com 'kubectl get pods -n girus'"))
+		return err
+	}
+	fmt.Fprintf(out, common.Tr("%s Todos os componentes do Girus estão prontos e em execução!\n"), green(common.T("SUCESSO:", "ÉXITO:")))
+	fmt.Fprintln(out, common.T("Para abrir no navegador, rode: girus open", "Para abrir en el navegador, ejecute: girus open"))
+	return nil
 }
 
 func startDeployment(client *k8s.KubernetesClient, ctx context.Context, deploymentName string) error {
