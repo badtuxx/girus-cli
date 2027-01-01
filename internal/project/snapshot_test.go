@@ -97,6 +97,7 @@ var chapterOne = Chapter{ID: "fase-3-cap-01", Timeout: 480}
 func TestSnapshotOfARepository(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
+	runGit(t, root, "config", "core.longpaths", "true") // no Windows, o git para em 260 caracteres
 	const chapter = "projetos/docker/fase-3-cap-01"
 	long := "pasta com espaço/" + strings.Repeat("nome-comprido-", 12) + "açaí.txt"
 	write(t, root, ".gitignore", "*.log\nnode_modules/\n")
@@ -156,6 +157,40 @@ func TestSnapshotOfARepository(t *testing.T) {
 	s.Close()
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Error("o tar temporário devia ser apagado")
+	}
+}
+
+// O disco do Windows não guarda o bit de execução: sem o do git, um run.sh chegaria ao
+// juiz sem poder ser executado, e o ensaio reprovaria o que a MESA aprova
+func TestSnapshotTakesModesFromGit(t *testing.T) {
+	old := diskKeepsModes
+	diskKeepsModes = false
+	defer func() { diskKeepsModes = old }()
+	root := t.TempDir()
+	runGit(t, root, "init", "-q")
+	write(t, root, "cap/meu run.sh", "#!/bin/sh")
+	write(t, root, "cap/app.py", "print()")
+	runGit(t, root, "add", ".")
+	runGit(t, root, "update-index", "--chmod=+x", "cap/meu run.sh")
+	s := take(t, filepath.Join(root, "cap"), chapterOne)
+	file, err := os.Open(s.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	modes := map[string]int64{}
+	for reader := tar.NewReader(file); ; {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		modes[header.Name] = header.Mode
+	}
+	if modes["cap/meu run.sh"] != 0o755 || modes["cap/app.py"] != 0o644 {
+		t.Errorf("modos no tar: %v", modes)
 	}
 }
 

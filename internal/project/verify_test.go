@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -19,40 +21,86 @@ import (
 	"github.com/badtuxx/girus-cli/internal/live"
 )
 
+// fakeDir, quando está no ambiente, faz este binário de teste se comportar como o kubectl
+const fakeDir = "GIRUS_TEST_KUBECTL_DIR"
+
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(fakeDir); dir != "" && strings.HasPrefix(filepath.Base(os.Args[0]), "kubectl") {
+		os.Exit(actAsKubectl(dir, strings.Join(os.Args[1:], " ")))
+	}
+	// Se um teste escapar para o kubectl de verdade, ele não acha cluster nenhum
+	if err := os.Setenv("KUBECONFIG", filepath.Join(os.TempDir(), "girus-teste-sem-cluster")); err != nil {
+		panic(err)
+	}
 	common.SetLanguage("pt")
 	os.Exit(m.Run())
 }
 
+func actAsKubectl(dir, args string) int {
+	calls, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 2
+	}
+	_, _ = io.WriteString(calls, args+"\n")
+	_ = calls.Close()
+	if strings.Contains(args, "get secret") {
+		_, _ = io.WriteString(os.Stdout, "dG9rZW4tZGUtdGVzdGU=")
+		return 0
+	}
+	for _, kind := range []string{"apply", "tar", "touch"} {
+		if _, err := os.Stat(filepath.Join(dir, "fail-"+kind)); err == nil && strings.Contains(" "+args+" ", " "+kind+" ") {
+			_, _ = io.WriteString(os.Stderr, "falha de teste\n")
+			return 1
+		}
+	}
+	save := func(name string, from io.Reader) int {
+		content, err := io.ReadAll(from)
+		if err != nil || os.WriteFile(filepath.Join(dir, name), content, 0o600) != nil {
+			return 2
+		}
+		return 0
+	}
+	switch {
+	case strings.Contains(args, " apply "):
+		return save("applied", os.Stdin)
+	case strings.HasSuffix(args, " -- tar -xf - -C /work"):
+		return save("snapshot.tar", os.Stdin)
+	case strings.HasSuffix(args, " -- touch /girus/ready"):
+		return save("ready", strings.NewReader(""))
+	}
+	return 0
+}
+
 // kubectlFake é um kubectl de mentira, na frente no PATH: anota as chamadas e guarda o
-// que recebe pela entrada padrão
+// que recebe pela entrada padrão. É o próprio binário de teste com outro nome, porque um
+// script de shell não roda no Windows.
 type kubectlFake struct{ dir string }
 
 func fakeKubectl(t *testing.T) kubectlFake {
 	t.Helper()
 	dir := t.TempDir()
-	script := `#!/bin/sh
-dir='` + dir + `'
-echo "$*" >> "$dir/calls"
-case "$*" in
-  *"get secret"*) printf 'dG9rZW4tZGUtdGVzdGU='; exit 0 ;;
-esac
-for kind in apply tar touch; do
-  case " $* " in
-    *" $kind "*)
-      if [ -f "$dir/fail-$kind" ]; then echo "falha de teste" >&2; exit 1; fi ;;
-  esac
-done
-case "$*" in
-  *" apply "*) cat > "$dir/applied" ;;
-  *" -- tar -xf - -C /work") cat > "$dir/snapshot.tar" ;;
-  *" -- touch /girus/ready") : > "$dir/ready" ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
+	name := filepath.Join(dir, "kubectl")
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if os.Link(self, name) != nil { // a pasta temporária pode estar em outro disco
+		content, err := os.ReadFile(self)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, content, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(fakeDir, dir)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if found, err := exec.LookPath("kubectl"); err != nil || found != name {
+		t.Fatalf("o kubectl de mentira devia vir primeiro no PATH: %s, %v", found, err)
+	}
 	return kubectlFake{dir}
 }
 
@@ -222,7 +270,7 @@ func TestVerifyCancels(t *testing.T) {
 func TestVerifyOverdue(t *testing.T) {
 	j := newJudge(t, func(*judge, map[string]any) {})
 	old := graceAfter
-	graceAfter = -59800 * time.Millisecond // com os 60 segundos do capítulo, sobram 200 ms
+	graceAfter = -58 * time.Second // com os 60 segundos do capítulo, sobram 2: dá tempo de entregar o código
 	defer func() { graceAfter = old }()
 	target, snapshot, done := testTarget()
 	defer done()
@@ -297,8 +345,8 @@ func TestSaveIsPrivate(t *testing.T) {
 	if want := filepath.Join(home, ".girus", "projetos", "p", "c", "a1.json"); file != want {
 		t.Errorf("caminho %s, esperava %s", file, want)
 	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("só o dono devia ler: %v, %v", info.Mode(), err)
+	if info, err := os.Stat(file); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Errorf("só o dono devia ler: %v, %v", info, err)
 	}
 	if _, err := Save(&Run{ID: "a2", Project: "p", Chapter: "c", StartedAt: "2026-12-31T10:00:00Z", Status: StatusPassed}); err != nil {
 		t.Fatal(err)

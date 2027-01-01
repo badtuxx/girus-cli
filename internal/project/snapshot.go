@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ var apiPath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 // snapshotTime é a data de todo arquivo do snapshot: o mesmo código dá sempre o mesmo
 // sha256, seja qual for a hora em que os arquivos foram gravados.
 var snapshotTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// diskKeepsModes diz se o disco guarda o bit de execução. O do Windows não guarda, e ali
+// vale o que está no git. É uma variável para os testes.
+var diskKeepsModes = runtime.GOOS != "windows"
 
 // Snapshot é o código do capítulo como está no disco, em um tar temporário
 type Snapshot struct {
@@ -128,6 +133,17 @@ func Take(ctx context.Context, folder string, chapter Chapter) (*Snapshot, error
 	if err != nil {
 		return nil, err
 	}
+	if s.Repository && !diskKeepsModes {
+		runnable, err := executables(ctx, base, scopes)
+		if err != nil {
+			return nil, err
+		}
+		for i := range entries {
+			if runnable[entries[i].disk] {
+				entries[i].mode = 0o755
+			}
+		}
+	}
 	if len(entries) == 0 {
 		return nil, fmt.Errorf(common.Tr("não há nenhum arquivo para usar em %s. Confira a pasta e o .gitignore"), folder)
 	}
@@ -212,6 +228,26 @@ func tracked(ctx context.Context, root string, scopes []string) ([]string, error
 		return nil, err
 	}
 	return expand(ctx, root, split(out))
+}
+
+// executables lista os arquivos que o git guarda com o bit de execução
+func executables(ctx context.Context, root string, scopes []string) (map[string]bool, error) {
+	args := []string{"ls-files", "-z", "--stage", "--"}
+	for _, scope := range scopes {
+		args = append(args, cmp.Or(scope, "."))
+	}
+	out, err := git(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, line := range split(out) {
+		// "<modo> <objeto> <estágio>\t<caminho>"
+		if data, name, ok := strings.Cut(line, "\t"); ok && strings.HasPrefix(data, "100755 ") {
+			files[name] = true
+		}
+	}
+	return files, nil
 }
 
 func split(out []byte) []string {
@@ -352,13 +388,15 @@ func (s *Snapshot) collect(root *os.Root, base, prefix string, names, scopes []s
 // inside diz se um link fica dentro do que é enviado, tanto pelo texto dele quanto pelo
 // lugar em que ele de fato chega
 func (s *Snapshot) inside(base, name, target string, scopes []string) bool {
+	// No Windows, "\etc" não é absoluto para o filepath, mas é para o juiz
+	target = filepath.ToSlash(target)
 	if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
 		return false
 	}
 	allowed := func(dest string) bool {
 		return dest == "." && within("", scopes) || safeParts(dest) && within(dest, scopes)
 	}
-	if !allowed(path.Join(path.Dir(name), filepath.ToSlash(target))) {
+	if !allowed(path.Join(path.Dir(name), target)) {
 		return false
 	}
 	real, err := filepath.EvalSymlinks(filepath.Join(base, filepath.FromSlash(name)))
