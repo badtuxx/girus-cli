@@ -87,7 +87,9 @@ func fakeKubectl(t *testing.T) kubectlFake {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	if os.Link(self, name) != nil { // a pasta temporária pode estar em outro disco
+	// No Windows precisa ser uma cópia: ele não apaga um link para um programa que está
+	// rodando. Nos outros, o link só falha se a pasta temporária estiver em outro disco.
+	if runtime.GOOS == "windows" || os.Link(self, name) != nil {
 		content, err := os.ReadFile(self)
 		if err != nil {
 			t.Fatal(err)
