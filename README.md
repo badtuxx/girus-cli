@@ -78,6 +78,18 @@ Os projetos dos treinamentos têm checks por capítulo. O Girus roda os mesmos c
 - **`girus mesa verify`**: rodado na pasta do capítulo, manda o código para um pod do seu cluster e mostra cada check conforme ele termina. A pasta precisa ter o nome do capítulo (`fase-3-cap-01`); fora dela, diga qual é: `girus mesa verify fase-3-cap-01 --path pasta`. Com `--verbose`, mostra o log inteiro. Ctrl+C cancela.
 - **`girus mesa history`**: mostra os ensaios anteriores.
 
+Para experimentar sem ser estudante da LINUXtips, o primeiro capítulo de Docker está aberto em [linuxtips/giropops-status-docker](https://github.com/linuxtips/giropops-status-docker). Você recebe uma aplicação pronta, escreve o `Dockerfile` e confere com o Girus 1.0.1 ou mais novo:
+
+```bash
+git clone https://github.com/linuxtips/giropops-status-docker.git
+cd giropops-status-docker
+girus mesa install -f giropops-status.yaml
+cd fase-3-cap-01
+girus mesa verify
+```
+
+Na primeira vez o `verify` reprova, porque o `Dockerfile` é a sua parte. O passo a passo está no [roteiro do capítulo](https://github.com/linuxtips/giropops-status-docker/blob/main/fase-3-cap-01/ROTEIRO.md).
+
 O resultado é um ensaio: **quem aprova o capítulo é a MESA**, e nada do projeto é enviado para lá. O `verify` sai com código 1 quando o capítulo não passa.
 
 Vai para o pod o que está na pasta do capítulo e nos caminhos extras que o pacote pede, até 50 MiB, menos o que o `.gitignore` exclui, a pasta `.git` e os links que apontam para fora. Uma cópia de cada resultado fica em `~/.girus/projetos`, em arquivos que só você lê.
