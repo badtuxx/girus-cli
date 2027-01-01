@@ -7,10 +7,13 @@ import (
 	"path/filepath"
 )
 
-// ImageTag é a linha de versão das imagens do Girus que este CLI instala, a mesma
-// das imagens dos laboratórios. O cluster do aluno roda a linha 1.0, e não o que
-// estiver publicado como latest no dia.
-const ImageTag = "1.0"
+// BackendImage e FrontendImage são as imagens do Girus que este CLI instala. O cluster
+// do aluno roda estas versões, e não o que estiver publicado como latest no dia. O
+// backend 1.0.0 é o primeiro com o juiz de projetos: a tag 1.0, que já existia, não o tem.
+const (
+	BackendImage  = "linuxtips/girus-backend:1.0.0"
+	FrontendImage = "linuxtips/girus-frontend:1.0"
+)
 
 // Os manifestos são os mesmos em qualquer idioma do terminal. Cada laboratório é
 // escrito em português e traz as traduções no próprio ConfigMap, nas chaves

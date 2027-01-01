@@ -200,7 +200,10 @@ func (k *KubernetesClient) StopDeployAndWait(ctx context.Context, namespace, pod
 
 // CreateDeployment cria um deployment do backend ou do frontend do girus
 func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name string) error {
-	image := fmt.Sprintf("linuxtips/%s:%s", name, templates.ImageTag)
+	image := templates.FrontendImage
+	if name == "girus-backend" {
+		image = templates.BackendImage
+	}
 	labels := map[string]string{
 		"app": name,
 	}
