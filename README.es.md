@@ -107,6 +107,22 @@ GIRUS también admite repositorios locales usando el prefijo `file://`. Esto es 
   girus lab search docker
   ```
 
+## Proyecto práctico: el primer capítulo de Docker
+
+Además de los laboratorios, puedes hacer en tu máquina el primer capítulo de Docker del proyecto práctico de los entrenamientos de LINUXtips, sin cuenta y sin login. Está en [linuxtips/giropops-status-docker](https://github.com/linuxtips/giropops-status-docker). Recibes una aplicación lista, escribes el `Dockerfile` y lo compruebas con Girus 1.0.1 o más reciente:
+
+```bash
+git clone https://github.com/linuxtips/giropops-status-docker.git
+cd giropops-status-docker
+girus mesa install -f giropops-status.yaml
+cd fase-3-cap-01
+girus mesa verify
+```
+
+La primera vez `verify` no aprueba, porque el `Dockerfile` es tu parte. La guía está en [portugués](https://github.com/linuxtips/giropops-status-docker/blob/main/fase-3-cap-01/ROTEIRO.md) y en [inglés](https://github.com/linuxtips/giropops-status-docker/blob/main/fase-3-cap-01/ROTEIRO.en.md), y los mensajes de los checks están en portugués.
+
+El resultado es un ensayo: nada del proyecto se envía, y quien aprueba un capítulo es MESA, la plataforma de los entrenamientos de LINUXtips.
+
 ## Instalación
 
 ### Usando el script de instalación
