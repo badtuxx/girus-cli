@@ -137,9 +137,9 @@ func TestGirusImagesArePinnedToTheRelease(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(data)
-		for _, image := range []string{"linuxtips/girus-backend:", "linuxtips/girus-frontend:"} {
-			if !strings.Contains(text, "image: "+image+templates.ImageTag+"\n") {
-				t.Errorf("%s: %s%s não está no manifesto", dir, image, templates.ImageTag)
+		for _, image := range []string{templates.BackendImage, templates.FrontendImage} {
+			if !strings.Contains(text, "image: "+image+"\n") {
+				t.Errorf("%s: %s não está no manifesto", dir, image)
 			}
 		}
 		if !strings.Contains(text, `X-Frame-Options "DENY"`) {
