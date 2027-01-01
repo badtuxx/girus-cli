@@ -450,5 +450,133 @@
   {
     "in": "echo $DOCKER_PASSWORD | docker login -u fulano --password-stdin",
     "out": "echo $DOCKER_PASSWORD | docker login -u fulano --password-stdin"
+  },
+  {
+    "in": "vault login hvs.CAESIJabc",
+    "out": "vault login ***"
+  },
+  {
+    "in": "vault login -no-print s.abc123",
+    "out": "vault login -no-print ***"
+  },
+  {
+    "in": "vault login -method=userpass username=fulano",
+    "out": "vault login -method=userpass username=fulano"
+  },
+  {
+    "in": "vault login -method=userpass username=fulano password=Senha9",
+    "out": "vault login -method=userpass username=fulano password=***"
+  },
+  {
+    "in": "vault login -",
+    "out": "vault login -"
+  },
+  {
+    "in": "vault login ***",
+    "out": "vault login ***"
+  },
+  {
+    "in": "vault login && vault status",
+    "out": "vault login && vault status"
+  },
+  {
+    "in": "useradd -m -p Senha9 fulano",
+    "out": "useradd -m -p *** fulano"
+  },
+  {
+    "in": "usermod -p 'Senha 9' fulano",
+    "out": "usermod -p *** fulano"
+  },
+  {
+    "in": "useradd -m fulano",
+    "out": "useradd -m fulano"
+  },
+  {
+    "in": "useradd -m -s /bin/bash -G sudo fulano",
+    "out": "useradd -m -s /bin/bash -G sudo fulano"
+  },
+  {
+    "in": "mkdir -p Senha9 && useradd fulano",
+    "out": "mkdir -p Senha9 && useradd fulano"
+  },
+  {
+    "in": "smbclient //srv/share -U fulano%Senha9",
+    "out": "smbclient //srv/share -U fulano%***"
+  },
+  {
+    "in": "smbclient -U 'fulano%Senha 9' //srv/share",
+    "out": "smbclient -U fulano%*** //srv/share"
+  },
+  {
+    "in": "smbclient --user=fulano%Senha9 //srv/share",
+    "out": "smbclient --user=fulano%*** //srv/share"
+  },
+  {
+    "in": "smbclient -U fulano //srv/share",
+    "out": "smbclient -U fulano //srv/share"
+  },
+  {
+    "in": "smbclient -U fulano%$SENHA //srv/share",
+    "out": "smbclient -U fulano%$SENHA //srv/share"
+  },
+  {
+    "in": "psql -U fulano%teste -h banco",
+    "out": "psql -U fulano%teste -h banco"
+  },
+  {
+    "in": "printf 'Senha9' > /run/secrets/db",
+    "out": "printf *** > /run/secrets/db"
+  },
+  {
+    "in": "printf '%s\\n' Senha9 > /run/secrets/db",
+    "out": "printf *** > /run/secrets/db"
+  },
+  {
+    "in": "echo Senha9 > senha.txt",
+    "out": "echo *** > senha.txt"
+  },
+  {
+    "in": "echo -n Senha9 >> ~/.pgpass",
+    "out": "echo -n *** >> ~/.pgpass"
+  },
+  {
+    "in": "echo minha frase secreta > .env",
+    "out": "echo *** > .env"
+  },
+  {
+    "in": "echo Senha9 | sudo tee /etc/loja/token",
+    "out": "echo *** | sudo tee /etc/loja/token"
+  },
+  {
+    "in": "echo $SENHA > senha.txt",
+    "out": "echo $SENHA > senha.txt"
+  },
+  {
+    "in": "echo *** > senha.txt",
+    "out": "echo *** > senha.txt"
+  },
+  {
+    "in": "echo ola > arquivo.txt",
+    "out": "echo ola > arquivo.txt"
+  },
+  {
+    "in": "printf '%s\\n' linha > notas.txt",
+    "out": "printf '%s\\n' linha > notas.txt"
+  },
+  {
+    "in": "echo \"server { listen 80; }\" > /etc/nginx/conf.d/site.conf",
+    "out": "echo \"server { listen 80; }\" > /etc/nginx/conf.d/site.conf"
+  },
+  {
+    "in": "echo ola | tee saida.txt",
+    "out": "echo ola | tee saida.txt"
+  },
+  {
+    "in": "cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys",
+    "out": "cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys"
+  },
+  {
+    "in": "echo ssh-ed25519 AAAAC3Nza fulano > ~/.ssh/id_ed25519.pub",
+    "out": "echo ssh-ed25519 AAAAC3Nza fulano > ~/.ssh/id_ed25519.pub"
   }
 ]

@@ -360,7 +360,7 @@ func (k *KubernetesClient) CreateDeployment(ctx context.Context, namespace, name
 	if err != nil {
 		return fmt.Errorf(common.Tr("falha ao criar o deploy %s no namespace %s: %w"), name, namespace, err)
 	}
-	fmt.Printf(common.Tr("%s: Deploy %s criado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), bold(name))
+	fmt.Printf(common.Tr("%s Deploy %s criado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), bold(name))
 	return nil
 }
 
@@ -555,6 +555,39 @@ func portForwardBindAddress() (string, error) {
 }
 
 // portForwardCommand monta o comando de port-forward que roda em background
+// portForwardAttempts é quantas vezes, de segundo em segundo, o serviço é consultado
+// depois de o port-forward ser ligado
+const portForwardAttempts = 30
+
+// forwardRunning diz se há um kubectl port-forward vivo para o serviço. Serve para
+// trocar por outra nos testes.
+var forwardRunning = func(service string) bool {
+	return exec.Command("pgrep", "-f", "kubectl.*port-forward.*svc/"+service+" ").Run() == nil
+}
+
+// startForward liga o port-forward de um serviço. Serve para trocar por outra nos testes.
+var startForward = func(namespace, service, ports, address string) {
+	_ = exec.Command("bash", "-c", portForwardCommand(namespace, service, ports, address)).Run()
+}
+
+// restartDeadForward liga de novo o port-forward que morreu. O kubectl escolhe um pod
+// do serviço na hora em que sobe e não tenta outro: logo depois de um girus start, ou
+// de qualquer troca do pod, ele pode pegar o pod que está saindo, ou não achar
+// nenhum pronto, e encerrar. Sem religar, as tentativas seguintes consultariam uma
+// porta que ninguém escuta. Um port-forward vivo ganha cinco segundos antes de ser
+// trocado: o pod dele pode só estar demorando.
+func restartDeadForward(attempt int, namespace, service, ports, address string) {
+	alive := forwardRunning(service)
+	if alive && (attempt+1)%5 != 0 {
+		return
+	}
+	if alive {
+		_ = exec.Command("pkill", "-f", "kubectl.*port-forward.*svc/"+service+" ").Run()
+		time.Sleep(500 * time.Millisecond)
+	}
+	startForward(namespace, service, ports, address)
+}
+
 func portForwardCommand(namespace, service, ports, address string) string {
 	// Sempre no cluster do Girus, qualquer que seja o contexto atual do kubectl
 	return fmt.Sprintf("kubectl --context %s port-forward -n %s svc/%s %s --address %s > /dev/null 2>&1 &", Context, namespace, service, ports, address)
@@ -587,7 +620,7 @@ func SetupPortForward(namespace string) error {
 	// Verificar conectividade do backend
 	fmt.Println(common.Tr("   Verificando conectividade do backend..."))
 	backendOK := false
-	for i := 0; i < 15; i++ {
+	for i := 0; i < portForwardAttempts; i++ {
 		if checkURL("http://localhost:8080/api/v1/health") {
 			backendOK = true
 			fmt.Printf(common.Tr("   %s %s conectado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Backend"))
@@ -595,6 +628,7 @@ func SetupPortForward(namespace string) error {
 		}
 		fmt.Printf(common.Tr("   Tentativa %d falhou, aguardando...\n"), i+1)
 		time.Sleep(1 * time.Second)
+		restartDeadForward(i, namespace, "girus-backend", "8080:8080", bindAddress)
 	}
 
 	if !backendOK {
@@ -637,7 +671,7 @@ func SetupPortForward(namespace string) error {
 	// Verificar se o frontend está acessível
 	fmt.Println(common.Tr("   Verificando conectividade do frontend..."))
 	frontendOK := false
-	for i := 0; i < 15; i++ {
+	for i := 0; i < portForwardAttempts; i++ {
 		if checkURL("http://localhost:8000") {
 			frontendOK = true
 			fmt.Printf(common.Tr("   %s %s conectado com sucesso!\n"), green(common.T("SUCESSO:", "ÉXITO:")), magenta("Frontend"))
@@ -645,6 +679,7 @@ func SetupPortForward(namespace string) error {
 		}
 		fmt.Printf(common.Tr("   Tentativa %d falhou, aguardando...\n"), i+1)
 		time.Sleep(1 * time.Second)
+		restartDeadForward(i, namespace, "girus-frontend", "8000:80", bindAddress)
 	}
 
 	if !frontendOK {

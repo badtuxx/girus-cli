@@ -17,11 +17,16 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
+	"regexp"
+	"time"
 )
 
-const (
-	cliRepo   = "badtuxx/girus-cli"
-	githubAPI = "https://api.github.com/repos"
+const cliRepo = "badtuxx/girus-cli"
+
+// Endereços do GitHub. São variáveis para os testes apontarem para um servidor local.
+var (
+	githubAPI  = "https://api.github.com/repos"
+	githubSite = "https://github.com"
 )
 
 var updateCmd = &cobra.Command{
@@ -135,15 +140,51 @@ func recreateClusterSteps(clusterExists bool) [][]string {
 	return append(steps, []string{"create", "cluster"})
 }
 
-// GetLatestGitHubVersion obtém a última versão do GitHub
+// GetLatestGitHubVersion obtém a última versão publicada. O endereço
+// /releases/latest do GitHub redireciona para a tag, sem a cota que a API impõe a
+// quem não se identifica: atrás de um endereço compartilhado (faculdade, empresa, CI)
+// a API recusa, e o girus diria que não há versão nova. A API fica como reserva.
 func GetLatestGitHubVersion(repo string) (string, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/%s/releases/latest", githubAPI, repo))
+	version, err := latestFromRedirect(repo)
+	if err == nil {
+		return version, nil
+	}
+	fromAPI, apiErr := latestFromAPI(repo)
+	if apiErr != nil {
+		return "", fmt.Errorf("%v; %v", err, apiErr)
+	}
+	return fromAPI, nil
+}
+
+var releaseTag = regexp.MustCompile(`/releases/tag/v?([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)$`)
+
+// latestFromRedirect lê a tag no destino de /releases/latest, sem seguir o redirecionamento
+func latestFromRedirect(repo string) (string, error) {
+	client := &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Head(fmt.Sprintf("%s/%s/releases/latest", githubSite, repo))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	found := releaseTag.FindStringSubmatch(resp.Header.Get("Location"))
+	if found == nil {
+		return "", fmt.Errorf(common.Tr("o GitHub não informou a última versão (%s)"), resp.Status)
+	}
+	return found[1], nil
+}
+
+func latestFromAPI(repo string) (string, error) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("%s/%s/releases/latest", githubAPI, repo))
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", err
 	}
@@ -153,6 +194,9 @@ func GetLatestGitHubVersion(repo string) (string, error) {
 	}
 	if err := json.Unmarshal(body, &release); err != nil {
 		return "", err
+	}
+	if release.TagName == "" {
+		return "", fmt.Errorf(common.Tr("o GitHub não informou a última versão (%s)"), resp.Status)
 	}
 
 	return strings.TrimPrefix(release.TagName, "v"), nil
@@ -262,14 +306,62 @@ func downloadAndInstall(version string) error {
 		if err := cmd.Run(); err != nil {
 			return err
 		}
-	} else {
-		// Caso contrário, apenas mover para o mesmo diretório
-		if err := os.Rename(binaryPath, currentBinary); err != nil {
-			return err
-		}
+	} else if err := replaceBinary(binaryPath, currentBinary); err != nil {
+		return err
 	}
 
 	return nil
+}
+
+// replaceBinary põe o binário novo no lugar do atual. Mover direto da pasta
+// temporária só funciona dentro do mesmo disco, e ela muitas vezes fica em outro (um
+// /tmp em memória, por exemplo): o binário é copiado para a pasta de destino e
+// trocado de lá, em um passo só. No Windows o executável em uso não pode ser
+// sobrescrito, mas pode ser renomeado: o atual vira .old antes de o novo entrar.
+func replaceBinary(newPath, currentPath string) error {
+	staged := currentPath + ".new"
+	if err := copyFile(newPath, staged); err != nil {
+		_ = os.Remove(staged)
+		return err
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Rename(staged, currentPath); err != nil {
+			_ = os.Remove(staged)
+			return err
+		}
+		return nil
+	}
+	old := currentPath + ".old"
+	_ = os.Remove(old) // sobra de uma atualização anterior
+	if err := os.Rename(currentPath, old); err != nil {
+		_ = os.Remove(staged)
+		return err
+	}
+	if err := os.Rename(staged, currentPath); err != nil {
+		// Sem o novo no lugar, o atual volta: o girus não pode sumir
+		_ = os.Rename(old, currentPath)
+		_ = os.Remove(staged)
+		return err
+	}
+	return nil
+}
+
+// copyFile copia o binário e o deixa executável
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // releaseChecksum lê o sha256 de um binário no arquivo de checksums da release

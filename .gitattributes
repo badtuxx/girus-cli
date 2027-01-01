@@ -1,0 +1,6 @@
+# Os arquivos embutidos no binário e os scripts precisam de fim de linha LF em
+# qualquer sistema: no Windows o git trocaria por CRLF ao baixar o repositório.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.gif binary

@@ -11,11 +11,54 @@ cat << "EOF"
    ╚═════╝ ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝
 EOF
 
-# Perguntar idioma antes de qualquer saída relevante
-read -p "Escolha o idioma / Elija el idioma (pt/es) [pt]: " CLI_LANG
-CLI_LANG=${CLI_LANG:-pt}
+# Com "curl ... | bash" a entrada padrão é o próprio script: uma pergunta lida dali
+# engoliria as linhas seguintes do script como se fossem a resposta. As respostas vêm
+# do terminal; sem terminal (CI, container), vale o padrão de cada pergunta.
+if [ -t 0 ]; then
+    ANSWERS=/dev/stdin
+elif (exec < /dev/tty) 2>/dev/null; then
+    ANSWERS=/dev/tty
+else
+    ANSWERS=""
+fi
+
+# answer lê uma resposta para a variável $1; sem terminal, ela fica vazia
+answer() {
+    local reply=""
+    if [ -n "$ANSWERS" ]; then
+        IFS= read -r reply < "$ANSWERS" || true
+    fi
+    printf -v "$1" '%s' "$reply"
+}
+
+# Idioma do girus: GIRUS_LANG, a resposta ou o que já estava configurado. Só um
+# idioma que o girus conhece chega ao arquivo de configuração.
+CONFIG_FILE="$HOME/.girus/config.yaml"
+CURRENT_LANG=""
+if [ -f "$CONFIG_FILE" ]; then
+    CURRENT_LANG="$(sed -n 's/^language:[[:space:]]*\([a-z][a-z]\)[[:space:]]*$/\1/p' "$CONFIG_FILE" | head -n 1)"
+fi
+case "$CURRENT_LANG" in
+    pt|es|en|fr|zh) ;;
+    *) CURRENT_LANG=pt ;;
+esac
+CLI_LANG="${GIRUS_LANG:-}"
+if [ -z "$CLI_LANG" ] && [ -n "$ANSWERS" ]; then
+    printf 'Escolha o idioma / Elija el idioma / Choose the language (pt/es/en/fr/zh) [%s]: ' "$CURRENT_LANG"
+    answer CLI_LANG
+fi
+case "$CLI_LANG" in
+    pt|es|en|fr|zh) ;;
+    *) CLI_LANG="$CURRENT_LANG" ;;
+esac
 mkdir -p "$HOME/.girus"
-echo "language: $CLI_LANG" > "$HOME/.girus/config.yaml"
+chmod 700 "$HOME/.girus"
+if [ -f "$CONFIG_FILE" ] && grep -q '^language:' "$CONFIG_FILE"; then
+    # Troca só a linha do idioma: o resto da configuração é do aluno
+    sed "s/^language:.*/language: $CLI_LANG/" "$CONFIG_FILE" > "$CONFIG_FILE.tmp" && mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
+else
+    echo "language: $CLI_LANG" >> "$CONFIG_FILE"
+fi
 
 # Função simples para traduzir mensagens
 t() {
@@ -28,32 +71,23 @@ t() {
     fi
 }
 
-echo -e "\n$(t 'Script de Instalação - Versão 0.5.0 - Codename: Maracatu' 'Script de Instalación - Versión 0.5.0 - Codename: Maracatu')\n"
+echo -e "\n$(t 'Instalação do Girus CLI' 'Instalación de Girus CLI')\n"
 
-# Verificar se o terminal é interativo
-IS_INTERACTIVE=0
-if [ -t 0 ]; then
-    IS_INTERACTIVE=1
-fi
-
-# Forçar modo interativo para o script completo
-IS_INTERACTIVE=1
-
-# Função para pedir confirmação ao usuário (interativo) ou mostrar ação padrão (não-interativo)
+# Pede uma confirmação. Enter, ou a falta de um terminal para responder, vale o padrão.
 ask_user() {
     local prompt="$1"
     local default="$2"
     local variable_name="$3"
-    
-    # Modo sempre interativo - perguntar ao usuário
-    echo -n "$prompt: "
-    read response
+    local response=""
 
-    # Se resposta for vazia, usar o padrão
+    echo -n "$prompt"
+    answer response
+    # Sem terminal a resposta não aparece na tela: mostra o padrão que valeu
+    if [ -z "$ANSWERS" ]; then
+        echo "$default"
+    fi
     response=${response:-$default}
-    
-    # Exportar a resposta para a variável solicitada
-    eval "$variable_name=\"$response\""
+    printf -v "$variable_name" '%s' "$response"
 }
 
 # Verificar se o script está sendo executado como root (sudo)
@@ -228,7 +262,7 @@ install_kind() {
 
     if [ "$OS" == "linux" ] || [ "$OS" == "darwin" ]; then
         # Linux/Mac
-        curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-$(uname)-${ARCH}
+        curl -fLo ./kind "https://kind.sigs.k8s.io/dl/v0.33.0/kind-$(uname)-${ARCH}"
         chmod +x ./kind
         sudo mv ./kind /usr/local/bin/kind
 
@@ -297,45 +331,22 @@ check_docker_running() {
     fi
 }
 
-# Função para verificar a versão do GLIBC
-check_glibc_version() {
-    # Skip GLIBC check on non-Linux systems
-    if [ "$OS" != "linux" ]; then
+# O girus é um binário estático: não depende da GLIBC nem de outra biblioteca do
+# sistema. O que diz se ele serve nesta máquina é rodá-lo.
+check_girus_runs() {
+    if girus version > /dev/null 2>&1; then
         return 0
     fi
-
-    if command -v ldd &> /dev/null; then
-        GLIBC_VERSION=$(ldd --version | head -n 1 | grep -oP '\d+\.\d+' | head -n 1)
-        if [ -z "$GLIBC_VERSION" ]; then
-            echo "$(t '❌ Não foi possível detectar a versão do GLIBC.' '❌ No fue posible detectar la versión de GLIBC.')"
-            return 1
-        fi
-
-        # Converter versão para número para comparação
-        GLIBC_VERSION_NUM=$(echo $GLIBC_VERSION | awk -F. '{printf "%d.%02d", $1, $2}')
-        MIN_GLIBC_VERSION_NUM=2.17
-
-        if (( $(echo "$GLIBC_VERSION_NUM >= $MIN_GLIBC_VERSION_NUM" | bc -l) )); then
-            echo "$(t '✅ GLIBC versão $GLIBC_VERSION detectada (mínimo requerido: 2.17)' '✅ GLIBC versión $GLIBC_VERSION detectada (mínimo requerido: 2.17)')"
-            return 0
-        else
-            echo "$(t '❌ GLIBC versão $GLIBC_VERSION detectada (mínimo requerido: 2.17)' '❌ GLIBC versión $GLIBC_VERSION detectada (mínimo requerido: 2.17)')"
-            echo "$(t 'Por favor, atualize o GLIBC para uma versão mais recente.' 'Por favor, actualiza GLIBC a una versión más reciente.')"
-            return 1
-        fi
-    else
-        echo "$(t '❌ Comando ldd não encontrado. Não foi possível verificar a versão do GLIBC.' '❌ Comando ldd no encontrado. No fue posible verificar la versión de GLIBC.')"
-        return 1
-    fi
+    echo "$(t '❌ O girus foi instalado, mas não rodou nesta máquina.' '❌ girus fue instalado, pero no se ejecutó en esta máquina.')"
+    echo "$(t 'Confira se a arquitetura detectada ($ARCH) é a do seu sistema e rode: girus version' 'Verifica si la arquitectura detectada ($ARCH) es la de tu sistema y ejecuta: girus version')"
+    return 1
 }
 
 # Verificar se o Girus CLI está no PATH
 check_girus_in_path() {
     if command -v girus &> /dev/null; then
-        # Se o Girus estiver instalado, verificar a versão do GLIBC
-        if ! check_glibc_version; then
-            echo "⚠️ Problema de compatibilidade detectado com o GLIBC."
-            echo " Por favor, siga as instruções acima para resolver o problema."
+        # Instalado: confere se ele roda de fato nesta máquina
+        if ! check_girus_runs; then
             exit 1
         fi
         return 0
@@ -524,7 +535,7 @@ verify_all_dependencies() {
         all_deps_ok=false
     fi
 
-    # Verificar Girus CLI e GLIBC
+    # Verificar se o Girus CLI roda
     if check_girus_in_path; then
         echo "$(t '✅ Girus CLI está instalado e disponível no PATH.' '✅ Girus CLI está instalado y disponible en el PATH.')"
     else
@@ -641,8 +652,8 @@ $(t '📝 PRÓXIMOS PASSOS:' '📝 PRÓXIMOS PASOS:')
 1. $(t 'Para criar um novo cluster Kubernetes e instalar o Girus:' 'Para crear un nuevo clúster de Kubernetes e instalar Girus:')
    $ girus create cluster
 
-2. $(t 'Após a criação do cluster, acesse o Girus no navegador:' 'Después de crear el clúster, accede a Girus en el navegador:')
-   http://localhost:8000
+2. $(t 'Após a criação do cluster, abra o Girus no navegador, já autenticado:' 'Después de crear el clúster, abre Girus en el navegador, ya autenticado:')
+   $ girus open
 
 3. $(t 'No navegador, inicie o laboratório Linux de boas-vindas para conhecer' 'En el navegador, inicia el laboratorio de bienvenida de Linux para conocer')
    $(t '   a plataforma e começar sua experiência com o Girus!' '   la plataforma y comenzar tu experiencia con Girus!')
