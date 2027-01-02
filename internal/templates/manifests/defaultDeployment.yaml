@@ -116,7 +116,7 @@ spec:
       serviceAccountName: girus-sa
       containers:
         - name: backend
-          image: linuxtips/girus-backend:1.0.0
+          image: linuxtips/girus-backend:1.0.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
@@ -164,7 +164,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: linuxtips/girus-frontend:1.0
+          image: linuxtips/girus-frontend:1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
