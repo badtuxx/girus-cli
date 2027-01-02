@@ -555,4 +555,10 @@ var catalogES = map[string]string{
 	"Nenhum laboratório novo entrou no seu perfil.\n": "Ningún laboratorio nuevo entró en su perfil.\n",
 	"1 laboratório enviado.\n":                        "1 laboratorio enviado.\n",
 	"%d laboratórios enviados.\n":                     "%d laboratorios enviados.\n",
+
+	// girus update: o cluster que já existe
+	"O seu cluster ainda roda o backend e a interface de antes. Para trocar os dois sem recriar o cluster,\nresponda não e rode girus stop e girus start. Um cluster criado antes da 1.0 precisa ser recriado.": "Su clúster todavía ejecuta el backend y la interfaz anteriores. Para cambiar ambos sin recrear el clúster,\nresponda no y ejecute girus stop y girus start. Un clúster creado antes de la 1.0 debe recrearse.",
+	"Deseja recriar o cluster do zero? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ":                                                                                                 "¿Desea recrear el clúster desde cero? Se perderán los laboratorios en curso y las plantillas agregadas. (s/N): ",
+	"Nenhum cluster do Girus foi encontrado. Para criar, rode: girus create cluster":                                                                                                                            "No se encontró ningún clúster de Girus. Para crearlo, ejecute: girus create cluster",
+	"Cluster mantido. Para receber as novidades, rode:":                                                                                                                                                         "El clúster se mantuvo. Para recibir las novedades, ejecute:",
 }

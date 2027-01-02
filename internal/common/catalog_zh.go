@@ -459,7 +459,7 @@ var catalogZH = map[string]string{
 
 	// cmd/update.go
 	"Atualiza o GIRUS CLI para a última versão": "把 GIRUS CLI 更新到最新版本",
-	"Verifica e atualiza o GIRUS CLI para a última versão disponível.\nApós a atualização, oferece a opção de recriar o cluster para garantir\ncompatibilidade com as novas features.": "检查并把 GIRUS CLI 更新到最新的可用版本。\n更新之后，可以选择重新创建集群，\n以确保与新功能兼容。",
+	"Verifica e atualiza o GIRUS CLI para a última versão disponível.\nApós a atualização, mostra como levar as novidades ao cluster que já existe\ne oferece a opção de recriá-lo.": "检查并把 GIRUS CLI 更新到最新的可用版本。\n更新之后，会显示如何把新功能带到已有的集群，\n并可以选择重新创建集群。",
 	"Versão atual da CLI":                                "当前 CLI 版本",
 	"erro ao verificar última versão da CLI":             "检查 CLI 最新版本时出错",
 	"Última versão disponível":                           "最新可用版本",
@@ -470,13 +470,11 @@ var catalogZH = map[string]string{
 	"Atualizando CLI...":                                 "正在更新 CLI...",
 	"erro ao atualizar CLI":                              "更新 CLI 时出错",
 	"%s CLI atualizada com sucesso para a versão %s !\n": "%s CLI 已成功更新到版本 %s！\n",
-	"Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ": "要重新创建集群，以确保与新功能兼容吗？正在进行的实验和你添加的模板都会丢失。(y/N): ",
-	"Recriando o cluster...":        "正在重新创建集群...",
-	"%s %s 'girus %s': %v":          "%s %s 'girus %s'：%v",
-	"erro ao executar":              "无法运行",
-	"Cluster recriado com sucesso!": "集群重新创建成功！",
-	"Cluster mantido como está. Lembre-se que algumas novas features podem não funcionar corretamente com o cluster atual.": "集群保持原样。请注意，部分新功能在当前集群上可能无法正常工作。",
-	"erro ao baixar binário: %s": "下载二进制文件时出错：%s",
+	"Recriando o cluster...":                             "正在重新创建集群...",
+	"%s %s 'girus %s': %v":                               "%s %s 'girus %s'：%v",
+	"erro ao executar":                                   "无法运行",
+	"Cluster recriado com sucesso!":                      "集群重新创建成功！",
+	"erro ao baixar binário: %s":                         "下载二进制文件时出错：%s",
 	"o binário baixado não confere com o sha256 da release (esperado %s, recebido %s). Nada foi instalado": "下载的二进制文件与 release 的 sha256 不一致（期望 %s，实际 %s）。没有安装任何内容",
 	"a release v%s não publicou o arquivo de checksums (%s). Atualização cancelada":                        "release v%s 没有发布 checksums 文件（%s）。更新已取消",
 	"o arquivo de checksums da release não lista %s. Atualização cancelada":                                "release 的 checksums 文件中没有 %s。更新已取消",
@@ -945,4 +943,10 @@ var catalogZH = map[string]string{
 	"Nenhum laboratório novo entrou no seu perfil.\n": "没有新的实验记入你的个人资料。\n",
 	"1 laboratório enviado.\n":                        "已发送 1 个实验。\n",
 	"%d laboratórios enviados.\n":                     "已发送 %d 个实验。\n",
+
+	// girus update: o cluster que já existe
+	"O seu cluster ainda roda o backend e a interface de antes. Para trocar os dois sem recriar o cluster,\nresponda não e rode girus stop e girus start. Um cluster criado antes da 1.0 precisa ser recriado.": "你的集群仍在运行之前的后端和界面。要在不重新创建集群的情况下更换两者，\n请回答否，然后运行 girus stop 和 girus start。1.0 之前创建的集群需要重新创建。",
+	"Deseja recriar o cluster do zero? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ":                                                                                                 "要从头重新创建集群吗？正在进行的实验和你添加的模板都会丢失。(y/N): ",
+	"Nenhum cluster do Girus foi encontrado. Para criar, rode: girus create cluster":                                                                                                                            "没有找到 Girus 集群。要创建集群，请运行：girus create cluster",
+	"Cluster mantido. Para receber as novidades, rode:":                                                                                                                                                         "集群已保留。要获得新功能，请运行：",
 }
