@@ -105,11 +105,17 @@ case "$CURRENT_LANG" in
     pt|es|en|fr|zh) ;;
     *) CURRENT_LANG=pt ;;
 esac
+SHOWN_LANG="$CURRENT_LANG"
+[ "$SHOWN_LANG" = pt ] && SHOWN_LANG=pt-BR
 CLI_LANG="${GIRUS_LANG:-}"
 if [ -z "$CLI_LANG" ] && [ -n "$ANSWERS" ]; then
-    printf '  %s?%s Idioma / Idioma / Language (pt/es/en/fr/zh) [%s]: ' "$C_BRAND" "$C_RESET" "$CURRENT_LANG"
+    printf '  %s?%s Idioma / Idioma / Language (pt-BR/es/en/fr/zh) [%s]: ' "$C_BRAND" "$C_RESET" "$SHOWN_LANG"
     answer CLI_LANG
 fi
+# O português do Girus é o do Brasil: pt-BR, pt_BR e pt valem o mesmo. No arquivo fica pt
+case "$CLI_LANG" in
+    pt-BR|pt-br|pt_BR|pt_br|PT-BR|PT_BR|PT) CLI_LANG=pt ;;
+esac
 case "$CLI_LANG" in
     pt|es|en|fr|zh) ;;
     *) CLI_LANG="$CURRENT_LANG" ;;

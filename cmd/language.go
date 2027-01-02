@@ -33,14 +33,14 @@ não troca o idioma do Girus.`),
 		}
 		lang, ok := common.ParseLanguage(args[0])
 		if !ok {
-			return fmt.Errorf(common.Tr("idioma desconhecido: %q. Os idiomas disponíveis são: %s"), args[0], strings.Join(common.Languages, ", "))
+			return fmt.Errorf(common.Tr("idioma desconhecido: %q. Os idiomas disponíveis são: %s"), args[0], strings.Join(common.LanguageCodes(), ", "))
 		}
 		if err := common.SaveLanguage(lang); err != nil {
 			return fmt.Errorf(common.Tr("não foi possível gravar o idioma: %v"), err)
 		}
 		// A confirmação já sai no idioma escolhido
 		common.SetLanguage(lang)
-		fmt.Printf(common.Tr("O idioma do Girus agora é %s (%s).\n"), common.LanguageName(lang), lang)
+		fmt.Printf(common.Tr("O idioma do Girus agora é %s (%s).\n"), common.LanguageName(lang), common.LanguageCode(lang))
 		if other, set := common.ParseLanguage(os.Getenv("GIRUS_LANG")); set && other != lang {
 			fmt.Printf(common.Tr("A variável GIRUS_LANG está definida como %s e vale antes do arquivo de configuração.\n"), other)
 		}
@@ -51,14 +51,14 @@ não troca o idioma do Girus.`),
 // printLanguages mostra o idioma em uso e os disponíveis
 func printLanguages() {
 	current := common.Lang()
-	fmt.Printf(common.Tr("Idioma em uso: %s (%s)\n"), common.LanguageName(current), current)
+	fmt.Printf(common.Tr("Idioma em uso: %s (%s)\n"), common.LanguageName(current), common.LanguageCode(current))
 	fmt.Println(common.Tr("Idiomas disponíveis:"))
 	for _, lang := range common.Languages {
 		mark := " "
 		if lang == current {
 			mark = "*"
 		}
-		fmt.Printf("  %s %s  %s\n", mark, lang, common.LanguageName(lang))
+		fmt.Printf("  %s %-5s  %s\n", mark, common.LanguageCode(lang), common.LanguageName(lang))
 	}
 	fmt.Println(common.Tr("Para trocar: girus language <idioma>"))
 }

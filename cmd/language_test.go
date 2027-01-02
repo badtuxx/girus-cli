@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,21 +52,21 @@ func TestLanguageCommandShowsCurrentAndAvailable(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if !strings.Contains(out, "Idioma em uso: Português (pt)") || !strings.Contains(out, "girus language <idioma>") {
+	if !strings.Contains(out, "Idioma em uso: Português do Brasil (pt-BR)") || !strings.Contains(out, "girus language <idioma>") {
 		t.Errorf("saída inesperada:\n%s", out)
 	}
 	for _, lang := range common.Languages {
-		if !strings.Contains(out, " "+lang+"  "+common.LanguageName(lang)) {
+		if !strings.Contains(out, fmt.Sprintf(" %-5s  %s", common.LanguageCode(lang), common.LanguageName(lang))) {
 			t.Errorf("faltou o idioma %s em:\n%s", lang, out)
 		}
 	}
-	if strings.Count(out, "* ") != 1 || !strings.Contains(out, "* pt  Português") {
+	if strings.Count(out, "* ") != 1 || !strings.Contains(out, "* pt-BR  Português do Brasil") {
 		t.Errorf("só o idioma em uso leva a marca:\n%s", out)
 	}
 	// Em outro idioma, a mesma tela sai nele
 	common.SetLanguage("zh")
 	out = capture(t, func() { _ = languageCmd.RunE(languageCmd, nil) })
-	if !strings.Contains(out, "当前语言：简体中文（zh）") || !strings.Contains(out, "* zh  简体中文") {
+	if !strings.Contains(out, "当前语言：简体中文（zh）") || !strings.Contains(out, "* zh     简体中文") {
 		t.Errorf("saída em chinês inesperada:\n%s", out)
 	}
 }
@@ -78,7 +79,8 @@ func TestLanguageCommandSavesTheChoice(t *testing.T) {
 		{"FR", "fr", "La langue de Girus est maintenant Français (fr)."},
 		{"zh_CN", "zh", "Girus 的语言现在是 简体中文（zh）。"},
 		{"es", "es", "El idioma de Girus ahora es Español (es)."},
-		{"pt", "pt", "O idioma do Girus agora é Português (pt)."},
+		{"pt", "pt", "O idioma do Girus agora é Português do Brasil (pt-BR)."},
+		{"pt-BR", "pt", "O idioma do Girus agora é Português do Brasil (pt-BR)."},
 	} {
 		out := capture(t, func() {
 			if err := languageCmd.RunE(languageCmd, []string{c.arg}); err != nil {
@@ -103,7 +105,7 @@ func TestLanguageCommandRefusesUnknownLanguage(t *testing.T) {
 	path := home(t)
 	common.SetLanguage("pt")
 	err := languageCmd.RunE(languageCmd, []string{"klingon"})
-	if err == nil || !strings.Contains(err.Error(), "klingon") || !strings.Contains(err.Error(), "pt, es, en, fr, zh") {
+	if err == nil || !strings.Contains(err.Error(), "klingon") || !strings.Contains(err.Error(), "pt-BR, es, en, fr, zh") {
 		t.Fatalf("um idioma desconhecido devia ser recusado, dizendo os disponíveis: %v", err)
 	}
 	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
