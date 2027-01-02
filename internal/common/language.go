@@ -15,7 +15,7 @@ var Languages = []string{"pt", "es", "en", "fr", "zh"}
 
 // languageNames é o nome de cada idioma, escrito nele mesmo
 var languageNames = map[string]string{
-	"pt": "Português",
+	"pt": "Português do Brasil",
 	"es": "Español",
 	"en": "English",
 	"fr": "Français",
@@ -24,6 +24,25 @@ var languageNames = map[string]string{
 
 // LanguageName devolve o nome de um idioma, escrito nele mesmo
 func LanguageName(lang string) string { return languageNames[lang] }
+
+// LanguageCode é o código que o terminal mostra para um idioma. O português do
+// Girus é o do Brasil, e o código diz isso; por dentro, e no arquivo de
+// configuração, ele continua "pt", que ParseLanguage também aceita como "pt-BR".
+func LanguageCode(lang string) string {
+	if lang == "pt" {
+		return "pt-BR"
+	}
+	return lang
+}
+
+// LanguageCodes são os códigos de Languages, como o terminal os mostra
+func LanguageCodes() []string {
+	codes := make([]string, len(Languages))
+	for i, lang := range Languages {
+		codes[i] = LanguageCode(lang)
+	}
+	return codes
+}
 
 var language = DefaultLanguage
 

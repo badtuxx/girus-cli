@@ -1,6 +1,6 @@
 ![GIRUS](girus-logo.png)
 
-**Escolha seu idioma / Elija su idioma:** [Português](README.md) | [Español](README.es.md)
+**Escolha seu idioma / Elija su idioma:** [Português do Brasil](README.md) | [Español](README.es.md)
 
 # GIRUS: Plataforma de Laboratórios Interativos
 

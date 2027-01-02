@@ -357,7 +357,7 @@ var untranslated = map[string]string{
 	"falha ao buscar pelo deploy %s: %w": "erro descartado em internal/k8s, nunca chega à tela",
 	"falha ao atualizar o deploy %s: %w": "erro descartado em internal/k8s, nunca chega à tela",
 	"texto cifrado curto demais":         "erro interno de internal/live, trocado por outra mensagem antes de chegar à tela",
-	"Português":                          "nome do idioma, escrito nele mesmo",
+	"Português do Brasil":                "nome do idioma, escrito nele mesmo",
 	"Español":                            "nome do idioma, escrito nele mesmo",
 	"Français":                           "nome do idioma, escrito nele mesmo",
 }
