@@ -8,11 +8,12 @@ import (
 )
 
 // BackendImage e FrontendImage são as imagens do Girus que este CLI instala. O cluster
-// do aluno roda estas versões, e não o que estiver publicado como latest no dia. O
-// backend 1.0.0 é o primeiro com o juiz de projetos: a tag 1.0, que já existia, não o tem.
+// do aluno roda estas versões, e não o que estiver publicado como latest no dia. Uma tag
+// publicada não muda de conteúdo: imagem nova sai com tag nova. O backend 1.0.0 trouxe o
+// juiz de projetos; o 1.0.1 e o frontend 1.0.0, a tela de projetos.
 const (
-	BackendImage  = "linuxtips/girus-backend:1.0.0"
-	FrontendImage = "linuxtips/girus-frontend:1.0"
+	BackendImage  = "linuxtips/girus-backend:1.0.1"
+	FrontendImage = "linuxtips/girus-frontend:1.0.0"
 )
 
 // Os manifestos são os mesmos em qualquer idioma do terminal. Cada laboratório é

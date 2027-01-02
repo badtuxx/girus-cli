@@ -121,6 +121,8 @@ girus mesa verify
 
 La primera vez `verify` no aprueba, porque el `Dockerfile` es tu parte. La guía está en [portugués](https://github.com/linuxtips/giropops-status-docker/blob/main/fase-3-cap-01/ROTEIRO.md) y en [inglés](https://github.com/linuxtips/giropops-status-docker/blob/main/fase-3-cap-01/ROTEIRO.en.md), y los mensajes de los checks están en portugués.
 
+En el navegador, el menú **Proyectos** sigue el ensayo check por check y guarda el resultado y el log de los últimos.
+
 El resultado es un ensayo: nada del proyecto se envía, y quien aprueba un capítulo es MESA, la plataforma de los entrenamientos de LINUXtips.
 
 ## Instalación
