@@ -101,7 +101,27 @@ func publish(ctx context.Context, p *mesa.Profile) {
 		return
 	}
 	// Só o que a tela mostra, e só para o Girus desta máquina
-	_ = live.ShowProfile(ctx, map[string]any{"nick": p.Nick, "tier": p.Tier, "xp": p.XP, "profileUrl": p.ProfileURL})
+	_ = live.ShowProfile(ctx, map[string]any{"nick": p.Nick, "tier": p.Tier, "xp": p.XP, "profileUrl": p.ProfileURL, "unnamed": p.Unnamed})
+}
+
+// linked resume, em uma linha, a conta da MESA ligada a esta máquina, como o login
+// a guardou: não chama a MESA. Vazio se ninguém fez login ou se a conta ainda não
+// foi confirmada. Sem nome informado, reconhece o aluno sem inventar um nome.
+func linked() (string, *mesa.Profile) {
+	session, err := mesa.Load()
+	if err != nil || !session.Confirmed {
+		return "", nil
+	}
+	p := session.Profile
+	return linkedLine(p), &p
+}
+
+// linkedLine é a frase do linked para um perfil
+func linkedLine(p mesa.Profile) string {
+	if p.Unnamed || p.Nick == "" {
+		return fmt.Sprintf(common.T("Conta da LINUXtips ligada, %s", "Cuenta de LINUXtips conectada, %s"), level(p))
+	}
+	return fmt.Sprintf(common.T("Ligado à MESA como %s", "Conectado a MESA como %s"), account(p))
 }
 
 // askYes pergunta no terminal e devolve a resposta; Enter vale o padrão

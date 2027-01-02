@@ -206,6 +206,9 @@ var doctorCmd = &cobra.Command{
 			return errors.New(common.T("há um problema no ambiente", "hay un problema en el entorno"))
 		}
 		fmt.Println(common.T("Tudo pronto.", "Todo listo."))
+		if line, _ := linked(); line != "" {
+			fmt.Println(line)
+		}
 		return nil
 	},
 }

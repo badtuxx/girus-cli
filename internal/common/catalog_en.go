@@ -258,7 +258,9 @@ var catalogEN = map[string]string{
 	"Para instalar um laboratório, use:": "To install a lab, use:",
 
 	// cmd/login.go
-	"Observabilidade": "Observability",
+	"Ligado à MESA como %s":                     "Linked to MESA as %s",
+	"Conta da LINUXtips ligada, %s":             "LINUXtips account linked, %s",
+	"Observabilidade":                           "Observability",
 	"Liga o Girus à sua conta de aluno na MESA": "Links Girus to your student account on MESA",
 	"Liga o Girus desta máquina à sua conta na MESA, a plataforma dos treinamentos da LINUXtips.\n\nVocê confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.\nDepois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:\nvão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.\nOs laboratórios que você já concluiu neste cluster antes do login também entram, no\nprimeiro envio.\nComo foi cada tarefa e os comandos digitados só vão se você marcar isso na página de\nconfirmação. Veja o que vale com girus mesa privacy.": "Links the Girus on this machine to your account on MESA, the LINUXtips training platform.\n\nYou confirm the access in the browser, inside your MESA account: the password never goes\nthrough the terminal. After the login, the labs you finish here go to your profile as practice:\nGirus sends the lab name, the technology, when you finished, the duration and the number of\ntasks and hints. The labs you had already finished in this cluster before the login go too,\nin the first upload. Girus sends how each task went and the commands you typed only if you select\nthat option on the confirmation page. Run girus mesa privacy to see what is active.",
 	"Você já está ligado como %s. Para trocar de conta, rode girus mesa logout antes.\n": "You are already linked as %s. To switch accounts, run girus mesa logout first.\n",

@@ -780,6 +780,13 @@ Por padrão, o deployment embutido no binário é utilizado.`),
 		fmt.Println("\n" + strings.Repeat("─", 60))
 		fmt.Println(headerColor(common.T("GIRUS PRONTO PARA USO!", "¡GIRUS LISTO PARA USAR!")))
 		fmt.Println(strings.Repeat("─", 60))
+		// Quem já ligou a conta é reconhecido no cluster novo, no terminal e na tela
+		if line, profile := linked(); line != "" {
+			publish(cmd.Context(), profile)
+			fmt.Println(bold(line))
+		} else {
+			fmt.Println(common.T("Nenhuma conta ligada. Aluno da LINUXtips? Rode: girus mesa login", "Ninguna cuenta conectada. ¿Alumno de LINUXtips? Ejecute: girus mesa login"))
+		}
 
 		// Exibir acesso ao navegador como próximo passo
 		fmt.Println(bold(common.T("PRÓXIMOS PASSOS:", "PRÓXIMOS PASOS:")))

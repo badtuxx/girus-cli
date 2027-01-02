@@ -258,7 +258,9 @@ var catalogFR = map[string]string{
 	"Para instalar um laboratório, use:": "Pour installer un lab, utilisez :",
 
 	// cmd/login.go
-	"Observabilidade": "Observabilité",
+	"Ligado à MESA como %s":                     "Relié à MESA en tant que %s",
+	"Conta da LINUXtips ligada, %s":             "Compte LINUXtips relié, %s",
+	"Observabilidade":                           "Observabilité",
 	"Liga o Girus à sua conta de aluno na MESA": "Relie Girus à votre compte d'apprenant sur MESA",
 	"Liga o Girus desta máquina à sua conta na MESA, a plataforma dos treinamentos da LINUXtips.\n\nVocê confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.\nDepois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:\nvão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.\nOs laboratórios que você já concluiu neste cluster antes do login também entram, no\nprimeiro envio.\nComo foi cada tarefa e os comandos digitados só vão se você marcar isso na página de\nconfirmação. Veja o que vale com girus mesa privacy.": "Relie le Girus de cette machine à votre compte sur MESA, la plateforme de formation de LINUXtips.\n\nVous confirmez l'accès dans le navigateur, déjà connecté à votre compte : le mot de passe ne passe\njamais par le terminal. Après la connexion, les labs que vous terminez ici entrent dans votre profil\ncomme pratique : sont envoyés le nom du lab, la technologie, la date de fin, la durée et le nombre de\ntâches et d'indices. Les labs que vous aviez déjà terminés dans ce cluster avant la connexion\nsont envoyés aussi, lors du premier envoi. Le déroulement de chaque tâche et les commandes saisies ne sont envoyés que si\nvous cochez cette option sur la page de confirmation. Voyez ce qui s'applique avec girus mesa privacy.",
 	"Você já está ligado como %s. Para trocar de conta, rode girus mesa logout antes.\n": "Ce Girus est déjà relié au compte %s. Pour changer de compte, lancez d'abord girus mesa logout.\n",
