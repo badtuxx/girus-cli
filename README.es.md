@@ -33,7 +33,7 @@ GIRUS implementa un sistema robusto de gestión de repositorios y laboratorios, 
   ```bash
   girus update
   ```
-  Este comando comprueba si hay una versión más reciente del GIRUS CLI disponible, la descarga e instala, ofreciendo la opción de recrear el cluster tras la actualización para garantizar compatibilidad.
+  Este comando comprueba si hay una versión más reciente del GIRUS CLI disponible, la descarga y la instala. Para llevar las novedades al clúster que ya tiene, ejecute después `girus stop` y `girus start`, que cambian el backend y la interfaz sin recrear el clúster. Un clúster creado antes de la 1.0 debe recrearse, y el comando ofrece esa opción.
 
 ### Token del clúster
 

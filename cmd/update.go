@@ -33,11 +33,11 @@ var updateCmd = &cobra.Command{
 	Use:   "update",
 	Short: common.T("Atualiza o GIRUS CLI para a última versão", "Actualiza GIRUS CLI a la última versión"),
 	Long: common.T(`Verifica e atualiza o GIRUS CLI para a última versão disponível.
-Após a atualização, oferece a opção de recriar o cluster para garantir
-compatibilidade com as novas features.`,
+Após a atualização, mostra como levar as novidades ao cluster que já existe
+e oferece a opção de recriá-lo.`,
 		`Verifica y actualiza GIRUS CLI a la última versión disponible.
-Después de la actualización, ofrece la opción de recrear el clúster para garantizar
-la compatibilidad con las nuevas funciones.`),
+Después de la actualización, muestra cómo llevar las novedades al clúster que ya existe
+y ofrece la opción de recrearlo.`),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Criar formatadores de cores
 		green := color.New(color.FgGreen).SprintFunc()
@@ -93,9 +93,13 @@ la compatibilidad con las nuevas funciones.`),
 		fmt.Printf(common.T("%s CLI atualizada com sucesso para a versão %s !\n", "%s ¡CLI actualizada con éxito a la versión %s!\n"),
 			green(common.T("SUCESSO:", "ÉXITO:")), magenta(latestCliVersion))
 
-		// Perguntar se deseja recriar o cluster. Recriar apaga tudo o que existe nele,
-		// então o padrão é não.
-		fmt.Print("\n" + yellow(common.T("Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ", "¿Desea recrear el clúster para garantizar la compatibilidad con las nuevas funciones? Se perderán los laboratorios en curso y las plantillas agregadas. (s/N): ")))
+		// Recriar apaga tudo o que existe no cluster, então o padrão é não e o caminho
+		// que não apaga aparece antes da pergunta.
+		clusterExists, _ := checkClusterExists()
+		if clusterExists {
+			fmt.Println("\n" + keepClusterHint())
+		}
+		fmt.Print("\n" + yellow(common.Tr("Deseja recriar o cluster do zero? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ")))
 		response = ""
 		fmt.Scanln(&response)
 		if common.Yes(strings.ToLower(response)) {
@@ -106,7 +110,6 @@ la compatibilidad con las nuevas funciones.`),
 			if err != nil {
 				return err
 			}
-			clusterExists, _ := checkClusterExists()
 			for _, step := range recreateClusterSteps(clusterExists) {
 				stepCmd := exec.Command(binary, step...)
 				stepCmd.Stdin = os.Stdin
@@ -119,7 +122,7 @@ la compatibilidad con las nuevas funciones.`),
 
 			fmt.Println("\n" + green(common.T("Cluster recriado com sucesso!", "¡Clúster recreado con éxito!")))
 		} else {
-			fmt.Println("\n" + yellow(common.T("Cluster mantido como está. Lembre-se que algumas novas features podem não funcionar corretamente com o cluster atual.", "El clúster se mantuvo como está. Recuerde que algunas funciones nuevas pueden no funcionar correctamente con el clúster actual.")))
+			fmt.Println("\n" + yellow(nextStepWithoutRecreating(clusterExists)))
 		}
 
 		return nil
@@ -128,6 +131,21 @@ la compatibilidad con las nuevas funciones.`),
 
 func init() {
 	rootCmd.AddCommand(updateCmd)
+}
+
+// keepClusterHint mostra o caminho que não recria o cluster. Da 1.0 em diante só mudam
+// as imagens do backend e da interface, e o girus start as traz. Um cluster anterior
+// não tem o token nem as permissões de hoje.
+func keepClusterHint() string {
+	return common.Tr("O seu cluster ainda roda o backend e a interface de antes. Para trocar os dois sem recriar o cluster,\nresponda não e rode girus stop e girus start. Um cluster criado antes da 1.0 precisa ser recriado.")
+}
+
+// nextStepWithoutRecreating diz o que rodar quando a recriação é recusada
+func nextStepWithoutRecreating(clusterExists bool) string {
+	if !clusterExists {
+		return common.Tr("Nenhum cluster do Girus foi encontrado. Para criar, rode: girus create cluster")
+	}
+	return common.Tr("Cluster mantido. Para receber as novidades, rode:") + "\n  girus stop\n  girus start"
 }
 
 // recreateClusterSteps retorna os comandos do girus que recriam o cluster.

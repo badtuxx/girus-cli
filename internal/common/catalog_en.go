@@ -457,7 +457,7 @@ var catalogEN = map[string]string{
 
 	// cmd/update.go
 	"Atualiza o GIRUS CLI para a última versão": "Updates the GIRUS CLI to the latest version",
-	"Verifica e atualiza o GIRUS CLI para a última versão disponível.\nApós a atualização, oferece a opção de recriar o cluster para garantir\ncompatibilidade com as novas features.": "Checks for the latest GIRUS CLI version and updates to it.\nAfter the update, it offers to recreate the cluster, to make sure it is\ncompatible with the new features.",
+	"Verifica e atualiza o GIRUS CLI para a última versão disponível.\nApós a atualização, mostra como levar as novidades ao cluster que já existe\ne oferece a opção de recriá-lo.": "Checks for the latest GIRUS CLI version and updates to it.\nAfter the update, it shows how to bring the new features to the existing cluster\nand offers to recreate it.",
 	"Versão atual da CLI":                                "Current CLI version",
 	"erro ao verificar última versão da CLI":             "failed to check the latest CLI version",
 	"Última versão disponível":                           "Latest version available",
@@ -468,13 +468,11 @@ var catalogEN = map[string]string{
 	"Atualizando CLI...":                                 "Updating the CLI...",
 	"erro ao atualizar CLI":                              "failed to update the CLI",
 	"%s CLI atualizada com sucesso para a versão %s !\n": "%s CLI updated successfully to version %s!\n",
-	"Deseja recriar o cluster para garantir compatibilidade com as novas features? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ": "Do you want to recreate the cluster to make sure it is compatible with the new features? The labs in progress and the templates you added will be lost. (y/N): ",
-	"Recriando o cluster...":        "Recreating the cluster...",
-	"%s %s 'girus %s': %v":          "%s %s 'girus %s': %v",
-	"erro ao executar":              "failed to run",
-	"Cluster recriado com sucesso!": "Cluster recreated successfully!",
-	"Cluster mantido como está. Lembre-se que algumas novas features podem não funcionar corretamente com o cluster atual.": "The cluster was kept as it is. Remember that some new features may not work correctly with the current cluster.",
-	"erro ao baixar binário: %s": "failed to download the binary: %s",
+	"Recriando o cluster...":                             "Recreating the cluster...",
+	"%s %s 'girus %s': %v":                               "%s %s 'girus %s': %v",
+	"erro ao executar":                                   "failed to run",
+	"Cluster recriado com sucesso!":                      "Cluster recreated successfully!",
+	"erro ao baixar binário: %s":                         "failed to download the binary: %s",
 	"o binário baixado não confere com o sha256 da release (esperado %s, recebido %s). Nada foi instalado": "the downloaded binary does not match the sha256 of the release (expected %s, got %s). Nothing was installed",
 	"a release v%s não publicou o arquivo de checksums (%s). Atualização cancelada":                        "the release v%s did not publish the checksums file (%s). Update canceled",
 	"o arquivo de checksums da release não lista %s. Atualização cancelada":                                "the checksums file of the release does not list %s. Update canceled",
@@ -943,4 +941,10 @@ var catalogEN = map[string]string{
 	"Nenhum laboratório novo entrou no seu perfil.\n": "No new labs were added to your profile.\n",
 	"1 laboratório enviado.\n":                        "1 lab sent.\n",
 	"%d laboratórios enviados.\n":                     "%d labs sent.\n",
+
+	// girus update: o cluster que já existe
+	"O seu cluster ainda roda o backend e a interface de antes. Para trocar os dois sem recriar o cluster,\nresponda não e rode girus stop e girus start. Um cluster criado antes da 1.0 precisa ser recriado.": "Your cluster is still running the previous backend and interface. To replace both without recreating the cluster,\nanswer no and run girus stop and girus start. A cluster created before 1.0 has to be recreated.",
+	"Deseja recriar o cluster do zero? Os labs em andamento e os templates adicionados serão perdidos. (s/N): ":                                                                                                 "Do you want to recreate the cluster from scratch? The labs in progress and the templates you added will be lost. (y/N): ",
+	"Nenhum cluster do Girus foi encontrado. Para criar, rode: girus create cluster":                                                                                                                            "No Girus cluster was found. To create one, run: girus create cluster",
+	"Cluster mantido. Para receber as novidades, rode:":                                                                                                                                                         "The cluster was kept. To get the new features, run:",
 }

@@ -179,3 +179,17 @@ func TestLatestVersionSurvivesTheAPIQuota(t *testing.T) {
 		t.Fatalf("destino estranho virou versão: %q", got)
 	}
 }
+
+// Recriar apaga os labs: quem recusa precisa saber que stop e start bastam
+func TestNextStepWithoutRecreating(t *testing.T) {
+	kept := nextStepWithoutRecreating(true)
+	for _, command := range []string{"girus stop", "girus start"} {
+		if !strings.Contains(kept, command) || !strings.Contains(keepClusterHint(), command) {
+			t.Errorf("falta %q na orientação: %q", command, kept)
+		}
+	}
+	missing := nextStepWithoutRecreating(false)
+	if !strings.Contains(missing, "girus create cluster") || strings.Contains(missing, "girus stop") {
+		t.Errorf("sem cluster, a orientação deveria ser criar um: %q", missing)
+	}
+}

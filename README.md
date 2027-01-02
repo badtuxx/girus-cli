@@ -40,7 +40,7 @@ Você precisa ter o Docker instalado em seu computador para poder instalar o Gir
   ```bash
   girus update
   ```
-  Este comando verifica se há uma versão mais recente do GIRUS CLI disponível, baixa e instala a atualização, oferecendo a opção de recriar o cluster após a atualização para garantir compatibilidade.
+  Este comando verifica se há uma versão mais recente do GIRUS CLI disponível, baixa e instala a atualização. Para levar as novidades ao cluster que você já tem, rode depois `girus stop` e `girus start`, que trocam o backend e a interface sem recriar o cluster. Um cluster criado antes da 1.0 precisa ser recriado, e o comando oferece essa opção.
 
 ### Plantão no terminal
 
@@ -534,7 +534,7 @@ A: O GIRUS é otimizado para ser leve. Um cluster básico consome aproximadament
 A: Absolutamente! O sistema de templates é flexível e permite a criação de laboratórios específicos para suas necessidades.
 
 **Q: Como faço para atualizar o GIRUS para a versão mais recente?**  
-A: Execute o comando `girus update`. O comando verificará se há uma versão mais recente disponível e, se houver, executará a atualização automaticamente. Após a atualização, você terá a opção de recriar o cluster para garantir a compatibilidade com as novas funcionalidades.
+A: Execute o comando `girus update`. O comando verificará se há uma versão mais recente disponível e, se houver, executará a atualização automaticamente. Depois, rode `girus stop` e `girus start` para o cluster que você já tem receber as novidades. Só um cluster criado antes da 1.0 precisa ser recriado, e o comando oferece essa opção.
 
 **Q: O GIRUS funciona em ambientes corporativos com restrições de rede?**  
 A: Sim, após o download inicial das imagens, o GIRUS opera localmente sem necessidade de conexão externa.
