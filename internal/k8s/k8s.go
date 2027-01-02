@@ -25,7 +25,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/client-go/util/homedir"
 )
 
 var (
@@ -58,16 +57,15 @@ type ResourceConfig struct {
 	MemoryLimit   string
 }
 
-// NewKubernetesClient cria um novo cliente Kubernetes
+// NewKubernetesClient cria um cliente do cluster do Girus. O contexto é fixo, pelo mesmo
+// motivo de Kubectl: o que estiver selecionado no kubectl pode ser o de outro cluster, e
+// o girus stop apagaria deployments lá. Sem o contexto do Girus, devolve erro.
 func NewKubernetesClient() (*KubernetesClient, error) {
-	// Path padrão do arquivo kubeconfig
-	var kubeconfig string
-	if home := homedir.HomeDir(); home != "" {
-		kubeconfig = filepath.Join(home, ".kube", "config")
-	}
-
-	// Cria a configuração a partir do arquivo kubeconfig
-	config, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	// As mesmas regras do kubectl: a variável KUBECONFIG e, sem ela, ~/.kube/config
+	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+		clientcmd.NewDefaultClientConfigLoadingRules(),
+		&clientcmd.ConfigOverrides{CurrentContext: Context},
+	).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf(common.Tr("falha ao criar configuração: %w"), err)
 	}
