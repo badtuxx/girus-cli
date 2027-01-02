@@ -258,7 +258,9 @@ var catalogZH = map[string]string{
 	"Para instalar um laboratório, use:": "要安装实验，请使用：",
 
 	// cmd/login.go
-	"Observabilidade": "可观测性",
+	"Ligado à MESA como %s":                     "已关联 MESA 账号：%s",
+	"Conta da LINUXtips ligada, %s":             "LINUXtips 账号已关联，%s",
+	"Observabilidade":                           "可观测性",
 	"Liga o Girus à sua conta de aluno na MESA": "把 Girus 关联到你在 MESA 的学员账号",
 	"Liga o Girus desta máquina à sua conta na MESA, a plataforma dos treinamentos da LINUXtips.\n\nVocê confirma o acesso no navegador, já na sua conta: a senha nunca passa pelo terminal.\nDepois do login, os laboratórios que você concluir aqui entram no seu perfil como prática:\nvão o nome do laboratório, a tecnologia, quando terminou, a duração e quantas tarefas e dicas.\nOs laboratórios que você já concluiu neste cluster antes do login também entram, no\nprimeiro envio.\nComo foi cada tarefa e os comandos digitados só vão se você marcar isso na página de\nconfirmação. Veja o que vale com girus mesa privacy.": "把这台机器上的 Girus 关联到你在 MESA 的账号。MESA 是 LINUXtips 的培训平台。\n\n你在浏览器里、在自己的账号下确认授权：密码不会经过终端。\n登录之后，你在这里完成的实验会作为练习记入你的个人资料：\n发送的内容包括实验名称、技术方向、完成时间、用时，以及任务数和提示数。\n登录之前你在这个集群里已经完成的实验，也会在第一次发送时一并记入。\n每个任务的完成情况和你输入的命令，只有在确认页面上勾选之后才会发送。\n用 girus mesa privacy 查看当前生效的设置。",
 	"Você já está ligado como %s. Para trocar de conta, rode girus mesa logout antes.\n": "你已经以 %s 的身份关联。要更换账号，请先运行 girus mesa logout。\n",

@@ -66,3 +66,20 @@ func TestWhyUnnamedExplainsThePrivateProfile(t *testing.T) {
 		t.Errorf("level = %q", got)
 	}
 }
+
+// Quem ligou a conta é reconhecido pelo apelido; sem nome informado pela MESA, o
+// terminal reconhece o aluno sem mostrar o rótulo como se fosse um nome
+func TestLinkedLineNamesOnlyWhoMESANamed(t *testing.T) {
+	named := mesa.Profile{Nick: "fulana", Tier: "Pinguim-imperador", XP: 1200}
+	if got, want := linkedLine(named), "Ligado à MESA como fulana, Pinguim-imperador, 1200 XP"; got != want {
+		t.Errorf("linkedLine = %q, esperava %q", got, want)
+	}
+	unnamed := mesa.Profile{Nick: "[nome não informado pela MESA]", Unnamed: true, Tier: "Pinguim-rei", XP: 300}
+	got := linkedLine(unnamed)
+	if want := "Conta da LINUXtips ligada, Pinguim-rei, 300 XP"; got != want {
+		t.Errorf("linkedLine sem nome = %q, esperava %q", got, want)
+	}
+	if strings.Contains(got, "[") {
+		t.Errorf("o rótulo de nome não informado apareceu como nome: %q", got)
+	}
+}
